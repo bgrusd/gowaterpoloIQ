@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'admin' ||
+        request.auth.token.role == 'coach' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'coach']
+      );
+    }
+
+    // Athlete profiles, attempts, reaction times, and watched clips
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) || isAdmin();
+
+      match /attempts/{attemptId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+      match /watchedClips/{clipId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Published IQ drills & playlists curated by Admin/Coach YouTube AI Pipeline
+    match /drills/{drillId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Automated YouTube -> Gemini ingestion jobs
+    match /ingestionJobs/{jobId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
