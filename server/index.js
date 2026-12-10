@@ -145,7 +145,8 @@ export function createAppServer({ dbPath } = {}) {
         const res = await analyzeYouTubeVideoToDrills(vid, {
           apiKey: db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY,
           model: opts.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
-          maxDrills: opts.maxDrillsPerVideo || 3
+          maxDrills: opts.maxDrillsPerVideo || 3,
+          allowSimulation: Boolean(opts.allowSimulation)
         });
 
         job.aiMode = res.aiMode;
@@ -519,7 +520,8 @@ export function createAppServer({ dbPath } = {}) {
           {
             model: job.model,
             maxDrillsPerVideo: Number(body.maxDrillsPerVideo) || 3,
-            autoPublish: job.autoPublish
+            autoPublish: job.autoPublish,
+            allowSimulation: Boolean(body.allowSimulation)
           },
           sess
         );
@@ -527,6 +529,9 @@ export function createAppServer({ dbPath } = {}) {
         if (body.waitForCompletion) {
           await runner;
           const updatedJob = db.data.jobs.find(j => j.id === job.id);
+          if (updatedJob.status === "failed") {
+            return sendJson(res, 400, { error: updatedJob.error || updatedJob.stage, job: updatedJob });
+          }
           const drills = db.data.drills.filter(d => (updatedJob.generatedDrillIds || []).includes(d.id));
           return sendJson(res, 201, { job: updatedJob, drills });
         }

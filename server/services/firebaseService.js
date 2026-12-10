@@ -15,10 +15,10 @@ export function getFirebaseConfig(override = {}) {
 export async function firebaseSignUp(email, password, cfgOverride = {}) {
   const cfg = getFirebaseConfig(cfgOverride);
   if (!cfg.enabled) throw new Error("Firebase is not configured.");
-  const url = `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(cfg.apiKey)}`;
+  const url = "https://identitytoolkit.googleapis.com/v1/accounts:signUp";
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": cfg.apiKey },
     body: JSON.stringify({ email, password, returnSecureToken: true })
   });
   const data = await res.json();
@@ -29,10 +29,10 @@ export async function firebaseSignUp(email, password, cfgOverride = {}) {
 export async function firebaseSignIn(email, password, cfgOverride = {}) {
   const cfg = getFirebaseConfig(cfgOverride);
   if (!cfg.enabled) throw new Error("Firebase is not configured.");
-  const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(cfg.apiKey)}`;
+  const url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword";
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": cfg.apiKey },
     body: JSON.stringify({ email, password, returnSecureToken: true })
   });
   const data = await res.json();

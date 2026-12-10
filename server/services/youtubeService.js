@@ -113,9 +113,10 @@ export async function searchYouTubeVideos(query, { apiKey = process.env.YOUTUBE_
       searchUrl.searchParams.set("videoEmbeddable", "true");
       searchUrl.searchParams.set("maxResults", String(maxResults));
       searchUrl.searchParams.set("q", cleanQuery.toLowerCase().includes("water polo") ? cleanQuery : `water polo ${cleanQuery}`);
-      searchUrl.searchParams.set("key", apiKey);
 
-      const res = await fetch(searchUrl.toString());
+      const res = await fetch(searchUrl.toString(), {
+        headers: { "X-Goog-Api-Key": apiKey }
+      });
       if (!res.ok) throw new Error(`YouTube Data API HTTP ${res.status}`);
       const data = await res.json();
 

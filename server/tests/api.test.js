@@ -41,7 +41,21 @@ test("AquaIQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & Reaction
     assert.ok(ytSearch.videos.length >= 2);
     const chosenVideo = ytSearch.videos[0];
 
-    // 4. Admin triggers Automated YouTube -> Gemini Ingestion Job
+    // 4a. Without GEMINI_API_KEY, live ingest fails loudly (no silent faking)
+    const strictRes = await fetch(`${base}/api/admin/ingest`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        videos: [chosenVideo],
+        model: "gemini-3.8-flash",
+        maxDrillsPerVideo: 2,
+        autoPublish: false,
+        waitForCompletion: true
+      })
+    });
+    assert.equal(strictRes.status, 400);
+
+    // 4b. Explicit allowSimulation flag succeeds for offline CI test
     const ingestRes = await fetch(`${base}/api/admin/ingest`, {
       method: "POST",
       headers: adminHeaders,
@@ -50,6 +64,7 @@ test("AquaIQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & Reaction
         model: "gemini-3.8-flash",
         maxDrillsPerVideo: 2,
         autoPublish: false,
+        allowSimulation: true,
         waitForCompletion: true
       })
     }).then(r => r.json());

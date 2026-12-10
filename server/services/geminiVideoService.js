@@ -210,113 +210,118 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
   const apiKey = options.apiKey || process.env.GEMINI_API_KEY;
   const model = options.model || DEFAULT_GEMINI_MODEL;
 
-  // Attempt live Gemini API native YouTube URL ingestion if key is configured and video is a real YouTube ID
-  const isRealYouTubeId = video.videoId && /^[a-zA-Z0-9_-]{11}$/.test(video.videoId) && !video.isDemoCatalog;
-
-  if (apiKey && isRealYouTubeId) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const prompt = buildIngestionPrompt(video.title, options);
-
-      const payload = {
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                fileData: {
-                  fileUri: video.youtubeUrl,
-                  mimeType: "video/*"
-                }
-              },
-              { text: prompt }
-            ]
-          }
-        ],
-        generationConfig: {
-          responseMimeType: "application/json"
-        }
-      };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(`Gemini API HTTP ${res.status}: ${errBody.slice(0, 200)}`);
-      }
-
-      const data = await res.json();
-      const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
-        .replace(/```json|```/g, "")
-        .trim();
-      const parsed = JSON.parse(rawText);
-      const drills = (parsed.drills || []).map((d, idx) => ({
-        ...d,
-        id: `gem-${video.videoId}-${Date.now()}-${idx}`,
-        source: `${video.channelTitle || "YouTube"} (${model})`,
-        youtubeVideoId: video.videoId,
-        youtubeUrl: video.youtubeUrl,
-        youtubeTitle: video.title,
-        thumbnail: video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`,
-        filmFreezeSec: Number(d.filmFreezeSec || 15),
-        revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 15) + 3.0)),
-        aiMode: "live-gemini",
-        modelUsed: model
-      }));
-
-      if (drills.length > 0) {
-        return { aiMode: "live-gemini", modelUsed: model, drills };
-      }
-    } catch (err) {
-      console.warn(`[GeminiVideoService] Live Gemini YouTube analysis fell back (${err.message})`);
-      const fallback = generateSimulatedDrillsForVideo(video, { ...options, model });
+  if (!apiKey) {
+    if (options.allowSimulation) {
       return {
-        aiMode: "fallback-after-error",
-        warning: err.message,
+        aiMode: "simulated-demo",
         modelUsed: model,
-        drills: fallback
+        drills: generateSimulatedDrillsForVideo(video, { ...options, model })
       };
     }
+    throw new Error("GEMINI_API_KEY is not configured. Add your free Google AI Studio key to run live Gemini video analysis.");
   }
 
-  return {
-    aiMode: "simulated-demo",
-    modelUsed: model,
-    drills: generateSimulatedDrillsForVideo(video, { ...options, model })
+  const isRealYouTubeId = video.videoId && /^[a-zA-Z0-9_-]{11}$/.test(video.videoId);
+  if (!isRealYouTubeId) {
+    throw new Error(`Invalid YouTube video ID ("${video.videoId}"). Pick a real YouTube video URL.`);
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const prompt = buildIngestionPrompt(video.title, options);
+
+  const payload = {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            fileData: {
+              fileUri: video.youtubeUrl,
+              mimeType: "video/*"
+            }
+          },
+          { text: prompt }
+        ]
+      }
+    ],
+    generationConfig: {
+      responseMimeType: "application/json"
+    }
   };
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Gemini API (${model}) HTTP ${res.status}: ${errBody.slice(0, 300)}`);
+  }
+
+  const data = await res.json();
+  const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+    .replace(/```json|```/g, "")
+    .trim();
+  if (!rawText) {
+    throw new Error(`Gemini (${model}) returned an empty response for "${video.title}".`);
+  }
+
+  const parsed = JSON.parse(rawText);
+  const drills = (parsed.drills || []).map((d, idx) => ({
+    ...d,
+    id: `gem-${video.videoId}-${Date.now()}-${idx}`,
+    source: `${video.channelTitle || "YouTube"} (${model} · LIVE)`,
+    youtubeVideoId: video.videoId,
+    youtubeUrl: video.youtubeUrl,
+    youtubeTitle: video.title,
+    thumbnail: video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`,
+    filmFreezeSec: Number(d.filmFreezeSec || 15),
+    revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 15) + 3.0)),
+    aiMode: "live-gemini",
+    modelUsed: model
+  }));
+
+  if (!drills.length) {
+    throw new Error(`Gemini (${model}) did not detect any drills in "${video.title}".`);
+  }
+
+  return { aiMode: "live-gemini", modelUsed: model, drills };
 }
 
 export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedTarget, selectedDefense, rationale, reactionMs }) {
   const key = apiKey || process.env.GEMINI_API_KEY;
   const targetModel = model || DEFAULT_GEMINI_MODEL;
-  if (!key || !rationale?.trim()) return null;
+  if (!key) return null;
 
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(key)}`;
-    const prompt = [
-      "You are an Olympic & NCAA D1 water polo coach evaluating an athlete's Pause-and-Predict read.",
-      `Drill: ${drill.title} (${drill.pillar || drill.category})`,
-      `Context: ${drill.context}`,
-      `Player Read: Target=${selectedTarget}, Defense=${selectedDefense}, ReactionTime=${reactionMs}ms`,
-      `Player Written Explanation: "${rationale.trim()}"`,
-      `Correct Coaching Key: ${drill.coachingNote}`,
-      "Give 2 concise, encouraging, high-IQ coaching sentences addressing their reasoning and reaction timing."
-    ].join("\n");
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
+  const prompt = [
+    "You are an Olympic & NCAA D1 water polo coach evaluating an athlete's Pause-and-Predict read.",
+    `Drill: ${drill.title} (${drill.pillar || drill.category})`,
+    `Context: ${drill.context}`,
+    `Player Read: Target=${selectedTarget}, Defense=${selectedDefense}, ReactionTime=${reactionMs}ms`,
+    rationale?.trim() ? `Player Written Explanation: "${rationale.trim()}"` : "Player did not write extra notes; focus coaching on their cap selection, defensive cue, and reaction speed.",
+    `Correct Coaching Key: ${drill.coachingNote}`,
+    "Give 2 concise, high-IQ coaching sentences addressing their read and reaction timing."
+  ].join("\n");
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text ? { engine: targetModel, text } : null;
-  } catch (_) {
-    return null;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key
+    },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini Coach HTTP ${res.status}: ${errText.slice(0, 180)}`);
   }
+  const data = await res.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  return text ? { engine: targetModel, text } : null;
 }
