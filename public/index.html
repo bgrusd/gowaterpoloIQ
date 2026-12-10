@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AquaIQ — Water Polo IQ &amp; Reaction Training Platform</title>
+  <title>goWaterPolo IQ — Water Polo IQ &amp; Reaction Training Platform</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -94,7 +94,7 @@
         <div class="flex items-center gap-2.5">
           <div class="w-9 h-9 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-sm">IQ</div>
           <div>
-            <h2 class="text-base font-semibold leading-tight">AquaIQ Athlete Sign In</h2>
+            <h2 class="text-base font-semibold leading-tight">goWaterPolo IQ Sign In</h2>
             <p class="text-xs text-[var(--muted-foreground)]">Save reaction times, watched film &amp; category stats</p>
           </div>
         </div>
@@ -117,7 +117,7 @@
       <div id="authFbDrawer" class="hidden p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2 text-xs">
         <div class="font-semibold">Firebase Auth + Firestore Config</div>
         <input id="authFbApiKey" type="password" placeholder="Firebase Web API Key (AIza...)" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" />
-        <input id="authFbProjectId" type="text" placeholder="Firebase Project ID (e.g. aquaiq-polo)" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" />
+        <input id="authFbProjectId" type="text" placeholder="Firebase Project ID (e.g. gowaterpoloiq)" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" />
         <div class="flex justify-end gap-2">
           <button id="saveAuthFbBtn" type="button" class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Apply Firebase</button>
         </div>
@@ -199,7 +199,7 @@
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-8 h-8 rounded-lg flex items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-sm shrink-0">IQ</div>
           <div class="min-w-0">
-            <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">AquaIQ Water Polo</h1>
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">goWaterPolo IQ</h1>
             <p class="text-xs text-[var(--muted-foreground)] truncate hidden sm:block">Full-Stack Game IQ · Admin YouTube AI Pipeline · Reaction Telemetry</p>
           </div>
         </div>
@@ -1065,7 +1065,7 @@
             <p class="text-[var(--muted-foreground)]">Connect your Firebase project to store athlete accounts, reaction-time telemetry, category metrics, and watched clips in Cloud Firestore (`users/{uid}`).</p>
             <div class="space-y-2">
               <label class="block space-y-1"><span class="font-medium">Firebase Web API Key</span><input id="fbApiKeyInput" type="password" placeholder="AIza..." class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
-              <label class="block space-y-1"><span class="font-medium">Firebase Project ID</span><input id="fbProjectIdInput" type="text" placeholder="e.g. aquaiq-waterpolo" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
+              <label class="block space-y-1"><span class="font-medium">Firebase Project ID</span><input id="fbProjectIdInput" type="text" placeholder="e.g. gowaterpoloiq" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <button id="saveFirebaseConfigBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Save &amp; Sync Firebase</button>
@@ -1076,7 +1076,7 @@
 
           <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
             <h2 class="text-sm font-semibold">Gemini 3.8 / 4 &amp; YouTube Data API v3 Keys (Optional)</h2>
-            <p class="text-[var(--muted-foreground)]">Gemini 2.5 Pro/Flash are EOL (Dec 2026). AquaIQ uses current Gemini 3.8 Flash &amp; Gemini 4 models with native YouTube URL video ingestion.</p>
+            <p class="text-[var(--muted-foreground)]">Gemini 2.5 Pro/Flash are EOL (Dec 2026). goWaterPolo IQ uses current Gemini 3.8 Flash &amp; Gemini 4 models with native YouTube URL video ingestion.</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label class="block space-y-1"><span class="font-medium">Gemini API Key</span><input id="geminiKeyInput" type="password" placeholder="AIza..." class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
               <label class="block space-y-1"><span class="font-medium">Active Gemini Model</span>
@@ -1573,7 +1573,7 @@
   // =========================================================================
   // 2. USER ACCOUNTS, LOCAL VAULT & FIREBASE REST SYNC (AUTH + FIRESTORE)
   // =========================================================================
-  const GLOBAL_KEY = "aquaiq_platform_v2";
+  const GLOBAL_KEY = "gowaterpoloiq_platform_v2";
 
   function loadGlobalStore() {
     try {
@@ -3704,8 +3704,8 @@
 
   // JSON Export / Import
   document.getElementById("exportPlaylistBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ schema: "aquaiq-playlist-v1", drills: getAllDrillsForUser() }, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = "aquaiq-playlist.json"; a.click(); URL.revokeObjectURL(url);
+    const blob = new Blob([JSON.stringify({ schema: "gowaterpoloiq-playlist-v1", drills: getAllDrillsForUser() }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = "gowaterpoloiq-playlist.json"; a.click(); URL.revokeObjectURL(url);
   });
   function handleJsonImport(file) {
     const u = getCurrentUser(); if (!file || !u) return;
@@ -3845,8 +3845,8 @@
     const uid = isAdmin ? "demo_coach_admin" : "demo_alex_rivera";
     if (!store.users[uid]) {
       store.users[uid] = isAdmin
-        ? createEmptyUserRecord(uid, "coach@aquaiq.demo", "Coach Jordan Vega", "Coach", "NCAA / Collegiate", "Pacific Aquatics Varsity", false)
-        : createEmptyUserRecord(uid, "alex.rivera@aquaiq.demo", "Alex Rivera", "Driver / Perimeter", "High School / Club", "Pacific Aquatics Varsity", false);
+        ? createEmptyUserRecord(uid, "coach@gowaterpoloiq.demo", "Coach Jordan Vega", "Coach", "NCAA / Collegiate", "Pacific Aquatics Varsity", false)
+        : createEmptyUserRecord(uid, "alex.rivera@gowaterpoloiq.demo", "Alex Rivera", "Driver / Perimeter", "High School / Club", "Pacific Aquatics Varsity", false);
       store.users[uid].profile.role = isAdmin ? "admin" : "athlete";
       if (isAdmin) store.users[uid].iqRating = 1480;
     }

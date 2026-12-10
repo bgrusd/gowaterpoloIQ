@@ -1,5 +1,5 @@
 {
-  "name": "aquaiq-water-polo-fullstack",
+  "name": "gowaterpoloiq",
   "version": "2.0.0",
   "description": "Full-stack AI Water Polo IQ Training Platform with Admin YouTube Auto-Ingestion, Gemini 3.8/4 Multimodal Video Analysis, Firebase Auth/Firestore, 4 Timed IQ Game Modes, and Reaction Telemetry",
   "type": "module",

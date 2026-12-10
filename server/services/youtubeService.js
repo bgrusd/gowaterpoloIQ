@@ -1,5 +1,5 @@
 /**
- * YouTube Discovery & Metadata Service for the AquaIQ Coach/Admin Panel.
+ * YouTube Discovery & Metadata Service for the goWaterPolo IQ Coach/Admin Panel.
  *
  * - Uses YouTube Data API v3 when YOUTUBE_API_KEY is configured.
  * - Supports resolving any pasted YouTube URL via oEmbed or ID parsing.

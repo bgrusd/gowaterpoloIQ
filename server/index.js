@@ -1,5 +1,5 @@
 /**
- * AquaIQ Full-Stack Server (Node 22, zero external dependencies).
+ * goWaterPolo IQ Full-Stack Server (Node 22, zero external dependencies).
  *
  * Serves:
  *   - REST API (/api/*) for Auth, Firebase Sync, Reaction-Time Telemetry,
@@ -87,7 +87,7 @@ function getBearerToken(req) {
 }
 
 function isAdminEmail(email) {
-  const list = (process.env.ADMIN_EMAILS || "coach@aquaiq.demo,admin@aquaiq.demo")
+  const list = (process.env.ADMIN_EMAILS || "coach@gowaterpoloiq.demo,admin@gowaterpoloiq.demo")
     .split(",")
     .map(s => s.trim().toLowerCase())
     .filter(Boolean);
@@ -729,7 +729,7 @@ export function createAppServer({ dbPath } = {}) {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
-      console.error("[AquaIQ Server Error]", err);
+      console.error("[goWaterPolo IQ Server Error]", err);
       return sendJson(res, 500, { error: err.message || "Internal server error" });
     }
   });
@@ -742,7 +742,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const { server } = createAppServer();
   server.listen(port, () => {
-    console.log(`[AquaIQ Full-Stack Server] Running on http://localhost:${port}`);
-    console.log(`[AquaIQ] Active Gemini default model: ${DEFAULT_GEMINI_MODEL}`);
+    console.log(`[goWaterPolo IQ Full-Stack Server] Running on http://localhost:${port}`);
+    console.log(`[goWaterPolo IQ] Active Gemini default model: ${DEFAULT_GEMINI_MODEL}`);
   });
 }

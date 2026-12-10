@@ -1,4 +1,4 @@
-# AquaIQ — Full-Stack AI Water Polo IQ & Reaction Training Platform
+# goWaterPolo IQ — Full-Stack AI Water Polo IQ & Reaction Training Platform
 
 Full-stack web application built for water polo athletes and coaches, combining **Temporal Occlusion ("Pause-and-Predict")**, **3 additional timed IQ games**, **millisecond reaction-time telemetry**, **Firebase Auth & Cloud Firestore**, and an **Admin YouTube AI Automation Panel** powered by **Gemini 3.8 Flash & Gemini 4** (no CLI required).
 

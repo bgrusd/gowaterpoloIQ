@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { createAppServer } from "../index.js";
 
-test("AquaIQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & Reaction Telemetry", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "aquaiq-test-"));
+test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & Reaction Telemetry", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gowaterpoloiq-test-"));
   const { server } = createAppServer({ dbPath: path.join(tmpDir, "store.json") });
 
   await new Promise(resolve => server.listen(0, resolve));

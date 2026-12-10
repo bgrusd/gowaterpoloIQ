@@ -1,4 +1,4 @@
-# AquaIQ Phase 2/3 Roadmap: Automated YouTube → First-Person VR Water Polo Pipeline
+# goWaterPolo IQ Phase 2/3 Roadmap: Automated YouTube → First-Person VR Water Polo Pipeline
 
 ## Vision
 Allow a Coach or Admin to pick any NCAA/Olympic match clip from YouTube in the Admin Panel and automatically convert a Pause-and-Predict possession into a **water-level, first-person VR training experience** (Meta Quest, Apple Vision Pro, or WebXR browser)—placing the athlete literally in the cap of the `#3` Point, `#1` Wing, or Goalkeeper as the play unfolds and freezes.
@@ -45,7 +45,7 @@ Every drill in `server/db.js` and Firestore can attach an optional `vrSceneSpec`
 
 ```json
 {
-  "schema": "aquaiq-vr-scene-v1",
+  "schema": "gowaterpoloiq-vr-scene-v1",
   "poolMeters": { "width": 20.0, "halfLength": 15.0 },
   "fps": 30,
   "freezeSec": 4.0,

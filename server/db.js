@@ -148,7 +148,7 @@ export function hydrateDrillWith2D(drill) {
 }
 
 function hashPassword(pwd) {
-  return crypto.createHash("sha256").update(`aquaiq:${pwd}`).digest("hex");
+  return crypto.createHash("sha256").update(`gowaterpoloiq:${pwd}`).digest("hex");
 }
 
 function createSeedDatabase() {
@@ -327,7 +327,7 @@ function createSeedDatabase() {
     users: {
       "coach_admin": {
         uid: "coach_admin",
-        email: "coach@aquaiq.demo",
+        email: "coach@gowaterpoloiq.demo",
         passwordHash: hashPassword("coach123"),
         name: "Coach Jordan Vega",
         role: "admin",
@@ -342,7 +342,7 @@ function createSeedDatabase() {
       },
       "demo_athlete": {
         uid: "demo_athlete",
-        email: "alex@aquaiq.demo",
+        email: "alex@gowaterpoloiq.demo",
         passwordHash: hashPassword("athlete123"),
         name: "Alex Rivera",
         role: "athlete",
