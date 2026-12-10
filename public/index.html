@@ -284,6 +284,34 @@
       <!-- ===== MODE 1: PAUSE-AND-PREDICT (BROADCAST FILM ROOM) ===== -->
       <div id="modePanel-occlusion" class="space-y-4">
 
+        <!-- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AI FINDS CLIPS & AUTO-SETS UP DRILLS -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Auto-Build Drills From Any YouTube Water Polo Video (Real Gemini AI)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Paste any public NCAA / Olympic YouTube match link — Gemini watches the video, finds 6-on-5 &amp; half-court clips, sets exact pause + 3.0s reveal timestamps, and builds your drills.</p>
+            </div>
+            <span id="liveAiStatusPill" class="px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">AI: Checking...</span>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2 text-xs">
+            <input id="quickYtUrlInput" type="url" placeholder="Paste any public YouTube water polo video (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <select id="quickYtModelSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free Tier)</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (GA Video)</option>
+              <option value="gemini-4-neon">gemini-4-neon</option>
+              <option value="gemini-4-carbon">gemini-4-carbon</option>
+            </select>
+            <select id="quickYtCountSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="3" selected>3 Clips</option>
+              <option value="5">5 Clips</option>
+            </select>
+            <button id="quickYtAutoBuildBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 disabled:opacity-50 transition shrink-0">
+              AI: Find Clips &amp; Build Drills
+            </button>
+          </div>
+          <div id="quickYtStatusMsg" class="hidden p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs"></div>
+        </div>
+
         <!-- Broadcast Control & Layout Strip -->
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2">
@@ -1575,18 +1603,41 @@
   let backendApiAvailable = false;
   let backendSessionToken = "";
 
+  let serverHasGeminiKey = false;
+
+  function refreshLiveAiStatusPill() {
+    const pill = document.getElementById("liveAiStatusPill");
+    if (!pill) return;
+    if (serverHasGeminiKey) {
+      pill.textContent = "Gemini AI: LIVE (Server Connected)";
+      pill.style.color = "var(--success)";
+      pill.style.borderColor = "var(--success)";
+    } else if (store.geminiApiKey) {
+      pill.textContent = `Gemini AI: LIVE (${store.geminiModel})`;
+      pill.style.color = "var(--success)";
+      pill.style.borderColor = "var(--success)";
+    } else {
+      pill.textContent = "Gemini AI: Add Free API Key to Activate";
+      pill.style.color = "var(--warning)";
+      pill.style.borderColor = "var(--border)";
+    }
+  }
+
   async function detectFullStackBackend() {
+    refreshLiveAiStatusPill();
     if (!/^https?:$/.test(window.location.protocol)) return false;
     try {
       const res = await fetch("/api/health");
       if (res.ok) {
         const data = await res.json();
         backendApiAvailable = Boolean(data.ok);
+        serverHasGeminiKey = Boolean(data.geminiApiConfigured);
         const badge = document.getElementById("backendStatusBadge");
         if (badge && backendApiAvailable) {
           badge.textContent = `Full-Stack Server Connected (${data.defaultGeminiModel})`;
           badge.style.color = "var(--success)";
         }
+        refreshLiveAiStatusPill();
         return backendApiAvailable;
       }
     } catch (_) {}
@@ -4015,6 +4066,122 @@
     const list = getFilteredDrills(); if (!list.length) return;
     const idx = list.findIndex(d => d.id === state.currentDrillId);
     loadDrillIntoArena(list[(idx + 1) % list.length].id); startBuildupAnimation();
+  });
+
+  document.getElementById("quickYtAutoBuildBtn").addEventListener("click", async () => {
+    const rawUrl = document.getElementById("quickYtUrlInput").value.trim();
+    const model = document.getElementById("quickYtModelSelect").value;
+    const maxDrills = parseInt(document.getElementById("quickYtCountSelect").value, 10) || 3;
+    const statusEl = document.getElementById("quickYtStatusMsg");
+    const btn = document.getElementById("quickYtAutoBuildBtn");
+
+    const vidId = extractYtId(rawUrl);
+    if (!vidId) {
+      statusEl.classList.remove("hidden");
+      statusEl.style.color = "var(--error)";
+      statusEl.textContent = "Please paste a valid public YouTube water polo video URL (youtube.com/watch?v=... or youtu.be/...).";
+      return;
+    }
+
+    const canonicalUrl = `https://www.youtube.com/watch?v=${vidId}`;
+    btn.disabled = true;
+    btn.textContent = "Gemini Watching Video...";
+    statusEl.classList.remove("hidden");
+    statusEl.style.color = "var(--muted-foreground)";
+    statusEl.textContent = `Sending YouTube video (${vidId}) to real ${model} — detecting 6-on-5 & half-court clips, pause timestamps, and 3.0s reveals...`;
+
+    try {
+      let generatedDrills = [];
+      let videoTitle = `YouTube Water Polo Match (${vidId})`;
+
+      if (backendApiAvailable) {
+        const res = await fetch("/api/ai/youtube-to-drills", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(backendSessionToken ? { Authorization: `Bearer ${backendSessionToken}` } : {})
+          },
+          body: JSON.stringify({
+            youtubeUrl: canonicalUrl,
+            model,
+            maxDrills,
+            apiKey: store.geminiApiKey || undefined
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Server HTTP ${res.status}`);
+        generatedDrills = data.drills || [];
+        videoTitle = data.video?.title || videoTitle;
+      } else {
+        // Standalone client mode: requires user's Gemini API key (NO fake simulation)
+        if (!store.geminiApiKey) {
+          throw new Error("No Gemini API key configured yet. Add your free Google AI Studio key in Account & Firebase (or start the full-stack server with GEMINI_API_KEY) to run real AI clip extraction.");
+        }
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const prompt = `You are an Olympic/NCAA water polo analyst. Watch this YouTube water polo video and extract ${maxDrills} real Pause-and-Predict (Temporal Occlusion) drills. Return STRICT JSON {"drills":[...]} where each drill has: title, category ("6-on-5"|"half-court"|"transition"), pillar, filmFreezeSec (exact second right before pass/shot), revealEndSec (filmFreezeSec + 3.0), shotClockFreeze, context, question ("Where is the open pass, and what is the defense giving up?"), correctTargetId ("O1"|"O2"|"O3"|"O4"|"O5"|"O6"), targetOptions ([{id,label} x4]), correctDefenseId, defenseOptions ([{id,label} x3]), keywords (string[]), actualPlaySummary, coachingNote.`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": store.geminiApiKey
+          },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ fileData: { fileUri: canonicalUrl, mimeType: "video/*" } }, { text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+        if (!res.ok) {
+          const errTxt = await res.text();
+          throw new Error(`Gemini API (${model}) HTTP ${res.status}: ${errTxt.slice(0, 220)}`);
+        }
+        const data = await res.json();
+        const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json|```/g, "").trim();
+        const parsed = JSON.parse(rawText);
+        if (!Array.isArray(parsed.drills) || !parsed.drills.length) {
+          throw new Error("Gemini did not find any water polo clips in that video.");
+        }
+        generatedDrills = parsed.drills.map((d, i) => {
+          const base = JSON.parse(JSON.stringify(DEFAULT_DRILLS[i % DEFAULT_DRILLS.length]));
+          return {
+            ...base,
+            ...d,
+            id: `live-${vidId}-${Date.now()}-${i}`,
+            source: `YouTube (${model} · LIVE AI)`,
+            youtubeVideoId: vidId,
+            youtubeUrl: canonicalUrl,
+            youtubeTitle: videoTitle,
+            filmFreezeSec: Number(d.filmFreezeSec || 30),
+            revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 30) + 3.0)),
+            isCustom: true,
+            status: "published"
+          };
+        });
+      }
+
+      const u = getCurrentUser();
+      if (u) {
+        generatedDrills.forEach(d => {
+          if (!u.customDrills.some(x => x.id === d.id)) u.customDrills.unshift(d);
+        });
+        saveGlobalStore();
+      }
+      logWatchedVideoOnly(`yt-${vidId}`, videoTitle, "Real Match Film");
+
+      // Load the first REAL AI-extracted clip right into the Film Room!
+      if (state.filmUrl) { URL.revokeObjectURL(state.filmUrl); state.filmUrl = null; state.filmFileName = ""; }
+      renderDrillStrip();
+      loadDrillIntoArena(generatedDrills[0].id);
+
+      statusEl.style.color = "var(--success)";
+      statusEl.textContent = `✓ Real ${model} found ${generatedDrills.length} clip(s) in "${videoTitle}" and loaded Clip #1 (Freeze @ ${Number(generatedDrills[0].filmFreezeSec).toFixed(1)}s → +3.0s reveal). Press Play Build-Up!`;
+      showToast(`Real AI built ${generatedDrills.length} drills from YouTube!`);
+    } catch (err) {
+      statusEl.style.color = "var(--error)";
+      statusEl.textContent = `Live AI Error: ${err.message}`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "AI: Find Clips & Build Drills";
+    }
   });
 
   document.getElementById("startBlitzBtn").addEventListener("click", startBlitzGame);

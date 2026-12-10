@@ -468,6 +468,74 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { live });
       }
 
+      // ---------- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AUTO-SETUP ----------
+      if (req.method === "POST" && p === "/api/ai/youtube-to-drills") {
+        const sess = db.getSession(getBearerToken(req));
+        const body = await readJsonBody(req);
+        const youtubeUrl = String(body.youtubeUrl || "").trim();
+        if (!youtubeUrl) {
+          return sendJson(res, 400, { error: "Please paste a public YouTube water polo video URL." });
+        }
+
+        let video;
+        try {
+          video = await resolveYouTubeUrl(youtubeUrl);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+
+        const model = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
+        const maxDrills = Math.max(1, Math.min(8, Number(body.maxDrills) || 4));
+        const apiKey = body.apiKey || db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY;
+
+        try {
+          const result = await analyzeYouTubeVideoToDrills(video, {
+            apiKey,
+            model,
+            maxDrills,
+            allowSimulation: false
+          });
+
+          const savedDrills = result.drills.map(raw => {
+            const hydrated = hydrateDrillWith2D({
+              ...raw,
+              status: "published",
+              createdBy: sess ? sess.user.uid : "guest",
+              createdAt: Date.now()
+            });
+            db.data.drills.unshift(hydrated);
+            return hydrated;
+          });
+
+          if (sess) {
+            const clipKey = `yt-${video.videoId}`;
+            const prev = sess.user.watchedClips[clipKey] || {
+              clipId: clipKey,
+              title: video.title,
+              category: "Real Match Film",
+              mode: "YouTube AI Auto-Setup",
+              views: 0,
+              bestScore: 0,
+              bestRtMs: null,
+              lastWatchedAt: Date.now()
+            };
+            prev.views += 1;
+            prev.lastWatchedAt = Date.now();
+            sess.user.watchedClips[clipKey] = prev;
+          }
+          db.save();
+
+          return sendJson(res, 201, {
+            video,
+            aiMode: result.aiMode,
+            modelUsed: result.modelUsed,
+            drills: savedDrills
+          });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message, video });
+        }
+      }
+
       // ---------- ADMIN / COACH YOUTUBE AUTOMATION PANEL ----------
       if (req.method === "GET" && p === "/api/admin/youtube/search") {
         const sess = requireAdmin(req, res);
