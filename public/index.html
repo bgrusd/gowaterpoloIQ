@@ -338,12 +338,12 @@
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;">
-        <div class="pool-stage" style="border-radius:22px;aspect-ratio:16/9;">
-          <iframe id="filmYtFrame" style="width:100%;height:100%;border:0;" src="about:blank" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:stretch;">
+        <div class="pool-stage" style="border-radius:22px;aspect-ratio:100/76;height:100%;display:flex;align-items:center;justify-content:center;background:#081223;">
+          <iframe id="filmYtFrame" style="width:100%;height:100%;border:0;display:block;" src="about:blank" allow="autoplay; encrypted-media" allowfullscreen></iframe>
         </div>
-        <div class="pool-stage" style="border-radius:22px;">
-          <canvas id="filmBoardCanvas" class="pool-canvas"></canvas>
+        <div class="pool-stage" style="border-radius:22px;aspect-ratio:100/76;height:100%;display:flex;align-items:center;justify-content:center;">
+          <canvas id="filmBoardCanvas" class="pool-canvas" style="width:100%;height:100%;"></canvas>
         </div>
       </div>
 
@@ -382,37 +382,37 @@
           </select>
         </div>
 
-        <div class="pool-stage">
+        <div class="pool-stage" style="position:relative;">
           <div class="pool-hud-top">
-            <span id="wbSelChip" class="pool-chip">Tap any cap · Drag to draw · Right-click or hold for menu</span>
+            <span id="wbSelChip" class="pool-chip">Drag cap to draw · Hold cap to move · Drag ball to pass</span>
             <span id="wbSnapChip" class="pool-chip accent hidden">Snap</span>
           </div>
           <canvas id="wbCanvas" class="pool-canvas"></canvas>
+          <!-- Quick Pass-Type Popover when releasing the ball -->
+          <div id="wbPassPopup" class="wb-context-menu hidden" style="padding:8px;min-width:170px;">
+            <div id="wbPassPopupTitle" style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;padding:2px 6px 6px;">Pass / Shot Type</div>
+            <div id="wbPassPopupBtns" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+          </div>
+        </div>
+
+        <!-- Dynamic Unlimited Timeline Steps -->
+        <div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">Play Steps:</span>
+          <div id="wbStepsWrap" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;"></div>
+          <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Add Step</button>
         </div>
 
         <!-- Pool-Deck 48px Touch Dock -->
         <div class="wb-dock">
           <div class="seg-control">
             <button id="wbDrawBtn" type="button" class="seg-btn active">Draw</button>
-            <button id="wbPassBtn" type="button" class="seg-btn">Pass</button>
             <button id="wbMoveBtn" type="button" class="seg-btn">Move</button>
+            <button id="wbPassBtn" type="button" class="seg-btn">Pass</button>
           </div>
-          <div class="seg-control">
-            <button type="button" data-beat="1" class="seg-btn active wb-beat">1</button>
-            <button type="button" data-beat="2" class="seg-btn wb-beat">2</button>
-            <button type="button" data-beat="3" class="seg-btn wb-beat">3</button>
-            <button type="button" data-beat="4" class="seg-btn wb-beat">4</button>
-          </div>
-          <div class="seg-control">
-            <button type="button" data-arc="dry" class="seg-btn active wb-arc">Dry</button>
-            <button type="button" data-arc="wet" class="seg-btn wb-arc">Wet</button>
-            <button type="button" data-arc="skip" class="seg-btn wb-arc">Skip</button>
-            <button type="button" data-arc="lob" class="seg-btn wb-arc">Lob</button>
-            <button type="button" data-arc="shot" class="seg-btn wb-arc">Shot</button>
-          </div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="wbAnimateBtn" type="button" class="btn-3d sm primary">Animate</button>
-            <button id="wbUndoBtn" type="button" class="btn-3d sm ghost">Undo</button>
+            <button id="wbUndoBtn" type="button" class="btn-3d sm ghost" title="Undo (Cmd+Z / Ctrl+Z)">Undo</button>
+            <button id="wbRedoBtn" type="button" class="btn-3d sm ghost" title="Redo (Cmd+Shift+Z / Ctrl+Y)">Redo</button>
             <button id="wbClearBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Clear</button>
           </div>
         </div>

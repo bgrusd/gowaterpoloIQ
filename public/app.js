@@ -412,10 +412,10 @@
     const activeChain = d.chainSteps?.[app.chainIdx];
     $("qStep1Title").textContent = activeChain
       ? activeChain.prompt
-      : (isDef ? "Tap the defender who must rotate" : "Tap the open player (or Goal Cage to shoot)");
+      : (isDef ? "Tap the defender who must rotate" : "Tap a teammate to pass or tap the Cage to shoot");
 
     const opts = (d.targetOptions || []).map(o => ({ ...o }));
-    if (!isDef && !opts.some(o => o.id === "GOAL")) opts.push({ id: "GOAL", label: "Goal Cage — Shoot" });
+    if (!isDef && !opts.some(o => o.id === "GOAL")) opts.push({ id: "GOAL", label: "Cage — Shoot" });
     $("qCapGrid").innerHTML = opts.map((o, i) => `
       <button type="button" data-cap="${esc(o.id)}" class="answer-tile" style="border-left-color:${ACCENTS[i % ACCENTS.length]};min-height:46px;padding:8px 10px;font-size:14px;">
         ${esc(o.label.split("—")[0].trim())}
@@ -526,7 +526,8 @@
       } else if (step && app.chainIdx === d.chainSteps.length - 1) {
         const matched = (step.correctId === "GOAL" && (id === "GOAL" || id === step.carrierId)) || id === step.correctId;
         app.selectedId = matched ? d.correctTargetId : id;
-        $("qPickedLabel").textContent = id === "GOAL" ? "Goal Cage — Shoot" : id;
+        app.pickedRawId = id;
+        $("qPickedLabel").textContent = id === "GOAL" ? "Cage — Shoot" : id;
         updatePlayOverlayUi();
         renderPlayCanvas();
         return;
@@ -536,7 +537,8 @@
     lockSpeed();
     const resolved = (id === "GOAL" && d.side !== "defense") ? d.ballCarrierAtFreeze : id;
     app.selectedId = resolved;
-    const lbl = id === "GOAL" ? "Goal Cage — Shoot" : ((d.targetOptions || []).find(o => o.id === resolved)?.label || resolved);
+    app.pickedRawId = id;
+    const lbl = id === "GOAL" ? "Cage — Shoot" : ((d.targetOptions || []).find(o => o.id === resolved)?.label || resolved);
     $("qPickedLabel").textContent = lbl;
     updatePlayOverlayUi();
     renderPlayCanvas();
@@ -545,10 +547,14 @@
   function handleWhyPick(whyId) {
     const d = getCurDrill();
     if (!d || !app.selectedId) return;
+    const activeChain = d.chainSteps?.[app.chainIdx];
+    const secMap = activeChain?.secondaryTargets || d.secondaryTargets || {};
+    const partialNote = secMap[app.pickedRawId || app.selectedId] || null;
     const tOk = app.selectedId === d.correctTargetId;
+    const isPartial = !tOk && Boolean(partialNote);
     const dOk = whyId === d.correctDefenseId;
     const rtMs = app.lockedMs || 1800;
-    const score = (tOk ? 50 : 0) + (dOk ? 50 : 0);
+    const score = (tOk ? 50 : isPartial ? 30 : 0) + (dOk ? 50 : 0);
 
     markCompleted(d.id, score, tOk && dOk);
     // Log attempt to server silently if online
@@ -574,6 +580,11 @@
       app.gamify.xp += 20; saveGamify(); updateHud();
       playSfx("win");
       popXp("+20 XP · RIGHT CAP", true);
+    } else if (isPartial) {
+      const earned = dOk ? 35 : 25;
+      app.gamify.xp += earned; saveGamify(); updateHud();
+      playSfx("win");
+      popXp(`+${earned} XP · PARTIAL CREDIT`, true);
     } else {
       app.gamify.streak = 0; saveGamify(); updateHud();
       playSfx("miss");
@@ -583,15 +594,17 @@
 
     // Populate Always-On Concept Card
     const card = $("conceptCard");
-    card.className = `concept-card ${tOk && dOk ? "win" : "miss"}`;
-    $("conceptVerdictBadge").textContent = tOk && dOk ? "NICE READ · 100%" : (tOk ? "RIGHT CAP · CHECK WHY" : "TURNOVER");
-    $("conceptVerdictBadge").style.background = tOk && dOk ? "var(--success)" : (tOk ? "var(--warning)" : "var(--error)");
-    $("conceptVerdictBadge").style.color = tOk ? "#031522" : "#ffffff";
+    card.className = `concept-card ${tOk && dOk ? "win" : isPartial ? "win" : "miss"}`;
+    $("conceptVerdictBadge").textContent = tOk && dOk
+      ? "NICE READ · 100%"
+      : (tOk ? "RIGHT CAP · CHECK WHY" : (isPartial ? "PARTIAL CREDIT · SAFE RESET" : "TURNOVER"));
+    $("conceptVerdictBadge").style.background = tOk && dOk ? "var(--success)" : (tOk || isPartial ? "var(--warning)" : "var(--error)");
+    $("conceptVerdictBadge").style.color = (tOk || isPartial) ? "#031522" : "#ffffff";
     $("conceptSpeedBadge").textContent = `${(rtMs / 1000).toFixed(2)}s`;
 
     if (!tOk) {
       $("conceptWrongBox").classList.remove("hidden");
-      $("conceptWrongText").textContent = d.wrongReasons?.[app.selectedId] || "That pass/shot is covered by the defender — see why the open read works below.";
+      $("conceptWrongText").textContent = partialNote || d.wrongReasons?.[app.selectedId] || "That pass/shot is covered by the defender — see why the open read works below.";
     } else {
       $("conceptWrongBox").classList.add("hidden");
     }
@@ -725,18 +738,17 @@
     ctx.save(); ctx.scale(dpr, dpr);
     const isDef = d.side === "defense";
 
-    // Tappable Goal Cage hitbox on offense
+    // Tappable Cage hitbox on offense (neutral — never spoils when Shoot is the answer!)
     if (!isDef && app.phase === "occluded") {
       const gx1 = geom.toX(38), gx2 = geom.toX(62), gy1 = geom.toY(1.5), gy2 = geom.toY(11);
       const hov = app.hoveredId === "GOAL";
-      const wantShoot = d.chainSteps?.[app.chainIdx]?.correctId === "GOAL";
       renderPlayCanvas._hits.push({ id: "GOAL", rect: true, x1: gx1 - 6, y1: gy1 - 6, x2: gx2 + 6, y2: gy2 + 6 });
       ctx.beginPath(); ctx.roundRect(gx1, gy1, gx2 - gx1, gy2 - gy1, 8);
-      ctx.fillStyle = hov || wantShoot ? "rgba(0,212,255,0.22)" : "rgba(255,255,255,0.06)"; ctx.fill();
-      ctx.strokeStyle = hov || wantShoot ? "#00d4ff" : "rgba(255,255,255,0.45)"; ctx.lineWidth = hov || wantShoot ? 3 : 1.5;
+      ctx.fillStyle = hov ? "rgba(0,212,255,0.22)" : "rgba(255,255,255,0.06)"; ctx.fill();
+      ctx.strokeStyle = hov ? "#00d4ff" : "rgba(255,255,255,0.45)"; ctx.lineWidth = hov ? 3 : 1.5;
       ctx.stroke();
       ctx.fillStyle = "#ffffff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("SHOOT", (gx1 + gx2) / 2, gy2 + 14);
+      ctx.fillText("CAGE", (gx1 + gx2) / 2, gy2 + 14);
     }
 
     // GK
@@ -1459,45 +1471,190 @@
     else if (act === "clear") { app.wb.actions = app.wb.actions.filter(a => a.actorId !== id); renderWbCanvas(); }
   }));
 
+  // Dynamic Steps + Full Undo/Redo Stack
+  app.wb.stepCount = Math.max(3, ...app.wb.actions.map(a => a.beat || 1));
+  app.wb.history = [];
+  app.wb.future = [];
+
+  function wbSnapshot() {
+    return JSON.stringify({
+      offense: app.wb.offense,
+      defense: app.wb.defense,
+      ballHolder: app.wb.ballHolder,
+      actions: app.wb.actions,
+      stepCount: app.wb.stepCount
+    });
+  }
+  function pushWbHistory() {
+    app.wb.history.push(wbSnapshot());
+    if (app.wb.history.length > 50) app.wb.history.shift();
+    app.wb.future = [];
+  }
+  function restoreWbSnap(snapStr) {
+    const s = JSON.parse(snapStr);
+    app.wb.offense = s.offense;
+    app.wb.defense = s.defense;
+    app.wb.ballHolder = s.ballHolder;
+    app.wb.actions = s.actions;
+    app.wb.stepCount = s.stepCount || 3;
+    renderWbSteps();
+    renderWbCanvas();
+  }
+  function wbUndo() {
+    stopWbAnim();
+    if (!app.wb.history.length) return toast("Nothing to undo");
+    app.wb.future.push(wbSnapshot());
+    restoreWbSnap(app.wb.history.pop());
+  }
+  function wbRedo() {
+    stopWbAnim();
+    if (!app.wb.future.length) return toast("Nothing to redo");
+    app.wb.history.push(wbSnapshot());
+    restoreWbSnap(app.wb.future.pop());
+  }
+
+  function renderWbSteps() {
+    const wrap = $("wbStepsWrap");
+    if (!wrap) return;
+    const maxUsed = Math.max(app.wb.stepCount || 1, ...app.wb.actions.map(a => a.beat || 1));
+    app.wb.stepCount = maxUsed;
+    let html = "";
+    for (let s = 1; s <= maxUsed; s++) {
+      const cnt = app.wb.actions.filter(a => a.beat === s).length;
+      const active = app.wb.beat === s ? "active" : "";
+      html += `<button type="button" data-step="${s}" class="seg-btn wb-step-btn ${active}" style="min-height:38px;padding:6px 12px;">Step ${s}${cnt ? ` (${cnt})` : ""}</button>`;
+    }
+    wrap.innerHTML = html;
+    wrap.querySelectorAll(".wb-step-btn").forEach(b => b.addEventListener("click", () => {
+      app.wb.beat = Number(b.getAttribute("data-step"));
+      renderWbSteps();
+      $("wbSelChip").textContent = `Step ${app.wb.beat} active · Drag cap to draw · Hold cap to move · Drag ball to pass`;
+    }));
+  }
+  $("wbAddStepBtn")?.addEventListener("click", () => {
+    app.wb.stepCount = (app.wb.stepCount || 1) + 1;
+    app.wb.beat = app.wb.stepCount;
+    renderWbSteps();
+  });
+  renderWbSteps();
+
+  // Keyboard Undo/Redo shortcuts (Cmd+Z / Ctrl+Z, Cmd+Shift+Z / Ctrl+Y)
+  document.addEventListener("keydown", (e) => {
+    if (app.view !== "coach") return;
+    if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (!mod) return;
+    if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      wbUndo();
+    } else if ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      wbRedo();
+    }
+  });
+
+  // Floating Pass / Shot Type Popup on Ball Release
+  function closePassPopup() { $("wbPassPopup")?.classList.add("hidden"); }
+  function openPassPopup(sx, sy, actionObj, isGoal) {
+    const pop = $("wbPassPopup");
+    const btns = $("wbPassPopupBtns");
+    if (!pop || !btns) return;
+    $("wbPassPopupTitle").textContent = isGoal ? "Choose Shot Type" : "Choose Pass Type";
+    const opts = isGoal
+      ? [{ id: "shot", lbl: "Power Shot" }, { id: "skip", lbl: "Skip Shot" }, { id: "lob", lbl: "Lob Shot" }]
+      : [{ id: "dry", lbl: "Dry" }, { id: "wet", lbl: "Wet" }, { id: "skip", lbl: "Skip" }, { id: "lob", lbl: "Lob" }];
+    btns.innerHTML = opts.map(o => `<button type="button" data-ptype="${o.id}" class="btn-3d sm ghost" style="padding:6px 10px;min-height:36px;">${o.lbl}</button>`).join("");
+    btns.querySelectorAll("[data-ptype]").forEach(btn => btn.addEventListener("click", () => {
+      actionObj.passType = btn.getAttribute("data-ptype");
+      if (isGoal) actionObj.kind = "shot";
+      closePassPopup();
+      renderWbCanvas();
+      toast(`${btn.textContent} set for Step ${actionObj.beat}`);
+    }));
+    const r = $("wbCanvas").getBoundingClientRect();
+    pop.style.left = `${Math.max(10, Math.min(r.width - 190, sx))}px`;
+    pop.style.top = `${Math.max(10, Math.min(r.height - 110, sy))}px`;
+    pop.classList.remove("hidden");
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("#wbPassPopup") && !e.target.closest?.("#wbCanvas")) closePassPopup();
+  });
+
   function setWbTool(t) {
     app.wb.tool = t;
-    $("wbDrawBtn").classList.toggle("active", t === "draw");
-    $("wbPassBtn").classList.toggle("active", t === "pass");
-    $("wbMoveBtn").classList.toggle("active", t === "move");
+    $("wbDrawBtn")?.classList.toggle("active", t === "draw");
+    $("wbPassBtn")?.classList.toggle("active", t === "pass");
+    $("wbMoveBtn")?.classList.toggle("active", t === "move");
   }
   $("wbDrawBtn").addEventListener("click", () => setWbTool("draw"));
   $("wbPassBtn").addEventListener("click", () => setWbTool("pass"));
   $("wbMoveBtn").addEventListener("click", () => setWbTool("move"));
-  document.querySelectorAll(".wb-beat").forEach(b => b.addEventListener("click", () => {
-    app.wb.beat = Number(b.getAttribute("data-beat"));
-    document.querySelectorAll(".wb-beat").forEach(x => x.classList.toggle("active", x === b));
-  }));
-  document.querySelectorAll(".wb-arc").forEach(b => b.addEventListener("click", () => {
-    app.wb.arc = b.getAttribute("data-arc");
-    document.querySelectorAll(".wb-arc").forEach(x => x.classList.toggle("active", x === b));
-    setWbTool("pass");
-  }));
-  $("wbPresetSelect").addEventListener("change", (e) => loadWbPreset(e.target.value));
-  $("wbUndoBtn").addEventListener("click", () => { stopWbAnim(); app.wb.actions.pop(); renderWbCanvas(); });
-  $("wbClearBtn").addEventListener("click", () => { stopWbAnim(); app.wb.actions = []; renderWbCanvas(); });
+  $("wbPresetSelect").addEventListener("change", (e) => { pushWbHistory(); loadWbPreset(e.target.value); renderWbSteps(); });
+  $("wbUndoBtn").addEventListener("click", wbUndo);
+  $("wbRedoBtn")?.addEventListener("click", wbRedo);
+  $("wbClearBtn").addEventListener("click", () => { stopWbAnim(); pushWbHistory(); app.wb.actions = []; renderWbSteps(); renderWbCanvas(); });
+
+  let wbHoldMoveTimer = null;
+  let wbDownPos = null;
+  let wbPendingCap = null;
+  let wbDraggedBall = false;
 
   $("wbCanvas").addEventListener("pointerdown", (e) => {
     if (e.button === 2) return;
-    e.preventDefault(); stopWbAnim();
+    e.preventDefault(); stopWbAnim(); closePassPopup();
     const pt = wbPt(e);
     const hr = e.pointerType === "touch" ? 32 : 24;
-    const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hr);
+    wbDownPos = { sx: pt.sx, sy: pt.sy };
+    wbDraggedBall = false;
+    clearTimeout(wbHoldMoveTimer);
     clearTimeout(wbLpTimer);
-    if (e.pointerType === "touch" && hit) {
-      const cx = e.clientX, cy = e.clientY;
-      wbLpTimer = setTimeout(() => { app.wb.liveStroke = null; app.wb.dragging = null; openWbCtx(cx, cy, hit.id); }, 520);
+
+    // 1. Check if grabbing the Ball -> Auto-Pass / Auto-Shot!
+    const holder = app.wb.offense.find(p => p.id === app.wb.ballHolder) || app.wb.offense[0];
+    if (holder) {
+      const bx = pt.padX + ((holder.x + 2.8) / 100) * pt.pw;
+      const by = pt.padY + ((holder.y - 2.4) / 68) * pt.ph;
+      if (Math.hypot(bx - pt.sx, by - pt.sy) <= (e.pointerType === "touch" ? 28 : 20)) {
+        wbDraggedBall = true;
+        app.wb.selectedId = holder.id;
+        $("wbSelChip").textContent = `Passing from #${holder.num} · Drop on teammate or Cage`;
+        app.wb.liveStroke = {
+          id: `a-${Date.now()}`, beat: app.wb.beat,
+          kind: "pass", actorId: holder.id, toId: null, passType: app.wb.arc || "dry",
+          points: [{ x: holder.x, y: holder.y }]
+        };
+        $("wbCanvas").setPointerCapture?.(e.pointerId);
+        renderWbCanvas();
+        return;
+      }
     }
+
+    // 2. Check if tapping a player cap
+    const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hr);
     if (!hit) return;
     app.wb.selectedId = hit.id;
-    $("wbSelChip").textContent = `Selected: ${hit.id} · Beat ${app.wb.beat}`;
+    wbPendingCap = hit;
+    $("wbSelChip").textContent = `Selected: #${hit.num} · Step ${app.wb.beat} (hold to move, drag to draw)`;
+
     if (app.wb.tool === "move" || e.shiftKey) {
-      app.wb.dragging = hit; $("wbCanvas").setPointerCapture?.(e.pointerId); renderWbCanvas(); return;
+      pushWbHistory();
+      app.wb.dragging = hit;
+      $("wbCanvas").setPointerCapture?.(e.pointerId);
+      renderWbCanvas();
+      return;
     }
+
+    // Hold (~250ms) without dragging -> switch smoothly into Move mode for this cap!
+    wbHoldMoveTimer = setTimeout(() => {
+      if (wbPendingCap && !app.wb.dragging) {
+        pushWbHistory();
+        app.wb.liveStroke = null;
+        app.wb.dragging = wbPendingCap;
+        $("wbSelChip").textContent = `Moving #${wbPendingCap.num} — drag anywhere in the pool`;
+        renderWbCanvas();
+      }
+    }, 250);
+
     const isPass = app.wb.tool === "pass" && !hit.id.startsWith("X");
     app.wb.liveStroke = {
       id: `a-${Date.now()}`, beat: app.wb.beat,
@@ -1511,8 +1668,11 @@
 
   $("wbCanvas").addEventListener("pointermove", (e) => {
     if (!app.wb.dragging && !app.wb.liveStroke) return;
-    clearTimeout(wbLpTimer);
     const pt = wbPt(e);
+    if (wbDownPos && Math.hypot(pt.sx - wbDownPos.sx, pt.sy - wbDownPos.sy) > 6) {
+      clearTimeout(wbHoldMoveTimer);
+    }
+    clearTimeout(wbLpTimer);
     if (app.wb.dragging) { app.wb.dragging.x = +pt.lx.toFixed(1); app.wb.dragging.y = +pt.ly.toFixed(1); renderWbCanvas(); return; }
     const last = app.wb.liveStroke.points[app.wb.liveStroke.points.length - 1];
     if (Math.hypot(pt.lx - last.x, pt.ly - last.y) >= 1.6) {
@@ -1527,23 +1687,40 @@
         }
         app.wb.snap = snap;
         $("wbSnapChip").classList.toggle("hidden", !snap);
-        if (snap) $("wbSnapChip").textContent = snap.id === "GOAL" ? "Snap: Goal" : `Snap: ${snap.id}`;
+        if (snap) $("wbSnapChip").textContent = snap.id === "GOAL" ? "Snap: Cage" : `Snap: #${snap.num}`;
       }
       renderWbCanvas();
     }
   });
 
-  $("wbCanvas").addEventListener("pointerup", () => {
+  $("wbCanvas").addEventListener("pointerup", (e) => {
+    clearTimeout(wbHoldMoveTimer);
     clearTimeout(wbLpTimer);
-    if (app.wb.dragging) { app.wb.dragging = null; return; }
+    wbPendingCap = null;
+    if (app.wb.dragging) { app.wb.dragging = null; renderWbCanvas(); return; }
     if (!app.wb.liveStroke) return;
     const s = app.wb.liveStroke, sn = app.wb.snap;
+    const pt = wbPt(e);
     app.wb.liveStroke = null; app.wb.snap = null; $("wbSnapChip").classList.add("hidden");
     if (s.points.length < 2) return renderWbCanvas();
-    if (s.kind === "move") s.points = smoothPts(s.points);
-    else if (sn) { s.toId = sn.id; if (sn.id === "GOAL") s.kind = "shot"; s.points = [s.points[0], { x: sn.x, y: sn.y }]; }
+    pushWbHistory();
+    if (s.kind === "move") {
+      s.points = smoothPts(s.points);
+    } else {
+      if (sn) {
+        s.toId = sn.id;
+        if (sn.id === "GOAL") { s.kind = "shot"; s.passType = "shot"; }
+        s.points = [s.points[0], { x: sn.x, y: sn.y }];
+      }
+    }
     app.wb.actions.push(s);
+    renderWbSteps();
     renderWbCanvas();
+    // Show quick pass/shot type popup right where the ball was released!
+    if (s.kind === "pass" || s.kind === "shot" || wbDraggedBall) {
+      openPassPopup(pt.sx, pt.sy, s, s.toId === "GOAL" || s.kind === "shot");
+    }
+    wbDraggedBall = false;
   });
 
   $("wbAnimateBtn").addEventListener("click", () => {

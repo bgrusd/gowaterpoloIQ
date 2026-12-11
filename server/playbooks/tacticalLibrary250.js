@@ -1714,8 +1714,50 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   // Match Why? option count to player choices (6) and shuffle evenly so correct answer is NEVER always #1
   finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(4, Math.min(6, finalTargetOptions.length)), seqNum);
 
-  // Build Multi-Click Chained Tactical Puzzles (Pass 1 -> Animate Shift -> Tap Goal Cage to Shoot!)
-  // Applies to offensive plays that have a Pass followed by a Shot (so athletes execute the full 2-move sequence!)
+  // Geometric helper: distance from point (px,py) to segment (ax,ay)-(bx,by)
+  function ptSegDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 0.0001) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  // Compute realistic Partial-Credit (Secondary Valid) reads:
+  // If a pass lane is open (no defender within 5.2u of the lane and no tight press < 6.0u on receiver)
+  // and shot clock >= 6s, keeping possession is a playable secondary read rather than an automatic turnover!
+  function buildSecondaryReads(carrierId, correctId, offList, defList, clockSec) {
+    const out = {};
+    if (fam.side === "defense" || clockSec < 6) return out;
+    const carrier = (offList || []).find(p => p.id === carrierId);
+    if (!carrier) return out;
+    for (const mate of (offList || [])) {
+      if (mate.id === carrierId || mate.id === correctId) continue;
+      let nearestLaneDef = null;
+      let minLaneDist = 999;
+      let minPressDist = 999;
+      for (const df of (defList || [])) {
+        const ld = ptSegDist(df.x, df.y, carrier.x, carrier.y, mate.x, mate.y);
+        if (ld < minLaneDist) { minLaneDist = ld; nearestLaneDef = df; }
+        const pd = Math.hypot(df.x - mate.x, df.y - mate.y);
+        if (pd < minPressDist) minPressDist = pd;
+      }
+      // Perimeter / safe reset pass with clear lane -> Partial credit!
+      if (minLaneDist >= 5.2 && minPressDist >= 5.8 && mate.y >= 24) {
+        const threat = nearestLaneDef ? nearestLaneDef.num || nearestLaneDef.id : "the perimeter defender";
+        const bestDesc = correctId === "GOAL"
+          ? "shooting immediately while the goalie is still sliding"
+          : `hitting ${correctId.replace("O", "#")} before the defense recovers`;
+        out[mate.id] = `Playable reset to #${mate.num} — with ${clockSec}s left you keep possession (only risky if ${threat} anticipates high into the lane), though you give up the higher-percentage look of ${bestDesc}.`;
+      }
+    }
+    return out;
+  }
+
+  const move1Secondary = buildSecondaryReads(finalCarrier, finalCorrect, finalBuildup.offenseFreeze, finalBuildup.defenseFreeze, shotClockFreeze);
+
+  // Build Multi-Click Chained Tactical Puzzles (Pass 1 -> Animate Shift -> Open-Ended Move 2!)
+  // Applies to offensive plays that have a Pass followed by a Shot (so athletes execute the full 2-move sequence without spoiling Move 2!)
   let chainSteps = null;
   if (fam.side !== "defense") {
     const revEvs = (finalReveal.ballEvents || []).filter(e => e.from);
@@ -1731,13 +1773,15 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
         const end = finalReveal.defenseEnd[idx] || p;
         return { ...p, x: Number(((p.x + end.x) / 2).toFixed(1)), y: Number(((p.y + end.y) / 2).toFixed(1)) };
       });
+      const move2Secondary = buildSecondaryReads(finalCorrect, "GOAL", midOff, midDef, Math.max(1, shotClockFreeze - 2));
       chainSteps = [
         {
           stepNum: 1,
-          prompt: "Move 1 of 2 — Find the open pass",
+          prompt: "Move 1 of 2 — Read the defense: tap a teammate or the Cage",
           carrierId: finalCarrier,
           correctId: finalCorrect,
           allowGoal: true,
+          secondaryTargets: move1Secondary,
           offenseStart: finalBuildup.offenseFreeze,
           defenseStart: finalBuildup.defenseFreeze,
           offenseAfter: midOff,
@@ -1746,10 +1790,11 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
         },
         {
           stepNum: 2,
-          prompt: "Move 2 of 2 — Defense shifted! Tap the Goal Cage to finish",
+          prompt: "Move 2 of 2 — Defense shifted! What's your next read? Tap a teammate or the Cage",
           carrierId: finalCorrect,
           correctId: "GOAL",
           allowGoal: true,
+          secondaryTargets: move2Secondary,
           offenseStart: midOff,
           defenseStart: midDef,
           offenseAfter: finalReveal.offenseEnd,
@@ -1781,6 +1826,7 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
     context: finalContext,
     question: fam.question,
     correctTargetId: finalCorrect,
+    secondaryTargets: move1Secondary,
     chainSteps,
     targetOptions: finalTargetOptions,
     wrongReasons: finalWrongReasons,
