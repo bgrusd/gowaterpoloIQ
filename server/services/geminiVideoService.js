@@ -731,3 +731,132 @@ Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences):
     recommendedPauses: Array.isArray(parsed.recommendedPauses) ? parsed.recommendedPauses : []
   };
 }
+
+/**
+ * Generates a full multi-beat Coach Whiteboard play (initial USA-numbered formation,
+ * Beats 1-4 player swim paths, defensive drops/shifts, passes/lobs/skips/shots, and
+ * branching reads) directly from a coach's typed or voice-dictated natural-language description.
+ */
+export async function buildWhiteboardPlayFromText({ apiKey, model, projectId, description }) {
+  const key = resolveGeminiApiKey(apiKey);
+  const targetModel = model || DEFAULT_GEMINI_MODEL;
+  const text = String(description || "").trim();
+  if (!text) throw new Error("Please describe or dictate your play first.");
+  if (!key) {
+    throw new Error("GEMINI_API_KEY is not configured in .env. Add it to generate animated plays from text/voice.");
+  }
+
+  const prompt = `
+You are an Olympic & NCAA Division I water polo head coach converting a coach's spoken or typed play description into an animated 2D tactical whiteboard play.
+
+COORDINATE SYSTEM (strictly follow):
+- x: 10 (left pool edge) to 90 (right pool edge). Goal center is at x=50, y=6.5.
+- y: 12 (2m line) to 55 (mid-pool). 5m line is at y=30, 6m line is at y=36.
+
+STANDARD USA WATER POLO NUMBERING (strictly follow):
+- If 6-on-5 (4-2 Man-Up):
+  - O1 (#1) = Left Wing (x≈14, y≈15)
+  - O2 (#2) = Near Left Post (x≈38, y≈15)
+  - O3 (#3) = Far Right Post (x≈62, y≈15)
+  - O4 (#4) = Left Flat (x≈33, y≈36)
+  - O5 (#5) = Right Flat (x≈66, y≈36)
+  - O6 (#6) = Right Wing (x≈86, y≈15)
+  - Defense has 5 field defenders: X1..X5 (no X6).
+- If 6-on-6 Front Court (3-3) or 3-3 Man-Up:
+  - O1 (#1) = Left Wing (x≈15, y≈19)
+  - O2 (#2) = Left Flat (x≈29, y≈38)
+  - O3 (#3) = Point / Top (x≈50, y≈46)
+  - O4 (#4) = Right Flat (x≈71, y≈38)
+  - O5 (#5) = Right Wing (x≈85, y≈19)
+  - O6 (#6) = 2m Center (x≈50, y≈17)
+  - Defense has 6 field defenders (X1..X6) in 6-on-6, or 5 defenders (X1..X5) in 6-on-5.
+
+COACH DESCRIPTION:
+"${text}"
+
+Build a clean, realistic, multi-beat animated play (Beats 1 to 4). Players/defenders who move simultaneously share the same Beat number. Passes/shots happen on the Beat where they occur, with passType one of: "dry", "wet", "skip", "lob", "shot".
+Ensure every cap is well-spaced (at least 6 units apart) and stays inside x: 12..88, y: 12..54.
+
+Return STRICT JSON (no markdown fences):
+{
+  "title": "Concise tactical play title",
+  "side": "offense" | "defense",
+  "category": "6-on-5" | "5-on-6" | "half-court" | "transition",
+  "formation": "4-2" | "3-3",
+  "shotClock": 18,
+  "initialBallHolder": "O1",
+  "offense": [{ "id": "O1", "num": "1", "x": 14, "y": 15 }, ...],
+  "defense": [{ "id": "X1", "num": "X1", "x": 22, "y": 18 }, ...],
+  "actions": [
+    {
+      "beat": 1,
+      "kind": "move" | "pass" | "shot",
+      "actorId": "O1",
+      "toId": "O6" | "GOAL" | null,
+      "passType": "dry" | "wet" | "skip" | "lob" | "shot" | null,
+      "points": [{ "x": 14, "y": 15 }, { "x": 22, "y": 14 }]
+    }
+  ],
+  "coachingNote": "1-2 sentences summarizing the key read and any secondary/branching options mentioned by the coach.",
+  "branchingReads": ["Optional bullet 1 for alternative reads/options mentioned by the coach", "Optional bullet 2"]
+}
+`.trim();
+
+  const { data, provider } = await callGeminiGenerateContent({
+    apiKey: key,
+    model: targetModel,
+    projectId,
+    payload: {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4096 }
+    }
+  });
+
+  const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json|```/g, "").trim();
+  if (!raw) throw new Error("Gemini returned an empty play definition.");
+  const parsed = JSON.parse(raw);
+
+  const offense = sanitizePlayerList(parsed.offense, "O");
+  const defense = sanitizePlayerList(parsed.defense, "X");
+  if (!offense || !defense) {
+    throw new Error("Gemini returned invalid player coordinates. Please try rephrasing slightly.");
+  }
+
+  const clampPt = pt => ({
+    x: Number(Math.max(10, Math.min(90, Number(pt?.x ?? 50))).toFixed(1)),
+    y: Number(Math.max(6, Math.min(56, Number(pt?.y ?? 28))).toFixed(1))
+  });
+
+  const actions = (Array.isArray(parsed.actions) ? parsed.actions : [])
+    .map((a, idx) => {
+      const pts = Array.isArray(a.points) && a.points.length >= 2 ? a.points.map(clampPt) : null;
+      if (!pts) return null;
+      return {
+        id: `ai-${Date.now()}-${idx}`,
+        beat: Math.max(1, Math.min(4, Math.round(Number(a.beat) || 1))),
+        kind: ["move", "pass", "shot"].includes(a.kind) ? a.kind : "move",
+        actorId: String(a.actorId || offense[0].id),
+        toId: a.toId ? String(a.toId) : null,
+        passType: a.passType ? String(a.passType) : (a.kind === "shot" ? "shot" : a.kind === "pass" ? "dry" : null),
+        points: pts
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    aiMode: "live-gemini",
+    provider,
+    modelUsed: targetModel,
+    title: String(parsed.title || "AI Coach Play"),
+    side: parsed.side === "defense" ? "defense" : "offense",
+    category: ["6-on-5", "5-on-6", "half-court", "transition"].includes(parsed.category) ? parsed.category : "half-court",
+    formation: parsed.formation === "4-2" ? "4-2" : "3-3",
+    shotClock: Math.max(4, Math.min(30, Math.round(Number(parsed.shotClock) || 18))),
+    initialBallHolder: String(parsed.initialBallHolder || offense[0].id),
+    offense,
+    defense,
+    actions,
+    coachingNote: String(parsed.coachingNote || ""),
+    branchingReads: Array.isArray(parsed.branchingReads) ? parsed.branchingReads.map(String) : []
+  };
+}

@@ -21,6 +21,7 @@ import {
   analyzeYouTubeVideoToDrills,
   extractTacticalGameTimeline,
   reviewWhiteboardPlayWithGemini,
+  buildWhiteboardPlayFromText,
   gradeRationaleWithGemini
 } from "./services/geminiVideoService.js";
 import {
@@ -664,6 +665,22 @@ export function createAppServer({ dbPath } = {}) {
         team.players = (team.players || []).filter(pl => pl.id !== playerId);
         db.save();
         return sendJson(res, 200, { ok: true, team });
+      }
+
+      // ---------- COACH WHITEBOARD: VOICE/TEXT-TO-PLAY GEMINI GENERATOR ----------
+      if (req.method === "POST" && p === "/api/coach/text-to-play") {
+        const body = await readJsonBody(req);
+        try {
+          const generated = await buildWhiteboardPlayFromText({
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            description: body.description || ""
+          });
+          return sendJson(res, 200, generated);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
       }
 
       // ---------- COACH WHITEBOARD: GEMINI AI PLAY REVIEW & SUGGESTIONS ----------
