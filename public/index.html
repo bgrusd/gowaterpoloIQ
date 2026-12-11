@@ -6,6 +6,9 @@
   <title>goWaterPolo IQ — Water Polo IQ &amp; Reaction Training Platform</title>
   <link rel="icon" type="image/jpeg" href="/icon.jpg" />
   <link rel="apple-touch-icon" href="/icon.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root, [data-theme="dark"] {
@@ -44,7 +47,8 @@
       padding: 0;
       background-color: var(--background);
       color: var(--foreground);
-      font-size: 15px;
+      font-family: 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 16px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
@@ -77,10 +81,17 @@
     .anim-xp-float { animation: xpFloatUp 1.35s cubic-bezier(.22,1,.36,1) forwards; }
     .anim-streak-pop { animation: streakPop 0.36s ease-out; }
     .btn-game {
-      border-bottom-width: 3px !important;
+      border-bottom-width: 4px !important;
       transition: transform 0.08s ease, filter 0.12s ease;
     }
-    .btn-game:active { transform: translateY(2px); }
+    .btn-game:active { transform: translateY(3px); }
+    .kahoot-tile {
+      min-height: 50px;
+      border-left-width: 6px !important;
+      border-bottom-width: 4px !important;
+      transition: transform 0.08s ease, background-color 0.12s ease;
+    }
+    .kahoot-tile:active { transform: translateY(2px) scale(0.985); }
     .tab-btn {
       position: relative;
       transition: color 0.15s ease;
@@ -321,14 +332,15 @@
       </div>
 
       <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap -mb-px custom-scroll" role="tablist">
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Train</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="playbook" data-active="false">Playbook</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="gameview" data-active="false">Watch &amp; Learn</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">My Stats</button>
-        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Coach Whiteboard</button>
-        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="teams" data-active="false">My Teams</button>
-        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Film Importer</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="account" data-active="false">Account</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Train</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="leaderboard" data-active="false">Leaderboard</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="playbook" data-active="false">Playbook</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="gameview" data-active="false">Watch &amp; Learn</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">My Stats</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Whiteboard</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="teams" data-active="false">My Teams</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Film Importer</button>
+        <button type="button" class="tab-btn px-3.5 py-2 text-sm sm:text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="account" data-active="false">Account</button>
       </nav>
     </div>
   </header>
@@ -667,44 +679,44 @@
             </div>
           </div>
 
-          <!-- CENTERED MEDIA-STYLE PLAYBACK CONTROLS (PREV | PLAY + REVEAL | NEXT) -->
-          <div class="grid grid-cols-3 items-center gap-2 pt-0.5">
+          <!-- CENTERED MEDIA-STYLE PLAYBACK CONTROLS (BIG 52px DUOLINGO-STYLE PLAY BUTTON) -->
+          <div class="grid grid-cols-3 items-center gap-2 pt-1">
             <div class="flex items-center justify-start">
-              <button id="prevDrillBtn" type="button" class="inline-flex items-center gap-1 whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition" title="Previous play (←)">
+              <button id="prevDrillBtn" type="button" class="btn-game inline-flex items-center gap-1.5 whitespace-nowrap min-h-[48px] px-4 py-2.5 rounded-2xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-sm sm:text-base font-extrabold text-[var(--foreground)] transition" title="Previous play (←)">
                 ← Prev
               </button>
             </div>
-            <div class="flex items-center justify-center gap-1.5 sm:gap-2">
-              <button id="playBuildupBtn" type="button" class="inline-flex items-center gap-2 whitespace-nowrap px-5 sm:px-6 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm sm:text-base font-bold hover:opacity-90 transition shadow-md">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <div class="flex items-center justify-center gap-2">
+              <button id="playBuildupBtn" type="button" class="btn-game inline-flex items-center gap-2.5 whitespace-nowrap min-h-[52px] px-6 sm:px-8 py-3 rounded-2xl border border-sky-300/40 bg-[var(--primary)] text-[var(--primary-foreground)] text-base sm:text-lg font-black tracking-tight hover:opacity-95 transition shadow-lg">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 Play Clip
               </button>
-              <button id="unpauseRevealBtn" type="button" disabled class="hidden sm:inline-flex whitespace-nowrap px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
+              <button id="unpauseRevealBtn" type="button" disabled class="hidden sm:inline-flex min-h-[48px] items-center whitespace-nowrap px-4 py-2.5 rounded-2xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-sm font-bold disabled:opacity-35 hover:opacity-90 transition">
                 3s Reveal
               </button>
-              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-2.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
+              <button id="resetDrillBtn" type="button" class="min-h-[48px] px-3.5 py-2.5 rounded-2xl border border-[var(--border)] bg-[var(--background)] text-base font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
                 ↺
               </button>
             </div>
             <div class="flex items-center justify-end">
-              <button id="nextDrillBtn" type="button" class="inline-flex items-center gap-1 whitespace-nowrap px-3.5 sm:px-4 py-2.5 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition" title="Next play (→)">
+              <button id="nextDrillBtn" type="button" class="btn-game inline-flex items-center gap-1.5 whitespace-nowrap min-h-[48px] px-4 sm:px-5 py-2.5 rounded-2xl border border-[var(--primary)]/60 bg-[var(--secondary)] hover:opacity-90 text-sm sm:text-base font-extrabold text-[var(--primary)] transition" title="Next play (→)">
                 Next →
               </button>
             </div>
           </div>
         </div>
 
-        <!-- ==================== PROGRESSIVE 1-STEP-AT-A-TIME DECISION CARD ==================== -->
-        <div id="trainDecisionCard" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
-          <!-- Stage 0: Clean Pre-Play Prompt (no question clutter until clip plays!) -->
-          <div id="trainIdleCta" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
+        <!-- ==================== PROGRESSIVE EYE-LINE PROMPT & CONCEPT CARD ==================== -->
+        <div id="trainDecisionCard" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <!-- Stage 0: Bold Eye-Line Question + Big Play CTA -->
+          <div id="trainIdleCta" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div class="min-w-0">
-              <p id="coreQuestionText" class="text-sm sm:text-base font-bold leading-snug">"Where is the open pass, and what is the defense giving up?"</p>
-              <p id="situationContext" class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
+              <p id="coreQuestionText" class="text-lg sm:text-xl font-black tracking-tight leading-snug">"Where is the open pass, and what is the defense giving up?"</p>
+              <p id="situationContext" class="text-sm text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
             </div>
-            <button id="bigPlayCtaBtn" type="button" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold hover:opacity-90 transition shadow-md shrink-0">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              Play Clip &amp; Read
+            <button id="bigPlayCtaBtn" type="button" class="btn-game inline-flex items-center justify-center gap-2 min-h-[52px] px-7 py-3 rounded-2xl border border-sky-300/40 bg-[var(--primary)] text-[var(--primary-foreground)] text-base font-black hover:opacity-95 transition shadow-lg shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              Play &amp; Read
             </button>
           </div>
 
@@ -872,6 +884,42 @@
             <div class="text-[var(--muted-foreground)]">Start a Radar session to log per-round reaction times in milliseconds.</div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 1L: LIVE TEAM LEADERBOARD (OLYMPIC PODIUM + SPEED + ACCURACY) ==================== -->
+    <section id="tab-leaderboard" class="hidden space-y-5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-black uppercase tracking-wider text-[var(--primary)]">Team Competition</span>
+          <h2 class="text-xl sm:text-2xl font-black tracking-tight">Team Leaderboard</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-2xl border border-[var(--border)] bg-[var(--background)] p-1 text-sm">
+            <button id="lbModeCorrectBtn" type="button" class="px-4 py-2 rounded-xl font-extrabold bg-[var(--primary)] text-[var(--primary-foreground)] transition">Most Correct</button>
+            <button id="lbModeSpeedBtn" type="button" class="px-4 py-2 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">Fastest Reads</button>
+          </div>
+          <select id="lbCategorySelect" class="min-h-[44px] px-3.5 py-2 rounded-2xl border border-[var(--border)] bg-[var(--background)] text-sm font-bold text-[var(--foreground)]">
+            <option value="all">Overall (All Plays)</option>
+            <option value="6-on-5 Powerplay">6-on-5 Powerplay</option>
+            <option value="Drop &amp; Zone Recognition">Drop &amp; Zone Recognition</option>
+            <option value="Press Counters &amp; Drives">Press Counters &amp; Drives</option>
+            <option value="5-on-6 Man-Down Defense">5-on-6 Man-Down Defense</option>
+            <option value="Center Entry &amp; Seal">Center Entry &amp; Seal</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Olympic Top-3 Podium -->
+      <div id="lbPodiumGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end pt-2"></div>
+
+      <!-- Full Standings List -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-black">Full Squad Standings</h3>
+          <span id="lbYourRankPill" class="px-3 py-1 rounded-full bg-[var(--secondary)] text-[var(--primary)] text-xs font-extrabold">Your Rank: —</span>
+        </div>
+        <div id="lbRowsList" class="space-y-2"></div>
       </div>
     </section>
 
@@ -1431,52 +1479,52 @@
             <div id="wbCanvasHint" class="hidden"></div>
           </div>
 
-          <!-- Minimal Floating-Style Bottom Dock -->
-          <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+          <!-- Minimal Floating-Style Bottom Dock (Pool-Deck 44px+ Touch Targets) -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-sm">
             <!-- Mode Tools -->
-            <div class="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--background)] p-0.5 gap-0.5">
-              <button id="wbToolDrawBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition" title="Drag any player to draw a smooth swim path, or drag the ball to pass">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+            <div class="inline-flex items-center rounded-2xl border border-[var(--border)] bg-[var(--background)] p-1 gap-1">
+              <button id="wbToolDrawBtn" type="button" class="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl font-extrabold bg-[var(--primary)] text-[var(--primary-foreground)] transition" title="Drag any player to draw a smooth swim path, or drag the ball to pass">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
                 Draw
               </button>
-              <button id="wbToolBallBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Drag from any offensive player to pass or shoot">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/><path d="M19.07 4.93L4.93 19.07"/></svg>
+              <button id="wbToolBallBtn" type="button" class="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Drag from any offensive player to pass or shoot">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/><path d="M19.07 4.93L4.93 19.07"/></svg>
                 Pass
               </button>
-              <button id="wbToolMoveBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reposition player starting spots">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+              <button id="wbToolMoveBtn" type="button" class="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reposition player starting spots">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
                 Move
               </button>
             </div>
 
             <!-- Beat Order Pills -->
-            <div class="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2 py-1">
-              <span class="text-[11px] font-semibold text-[var(--muted-foreground)] mr-0.5">Beat</span>
-              <button type="button" data-wb-beat="1" class="wb-beat-btn w-6 h-6 rounded-md font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">1</button>
-              <button type="button" data-wb-beat="2" class="wb-beat-btn w-6 h-6 rounded-md font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">2</button>
-              <button type="button" data-wb-beat="3" class="wb-beat-btn w-6 h-6 rounded-md font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">3</button>
-              <button type="button" data-wb-beat="4" class="wb-beat-btn w-6 h-6 rounded-md font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">4</button>
+            <div class="inline-flex items-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--background)] px-3 py-1">
+              <span class="text-xs font-extrabold text-[var(--muted-foreground)] mr-0.5">Beat</span>
+              <button type="button" data-wb-beat="1" class="wb-beat-btn w-9 h-9 rounded-xl font-black bg-[var(--primary)] text-[var(--primary-foreground)]">1</button>
+              <button type="button" data-wb-beat="2" class="wb-beat-btn w-9 h-9 rounded-xl font-bold text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">2</button>
+              <button type="button" data-wb-beat="3" class="wb-beat-btn w-9 h-9 rounded-xl font-bold text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">3</button>
+              <button type="button" data-wb-beat="4" class="wb-beat-btn w-9 h-9 rounded-xl font-bold text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">4</button>
             </div>
 
             <!-- Pass Arc Pills -->
-            <div class="inline-flex items-center gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-0.5">
-              <button type="button" data-wb-pass="dry" class="wb-pass-btn px-2 py-1 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--primary)]">Dry</button>
-              <button type="button" data-wb-pass="wet" class="wb-pass-btn px-2 py-1 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Wet</button>
-              <button type="button" data-wb-pass="skip" class="wb-pass-btn px-2 py-1 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Skip</button>
-              <button type="button" data-wb-pass="lob" class="wb-pass-btn px-2 py-1 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Lob</button>
-              <button type="button" data-wb-pass="shot" class="wb-pass-btn px-2 py-1 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Shot</button>
+            <div class="inline-flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-1 text-xs">
+              <button type="button" data-wb-pass="dry" class="wb-pass-btn min-h-[38px] px-2.5 py-1.5 rounded-xl font-extrabold bg-[var(--secondary)] text-[var(--primary)]">Dry</button>
+              <button type="button" data-wb-pass="wet" class="wb-pass-btn min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Wet</button>
+              <button type="button" data-wb-pass="skip" class="wb-pass-btn min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Skip</button>
+              <button type="button" data-wb-pass="lob" class="wb-pass-btn min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Lob</button>
+              <button type="button" data-wb-pass="shot" class="wb-pass-btn min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Shot</button>
             </div>
 
             <!-- Animate / Undo / Clear -->
             <div class="inline-flex items-center gap-1.5">
-              <button id="wbPlayFullBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold hover:opacity-90 transition">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <button id="wbPlayFullBtn" type="button" class="btn-game inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-2xl border border-sky-300/40 bg-[var(--primary)] text-[var(--primary-foreground)] font-black hover:opacity-90 transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 Animate
               </button>
-              <button id="wbUndoActionBtn" type="button" class="p-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]" title="Undo last stroke">
+              <button id="wbUndoActionBtn" type="button" class="min-h-[44px] px-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]" title="Undo last stroke">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
               </button>
-              <button id="wbClearPathsBtn" type="button" class="p-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-red-500/10 text-red-400" title="Clear all paths">
+              <button id="wbClearPathsBtn" type="button" class="min-h-[44px] px-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] hover:bg-red-500/10 text-red-400" title="Clear all paths">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
               </button>
             </div>
@@ -4753,12 +4801,14 @@
       ? state.shuffledWhyOptions.options
       : buildShuffledDefenseOptionsForDrill(d);
     state.shuffledWhyOptions = { drillId: d.id, options: whyOpts };
-    dg.innerHTML = whyOpts.map(o => {
+    const KAHOOT_ACCENTS = ["#00e5ff", "#a855f7", "#f59e0b", "#00e676", "#f43f5e", "#38bdf8"];
+    dg.innerHTML = whyOpts.map((o, idx) => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
-      if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-bold";
+      if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-extrabold";
       else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
-      else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-bold";
-      return `<button type="button" data-dopt="${o.id}" class="chip-btn btn-game text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold leading-snug ${cls}">${escapeHtml(o.label)}</button>`;
+      else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-extrabold";
+      const accent = KAHOOT_ACCENTS[idx % KAHOOT_ACCENTS.length];
+      return `<button type="button" data-dopt="${o.id}" style="border-left-color:${accent};" class="chip-btn kahoot-tile text-left px-4 py-3 rounded-2xl border text-sm sm:text-base font-bold leading-snug ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     tg.querySelectorAll("[data-topt]").forEach(b => b.addEventListener("click", () => selectTargetOption(b.getAttribute("data-topt"))));
     dg.querySelectorAll("[data-dopt]").forEach(b => b.addEventListener("click", () => selectDefenseOption(b.getAttribute("data-dopt"))));
@@ -7558,8 +7608,9 @@
     if (tourState.active) closeTabTour();
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("data-active", b.getAttribute("data-tab") === tab ? "true" : "false"));
-    ["arena","playbook","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
+    ["arena","leaderboard","playbook","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
     if (tab === "arena") renderActiveGameCanvas();
+    else if (tab === "leaderboard") renderLeaderboardTab();
     else if (tab === "playbook") initPlaybookTab();
     else if (tab === "gameview") renderGameViewCanvasAt(gvState.currentTimeSec);
     else if (tab === "dashboard") renderDashboard();
@@ -8552,6 +8603,103 @@
     if (state.activeTab === "studio") renderStudioPool();
     if (state.activeTab === "playbook") { renderPlaybookCanvas(); renderZoneBlockingCanvas(); }
     if (state.activeTab === "dashboard") renderDashboard();
+  });
+
+  // =========================================================================
+  // LIVE TEAM LEADERBOARD CONTROLLER (OLYMPIC PODIUM + SPEED + ACCURACY)
+  // =========================================================================
+  const lbState = { mode: "correct", category: "all" };
+
+  async function renderLeaderboardTab() {
+    const podiumEl = document.getElementById("lbPodiumGrid");
+    const rowsEl = document.getElementById("lbRowsList");
+    const rankPill = document.getElementById("lbYourRankPill");
+    if (!podiumEl || !rowsEl) return;
+    try {
+      const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(lbState.category)}`);
+      const data = await res.json();
+      const list = lbState.mode === "speed" ? (data.bySpeed || []) : (data.byCorrect || []);
+      const curUser = getCurrentUser();
+      const myName = (curUser?.profile?.name || "").toLowerCase();
+
+      const fmtMetric = (row) => lbState.mode === "speed"
+        ? `${(row.avgRtMs / 1000).toFixed(2)}s avg`
+        : `${row.correctCount} correct`;
+
+      const top3 = [list[1], list[0], list[2]]; // Silver left, Gold center, Bronze right!
+      const podiumMeta = [
+        { place: 2, label: "2ND", border: "#94a3b8", bg: "rgba(148,163,184,0.12)", h: "sm:min-h-[155px]" },
+        { place: 1, label: "1ST", border: "#facc15", bg: "rgba(250,204,21,0.16)", h: "sm:min-h-[190px]" },
+        { place: 3, label: "3RD", border: "#fb923c", bg: "rgba(251,146,60,0.12)", h: "sm:min-h-[140px]" }
+      ];
+      podiumEl.innerHTML = top3.map((p, idx) => {
+        if (!p) return `<div></div>`;
+        const m = podiumMeta[idx];
+        const isMe = p.name.toLowerCase() === myName;
+        return `
+          <div class="rounded-2xl p-4 border-2 flex flex-col justify-between gap-2 ${m.h}" style="border-color:${m.border}; background:${m.bg};">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-black text-slate-950" style="background:${m.border};">${m.label}</span>
+              <span class="font-mono text-xs font-bold text-[var(--muted-foreground)]">Cap #${escapeHtml(p.capNum)}</span>
+            </div>
+            <div>
+              <div class="text-lg font-black truncate">${escapeHtml(p.name)} ${isMe ? `<span class="text-xs text-[var(--primary)]">(YOU)</span>` : ""}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(p.position)} · ${escapeHtml(p.team)}</div>
+            </div>
+            <div class="flex items-baseline justify-between pt-2 border-t border-white/10">
+              <span class="text-xl font-black font-mono text-[var(--foreground)]">${escapeHtml(fmtMetric(p))}</span>
+              <span class="text-xs font-bold text-[var(--success)]">${p.accuracy}% acc</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      let myIdx = -1;
+      rowsEl.innerHTML = list.map((p, idx) => {
+        const isMe = p.name.toLowerCase() === myName;
+        if (isMe) myIdx = idx;
+        return `
+          <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border transition ${isMe ? "border-2 border-[var(--primary)] bg-[var(--secondary)]" : "border-[var(--border)] bg-[var(--background)]"}">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-8 h-8 rounded-xl flex items-center justify-center font-mono font-black text-sm shrink-0 ${idx === 0 ? "bg-amber-400 text-slate-950" : "bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]"}">${idx + 1}</span>
+              <div class="min-w-0">
+                <div class="font-extrabold text-sm sm:text-base truncate">${escapeHtml(p.name)} ${isMe ? `<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-[var(--primary)] text-[var(--primary-foreground)]">YOU</span>` : ""}</div>
+                <div class="text-xs text-[var(--muted-foreground)] truncate">Cap #${escapeHtml(p.capNum)} · ${escapeHtml(p.position)} · ${escapeHtml(p.team)}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-4 shrink-0 text-right">
+              <div>
+                <div class="text-sm sm:text-base font-black font-mono text-[var(--foreground)]">${escapeHtml(fmtMetric(p))}</div>
+                <div class="text-xs text-[var(--muted-foreground)]">${p.accuracy}% · ${p.avgRtMs ? (p.avgRtMs / 1000).toFixed(2) + "s" : "—"}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      if (rankPill) {
+        rankPill.textContent = myIdx >= 0 ? `Your Rank: #${myIdx + 1} of ${list.length}` : `${list.length} Teammates Ranked`;
+      }
+    } catch (_) {
+      rowsEl.innerHTML = `<div class="text-sm text-[var(--muted-foreground)]">Could not load leaderboard.</div>`;
+    }
+  }
+
+  document.getElementById("lbModeCorrectBtn")?.addEventListener("click", () => {
+    lbState.mode = "correct";
+    document.getElementById("lbModeCorrectBtn").className = "px-4 py-2 rounded-xl font-extrabold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+    document.getElementById("lbModeSpeedBtn").className = "px-4 py-2 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    renderLeaderboardTab();
+  });
+  document.getElementById("lbModeSpeedBtn")?.addEventListener("click", () => {
+    lbState.mode = "speed";
+    document.getElementById("lbModeSpeedBtn").className = "px-4 py-2 rounded-xl font-extrabold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+    document.getElementById("lbModeCorrectBtn").className = "px-4 py-2 rounded-xl font-bold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    renderLeaderboardTab();
+  });
+  document.getElementById("lbCategorySelect")?.addEventListener("change", (e) => {
+    lbState.category = e.target.value;
+    renderLeaderboardTab();
   });
 
   // =========================================================================
