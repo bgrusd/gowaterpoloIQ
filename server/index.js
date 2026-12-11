@@ -1794,8 +1794,16 @@ Return ONLY valid JSON with keys:
         return sendJson(res, 200, { ok: true, geminiModel: db.data.settings.geminiModel });
       }
 
-      // ---------- STATIC FRONTEND SPA ----------
-      const safeRel = p === "/" ? "index.html" : p.replace(/^\/+/, "");
+      // ---------- STATIC FRONTEND SPA & LANDING PAGE ----------
+      if (p === "/" && url.searchParams.get("join")) {
+        res.writeHead(302, { Location: `/app${url.search}` });
+        return res.end();
+      }
+      const safeRel = p === "/"
+        ? "landing.html"
+        : (p === "/app" || p === "/app/")
+          ? "index.html"
+          : p.replace(/^\/+/, "");
       const filePath = path.join(PUBLIC_DIR, safeRel);
       if (filePath.startsWith(PUBLIC_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         const ext = path.extname(filePath).toLowerCase();
@@ -1809,9 +1817,33 @@ Return ONLY valid JSON with keys:
           ".jpeg": "image/jpeg",
           ".png": "image/png",
           ".webp": "image/webp",
+          ".mp4": "video/mp4",
+          ".webm": "video/webm",
           ".ico": "image/x-icon"
         })[ext] || "application/octet-stream";
-        res.writeHead(200, { "Content-Type": mime });
+
+        // Support HTTP Byte Ranges for smooth iOS/Safari HTML5 <video> streaming
+        const stat = fs.statSync(filePath);
+        const range = req.headers.range;
+        if (range && (ext === ".mp4" || ext === ".webm")) {
+          const parts = range.replace(/bytes=/, "").split("-");
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+          const chunkSize = (end - start) + 1;
+          res.writeHead(206, {
+            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": chunkSize,
+            "Content-Type": mime
+          });
+          return fs.createReadStream(filePath, { start, end }).pipe(res);
+        }
+
+        res.writeHead(200, {
+          "Content-Type": mime,
+          "Content-Length": stat.size,
+          ...(ext === ".mp4" || ext === ".webm" ? { "Accept-Ranges": "bytes" } : {})
+        });
         return fs.createReadStream(filePath).pipe(res);
       }
 

@@ -122,8 +122,17 @@ export default {
       return jsonRes(review);
     }
 
-    // Serve static web app assets for all non-API routes
+    // Serve static landing page (/) and web app (/app) via Cloudflare Assets
     if (env.ASSETS) {
+      if (p === "/" && url.searchParams.get("join")) {
+        return Response.redirect(new URL(`/app${url.search}`, url.origin).toString(), 302);
+      }
+      if (p === "/") {
+        return env.ASSETS.fetch(new Request(new URL("/landing.html", url.origin), request));
+      }
+      if (p === "/app" || p === "/app/") {
+        return env.ASSETS.fetch(new Request(new URL("/index.html", url.origin), request));
+      }
       return env.ASSETS.fetch(request);
     }
     return jsonRes({ error: "Not found" }, 404);
