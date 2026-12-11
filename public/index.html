@@ -90,6 +90,24 @@
       button { min-height: 38px; }
       .chip-btn { min-height: 44px; padding-top: 0.65rem; padding-bottom: 0.65rem; }
     }
+    /* Interactive On-Page Spotlight Walkthrough */
+    #tourOverlay { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+    #tourBackdropClick { position: fixed; inset: 0; z-index: 90; pointer-events: auto; background: transparent; }
+    #tourSpotlight {
+      position: fixed;
+      z-index: 91;
+      border-radius: 14px;
+      box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.72), 0 0 0 2.5px #38bdf8, 0 0 24px rgba(56, 189, 248, 0.55);
+      transition: top 0.24s cubic-bezier(.22,1,.36,1), left 0.24s cubic-bezier(.22,1,.36,1), width 0.24s cubic-bezier(.22,1,.36,1), height 0.24s cubic-bezier(.22,1,.36,1);
+      pointer-events: none;
+    }
+    #tourPopover {
+      position: fixed;
+      z-index: 92;
+      width: min(310px, calc(100vw - 24px));
+      pointer-events: auto;
+      transition: top 0.24s cubic-bezier(.22,1,.36,1), left 0.24s cubic-bezier(.22,1,.36,1);
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
@@ -282,6 +300,10 @@
             <option value="due">Due (SRS)</option>
             <option value="custom">My AI Clips</option>
           </select>
+          <button id="unplayedOnlyBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition whitespace-nowrap" title="Show only plays you haven't completed yet">
+            Unplayed
+          </button>
+          <span id="trainProgressBadge" class="hidden sm:inline whitespace-nowrap px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--primary)] font-mono font-bold text-[11px]">0/250 Done</span>
           <button id="shufflePlayBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition" title="Jump to a random play">
             🎲 Shuffle
           </button>
@@ -425,6 +447,7 @@
                 <span id="drillSideBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)]">OFFENSE IQ</span>
                 <span id="drillCategoryBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--secondary)] text-[var(--primary)]">6-on-5 Powerplay</span>
                 <span id="playCounterBadge" class="whitespace-nowrap text-xs font-mono text-[var(--muted-foreground)]">1 / 10</span>
+                <span id="playDoneBadge" class="hidden whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold" style="background: rgba(34,197,94,0.18); color: #4ade80;">✓ Done</span>
                 <span id="drillSourceBadge" class="hidden sm:inline text-xs text-[var(--muted-foreground)] truncate">· Cal vs. Stanford</span>
               </div>
               <h2 id="drillTitle" class="text-base sm:text-lg font-bold tracking-tight leading-snug">4-2 Man-Up: Weak-Side Post Split</h2>
@@ -1382,53 +1405,53 @@
     </section>
   </main>
 
-  <!-- ==================== CONSUMER ONBOARDING WIZARD (COACH & PLAYER) ==================== -->
-  <div id="onboardingModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(5px);">
-    <div class="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between">
-        <div>
-          <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Welcome to goWaterPolo IQ</span>
-          <h2 class="text-base sm:text-lg font-bold">Quick Setup — Who's Training Today?</h2>
+  <!-- ==================== STREAMLINED 1-TAP ROLE PICKER ==================== -->
+  <div id="onboardingModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(5px);">
+    <div class="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
+      <div class="px-5 pt-5 pb-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <img src="/icon.jpg" alt="goWaterPolo IQ" class="w-9 h-9 rounded-xl object-cover shadow-sm" />
+          <div>
+            <h2 class="text-base font-bold leading-tight">goWaterPolo IQ</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Pick your role to start.</p>
+          </div>
         </div>
         <button id="obSkipBtn" type="button" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-2 py-1">Skip</button>
       </div>
-      <div id="obStep1" class="p-5 space-y-4">
-        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Choose your role so we tailor your workspace, tools, and quick walkthrough:</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button id="obPickPlayerBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1.5">
-            <div class="text-xl">🏊</div>
-            <div class="font-bold text-sm">I'm a Player</div>
-            <p class="text-xs text-[var(--muted-foreground)]">Train 250 offense &amp; defense reads, sharpen reaction speed, and track your Water Polo IQ.</p>
-          </button>
-          <button id="obPickCoachBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1.5">
-            <div class="text-xl">📋</div>
-            <div class="font-bold text-sm">I'm a Coach</div>
-            <p class="text-xs text-[var(--muted-foreground)]">Draw animated plays on tablet/desktop, slice them into player quizzes, and track team rosters.</p>
-          </button>
-        </div>
-      </div>
-      <div id="obStep2" class="hidden p-5 space-y-4 text-xs sm:text-sm">
-        <div id="obRoleHeading" class="font-bold text-sm"></div>
-        <div id="obTourSteps" class="space-y-2"></div>
-        <div class="flex items-center justify-between pt-2">
-          <button id="obBackBtn" type="button" class="px-3 py-2 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] text-xs font-semibold">← Back</button>
-          <button id="obStartBtn" type="button" class="px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition">Let's Go →</button>
-        </div>
+      <div class="p-5 pt-2 grid grid-cols-2 gap-3">
+        <button id="obPickPlayerBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1">
+          <div class="text-2xl">🏊</div>
+          <div class="font-bold text-sm">Player</div>
+          <p class="text-[11px] text-[var(--muted-foreground)] leading-snug">Train plays &amp; speed</p>
+        </button>
+        <button id="obPickCoachBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1">
+          <div class="text-2xl">📋</div>
+          <div class="font-bold text-sm">Coach</div>
+          <p class="text-[11px] text-[var(--muted-foreground)] leading-snug">Draw plays &amp; teams</p>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== PER-PAGE QUICK WALKTHROUGH MODAL (? GUIDE) ==================== -->
-  <div id="pageGuideModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.76); backdrop-filter: blur(4px);">
-    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
-      <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-        <h3 id="pageGuideTitle" class="text-sm font-bold">Page Guide</h3>
-        <button id="pageGuideCloseBtn" type="button" class="px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+  <!-- ==================== LIVE ON-PAGE SPOTLIGHT WALKTHROUGH ==================== -->
+  <div id="tourOverlay" class="hidden">
+    <div id="tourBackdropClick"></div>
+    <div id="tourSpotlight"></div>
+    <div id="tourPopover" class="rounded-2xl border border-[var(--primary)]/60 bg-[var(--card)] text-[var(--foreground)] shadow-2xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <span id="tourStepPill" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--secondary)] text-[var(--primary)]">1 / 5</span>
+        <div class="flex items-center gap-2">
+          <button id="tourRoleSwitchBtn" type="button" class="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--primary)]">Switch Role</button>
+          <button id="tourSkipBtn" type="button" class="text-[11px] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Skip ✕</button>
+        </div>
       </div>
-      <div id="pageGuideBody" class="p-4 space-y-2.5 text-xs sm:text-sm"></div>
-      <div class="px-4 py-3 border-t border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2 text-xs">
-        <button id="pageGuideRestartTourBtn" type="button" class="text-[var(--primary)] font-semibold hover:underline">Restart Welcome Setup</button>
-        <button id="pageGuideDoneBtn" type="button" class="px-4 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Got It</button>
+      <div>
+        <h3 id="tourTitle" class="text-sm font-bold leading-snug"></h3>
+        <p id="tourBody" class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button id="tourPrevBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold disabled:opacity-35">← Back</button>
+        <button id="tourNextBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90">Next →</button>
       </div>
     </div>
   </div>
@@ -2301,6 +2324,11 @@
     });
     if (user.attempts.length > 300) user.attempts = user.attempts.slice(-300);
 
+    // Persist completed play memory immediately (works offline, guest & signed-in)
+    if (clipId) {
+      markPlayCompleted(clipId, score, !!correct, clampedMs);
+    }
+
     // Update Watched Clips / Videos Record
     const prev = user.watchedClips[clipId] || {
       clipId,
@@ -2711,14 +2739,102 @@
     return !rec || Date.now() >= rec.dueAt;
   }
 
+  // ---------- PERSISTENT COMPLETED-PLAY MEMORY (TRAIN) ----------
+  const COMPLETED_PLAYS_KEY = "gowaterpoloiq_completed_plays_v1";
+  const LAST_DRILL_KEY = "gowaterpoloiq_last_drill_v1";
+
+  function readLocalCompletedMap() {
+    try { return JSON.parse(localStorage.getItem(COMPLETED_PLAYS_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+
+  function getCompletedPlaysMap() {
+    const map = readLocalCompletedMap();
+    const u = getCurrentUser();
+    if (u?.attempts) {
+      for (const a of u.attempts) {
+        if (!a?.clipId) continue;
+        const prev = map[a.clipId];
+        if (!prev || (a.score || 0) >= (prev.bestScore || 0)) {
+          map[a.clipId] = {
+            done: true,
+            bestScore: Math.max(prev?.bestScore || 0, a.score || 0),
+            correct: Boolean(prev?.correct || a.correct),
+            lastAt: Math.max(prev?.lastAt || 0, a.ts || 0)
+          };
+        }
+      }
+    }
+    return map;
+  }
+
+  function markPlayCompleted(drillId, score, correct, reactionMs) {
+    if (!drillId) return;
+    try {
+      const map = readLocalCompletedMap();
+      const prev = map[drillId] || {};
+      map[drillId] = {
+        done: true,
+        bestScore: Math.max(prev.bestScore || 0, Number(score) || 0),
+        correct: Boolean(prev.correct || correct),
+        bestRtMs: Math.min(prev.bestRtMs || Infinity, Number(reactionMs) || Infinity),
+        attempts: (prev.attempts || 0) + 1,
+        lastAt: Date.now()
+      };
+      localStorage.setItem(COMPLETED_PLAYS_KEY, JSON.stringify(map));
+    } catch (_) {}
+    updateTrainCompletionBadges();
+  }
+
+  function updateTrainCompletionBadges() {
+    const all = getAllDrillsForUser();
+    const completedMap = getCompletedPlaysMap();
+    const doneCount = all.filter(d => completedMap[d.id]?.done).length;
+    const progEl = document.getElementById("trainProgressBadge");
+    if (progEl) progEl.textContent = `${doneCount}/${all.length} Done`;
+
+    const cur = getCurrentDrill();
+    const doneBadge = document.getElementById("playDoneBadge");
+    if (doneBadge && cur) {
+      const rec = completedMap[cur.id];
+      if (rec?.done) {
+        doneBadge.textContent = rec.bestScore ? `✓ Done · ${rec.bestScore}%` : "✓ Done";
+        doneBadge.classList.remove("hidden");
+      } else {
+        doneBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  function getResumeDrillId() {
+    const all = getAllDrillsForUser();
+    if (!all.length) return DEFAULT_DRILLS[0].id;
+    const completedMap = getCompletedPlaysMap();
+    try {
+      const lastId = localStorage.getItem(LAST_DRILL_KEY);
+      if (lastId && all.some(d => d.id === lastId) && !completedMap[lastId]?.done) {
+        return lastId;
+      }
+    } catch (_) {}
+    const firstUnplayed = all.find(d => !completedMap[d.id]?.done);
+    if (firstUnplayed) return firstUnplayed.id;
+    return all[0].id;
+  }
+
   function getFilteredDrills() {
     const all = getAllDrillsForUser();
-    if (state.filter === "all") return all;
-    if (state.filter === "offense") return all.filter(d => d.side !== "defense");
-    if (state.filter === "defense") return all.filter(d => d.side === "defense");
-    if (state.filter === "due") return all.filter(d => isDue(d.id));
-    if (state.filter === "custom") return all.filter(d => d.isCustom);
-    return all.filter(d => d.category === state.filter);
+    let list = all;
+    if (state.filter === "offense") list = all.filter(d => d.side !== "defense");
+    else if (state.filter === "defense") list = all.filter(d => d.side === "defense");
+    else if (state.filter === "due") list = all.filter(d => isDue(d.id));
+    else if (state.filter === "custom") list = all.filter(d => d.isCustom);
+    else if (state.filter !== "all") list = all.filter(d => d.category === state.filter);
+
+    if (state.unplayedOnly) {
+      const completedMap = getCompletedPlaysMap();
+      const unplayed = list.filter(d => !completedMap[d.id]?.done);
+      if (unplayed.length) return unplayed;
+    }
+    return list;
   }
 
   // ---------- OFFICIAL YOUTUBE IFRAME PLAYER API + LOCAL MP4 SYNC CONTROLLER ----------
@@ -4037,6 +4153,7 @@
     stopOcclusionTimers();
     closeWrongPassModal();
     state.currentDrillId = drillId;
+    try { localStorage.setItem(LAST_DRILL_KEY, drillId); } catch (_) {}
     const d = getCurrentDrill();
     state.phase = "idle"; state.animProgress = 0; state.selectedTargetId = null; state.selectedDefenseId = null;
     state.wrongTargetId = null;
@@ -4084,20 +4201,21 @@
       setStageLayout(hasRealSyncedVideo ? "side" : "pool", false);
     }
     mountYouTubePlayerForCurrentDrill();
+    updateTrainCompletionBadges();
     renderOptionButtons(); renderDrillStrip(); updatePhaseUI(); renderArenaPool();
   }
 
   function renderDrillStrip() {
     const list = getFilteredDrills();
-    const u = getCurrentUser();
-    const completedIds = new Set((u?.attempts || []).map(a => a.clipId));
+    const completedMap = getCompletedPlaysMap();
     document.getElementById("drillCountLabel").textContent = list.length;
     const strip = document.getElementById("drillStrip");
     const visible = list.slice(0, 60);
     strip.innerHTML = visible.length ? visible.map(d => {
       const meta = getDrillVideoMeta(d);
       const isDef = d.side === "defense";
-      const solved = completedIds.has(d.id);
+      const rec = completedMap[d.id];
+      const solved = Boolean(rec?.done);
       const displayTitle = solved ? d.title : getBlindTitleForDrill(d);
       return `
       <button type="button" data-dpick="${d.id}" class="w-full text-left p-2.5 rounded-xl border text-xs transition ${d.id===state.currentDrillId?"border-[var(--primary)] bg-[var(--secondary)]":"border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">
@@ -6206,10 +6324,15 @@
         });
       } catch (_) {}
     }
+    try {
+      localStorage.removeItem(COMPLETED_PLAYS_KEY);
+      localStorage.removeItem(LAST_DRILL_KEY);
+    } catch (_) {}
     updateHeaderStats();
+    updateTrainCompletionBadges();
     renderDashboard();
     renderDrillStrip();
-    showToast("All stats & progress reset to zero!");
+    showToast("All stats & completed plays reset to zero!");
   });
 
   function onUserAuthenticated() {
@@ -6217,7 +6340,7 @@
     populateAccountTab();
     applyRoleNavigation();
     updateHeaderStats();
-    loadDrillIntoArena(getAllDrillsForUser()[0].id);
+    loadDrillIntoArena(getResumeDrillId());
     if (state.activeTab === "dashboard") renderDashboard();
     if (state.activeTab === "analyzer") {
       renderAdminYtGrid();
@@ -6353,6 +6476,7 @@
     if (state.activeTab === "gameview" && tab !== "gameview") {
       try { gvState.ytPlayer?.pauseVideo?.(); } catch (_) {}
     }
+    if (tourState.active) closeTabTour();
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("data-active", b.getAttribute("data-tab") === tab ? "true" : "false"));
     ["arena","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
@@ -6367,6 +6491,16 @@
     }
     else if (tab === "studio") renderStudioPool();
     else if (tab === "account") populateAccountTab();
+    // Auto-show live spotlight walkthrough on first visit to each tab (after initial onboarding)
+    try {
+      if (localStorage.getItem(ONBOARD_KEY) && !getSeenTours()[tab]) {
+        setTimeout(() => {
+          if (state.activeTab === tab && document.getElementById("onboardingModal")?.classList.contains("hidden")) {
+            startTabTour(tab, false);
+          }
+        }, 320);
+      }
+    } catch (_) {}
   }
 
   // =========================================================================
@@ -6477,134 +6611,209 @@
   });
 
   // =========================================================================
-  // CONSUMER ONBOARDING WIZARD & PER-PAGE WALKTHROUGHS (? GUIDE)
+  // STREAMLINED ONBOARDING & LIVE ON-PAGE SPOTLIGHT WALKTHROUGHS (? GUIDE)
   // =========================================================================
-  const ONBOARD_KEY = "gowaterpoloiq_onboarded_v1";
-  let obSelectedRole = "athlete";
+  const ONBOARD_KEY = "gowaterpoloiq_onboarded_v2";
+  const TOURS_SEEN_KEY = "gowaterpoloiq_tours_seen_v1";
 
-  const PAGE_GUIDES = {
-    arena: {
-      title: "Train — How It Works",
-      steps: [
-        "1. Tap ▶ Play Clip (or press Space on desktop). The play runs and freezes at the exact decision moment.",
-        "2. Tap the open player cap directly on the pool (or press keys 1–6 on desktop) to stop your millisecond reaction clock.",
-        "3. Tap Why? to lock your read. Wrong picks animate to the wrong player and explain why that pass fails before letting you watch the real 3s reveal!"
-      ]
-    },
-    gameview: {
-      title: "Watch & Learn — Key-Play Breakdowns",
-      steps: [
-        "1. Paste any public YouTube water polo game (or pick a quick match) and tap ▶ Launch Live Tactical View.",
-        "2. AI watches the match & listens to commentary to generate selected 2D tactical snapshots synced to the video clock (not live pixel player tracking).",
-        "3. Click any timestamped moment below to jump both the video and 2D board together — or tap ⚡ Extract IQ Plays to turn moments into Train quizzes."
-      ]
-    },
-    dashboard: {
-      title: "My Stats — Tracking Your Water Polo IQ",
-      steps: [
-        "1. Track your overall Water Polo IQ rating, decision accuracy, and millisecond reaction speed across every situation.",
-        "2. Use the Game Situation bars to spot your weakest reads (Press Escapes, Drops, 6-on-5, Defense) and focus your next session.",
-        "3. Tap ↺ Reset Stats anytime if you want a clean slate."
-      ]
-    },
-    studio: {
-      title: "Coach Whiteboard — Touch & Desktop Guide",
-      steps: [
-        "1. Pick Beat 1, touch/drag any player cap to draw their swim path. Multiple players on the same Beat move simultaneously!",
-        "2. Touch the yellow ball (or pick a Ball Type: Dry, Wet Set, Skip, Lob, Shot) and draw to a teammate or the goal cage. Advance to Beat 2, 3, 4.",
-        "3. Tap ▶ Animate Play to preview, 🤖 AI Coach for tactical feedback, and ⚡ Slice Play into Athlete Drills to auto-create multiple Pause-and-Predict quizzes!"
-      ]
-    },
-    teams: {
-      title: "My Teams — Roster & Player Stats",
-      steps: [
-        "1. Switch between every squad you coach (or create a new team) at the top.",
-        "2. Add players with their Cap # and position to build your team roster.",
-        "3. Monitor each player's IQ rating, accuracy, reaction speed, and their automatically detected Next Focus area."
-      ]
-    },
-    analyzer: {
-      title: "Film Importer — YouTube to Team Drills",
-      steps: [
-        "1. Search YouTube or paste any public game URL and select the match(es) you want.",
-        "2. Click Auto-Ingest so Gemini extracts Pause-and-Predict plays across the full game.",
-        "3. Review generated drafts and click Publish to push them live to your athletes."
-      ]
-    },
-    account: {
-      title: "Account & Profile",
-      steps: [
-        "1. Update your name, position, team, and level.",
-        "2. Sign in with Firebase to sync your IQ rating and stats across phone, tablet, and desktop."
-      ]
-    }
+  function getSeenTours() {
+    try { return JSON.parse(localStorage.getItem(TOURS_SEEN_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+  function markTourSeen(tab) {
+    try {
+      const seen = getSeenTours();
+      seen[tab] = true;
+      localStorage.setItem(TOURS_SEEN_KEY, JSON.stringify(seen));
+    } catch (_) {}
+  }
+
+  // Spotlight steps per tab — density scales with each page's technical depth
+  const TAB_TOURS = {
+    arena: [
+      { sel: "#playlistFilter", title: "Filter Plays", body: "Pick Offense, Defense, 6-on-5, or tap Unplayed to skip plays you've already done." },
+      { sel: "#playBuildupBtn", title: "1. Play the Clip", body: "Tap Play Clip (or Space) to watch the buildup before it freezes." },
+      { sel: "#poolCanvasHomeSlot", title: "2. Tap the Open Cap", body: "When the play freezes, tap the right player on the pool (or press 1–6) to stop your clock." },
+      { sel: "#rtPillContainer", title: "Reaction Clock", body: "Measures how fast you spot the read down to the millisecond." },
+      { sel: "#targetOptionsGrid", title: "3. Pick Why & Reveal", body: "Confirm the read to see the 3-second reveal — wrong picks show why that pass fails." },
+      { sel: "#nextDrillBtn", title: "Prev / Next Play", body: "Move back or forward anytime (← / →). Completed plays are saved automatically." }
+    ],
+    studio: [
+      { sel: "#studioPreset33Btn", parent: true, title: "1. Pick a Formation", body: "Load 6-on-6, 6-on-5 (4-2 / 3-3), or a 3-on-2 Counter with one tap." },
+      { sel: "#wbToolDrawBtn", parent: true, title: "2. Choose Your Tool", body: "Switch between Swim Paths, Pass/Shot lines, or moving player starting spots." },
+      { sel: ".wb-beat-btn", parent: true, title: "3. Set Motion Order (Beats 1–4)", body: "Start on Beat 1. Players drawn on the same Beat move at the same time." },
+      { sel: ".wb-pass-btn", parent: true, title: "4. Pick Pass or Shot Arc", body: "Choose Dry, Wet Set, Skip, Lob Arc, or Power Shot before dragging the yellow ball." },
+      { sel: "#studioCanvas", title: "5. Draw Directly on the Pool", body: "Touch and drag any cap to draw their swim path, or drag the ball to a cap or the goal." },
+      { sel: "#wbActionsList", title: "6. Edit Motion Sequence", body: "Review every drawn move, adjust Beat timing, or remove a single step." },
+      { sel: "#wbPlayFullBtn", title: "7. Preview Full Animation", body: "Watch all Beats play out in smooth motion before sharing with players." },
+      { sel: "#wbAiReviewBtn", title: "8. Ask AI Coach", body: "Gemini reviews your play for spacing, counters, and tactical tweaks." },
+      { sel: "#saveCustomDrillBtn", title: "9. Slice Into Player Quizzes", body: "Auto-finds key pause spots and publishes Pause-and-Predict drills straight to Train." }
+    ],
+    gameview: [
+      { sel: "#gvYoutubeUrlInput", title: "1. Paste a Game Link", body: "Drop any public YouTube water polo match URL here." },
+      { sel: "#gvLaunchRadarBtn", title: "2. Load Key-Play Sync", body: "Builds AI tactical breakdowns synced to the video clock." },
+      { sel: "#gvCanvas", title: "3. Side-by-Side Board", body: "Watch real film next to the 2D formation schematic." },
+      { sel: "#gvKeyframeStrip", title: "4. Jump to Moments", body: "Tap any key-play chip to jump straight to that timestamp." }
+    ],
+    dashboard: [
+      { sel: "#kpiIq", parent: true, title: "1. Water Polo IQ", body: "Your live IQ rating, accuracy, reaction speed, and completed plays." },
+      { sel: "#categoryMetricsList", title: "2. Spot Weak Reads", body: "See which situations need the most reps." },
+      { sel: "#rtTrendChartBox", title: "3. Speed Trend", body: "Track your reaction speed across your last 15 reps." },
+      { sel: "#resetProgressBtn", title: "4. Reset Anytime", body: "Clear your stats and completed-play memory for a fresh start." }
+    ],
+    teams: [
+      { sel: "#newTeamNameInput", parent: true, title: "1. Create Squads", body: "Add each team you coach (Varsity, JV, 16U, etc.)." },
+      { sel: "#coachTeamTabs", title: "2. Switch Teams", body: "Tap any squad to see its roster and team averages." },
+      { sel: "#addPlayerNameInput", parent: true, title: "3. Add Players", body: "Enter name, Cap #, and position to build your roster." },
+      { sel: "#teamRosterTbody", title: "4. Track Every Athlete", body: "Monitor IQ, accuracy, reaction speed, and Next Focus per player." }
+    ],
+    analyzer: [
+      { sel: "#adminYtSearchInput", title: "1. Find Match Film", body: "Search YouTube water polo games or paste a direct link below." },
+      { sel: "#adminYtResultsGrid", title: "2. Select Games", body: "Check one or more matches to queue for AI extraction." },
+      { sel: "#adminGeminiModelSelect", title: "3. Extract Plays", body: "Gemini finds pause-and-predict moments across the full game." },
+      { sel: "#adminDraftQueueList", title: "4. Review & Publish", body: "Approve drafts to push them straight to your team's Train tab." }
+    ],
+    account: [
+      { sel: "#profNameInput", title: "1. Your Profile", body: "Edit your name, position, team, and competitive level." },
+      { sel: "#saveProfileBtn", title: "2. Save Changes", body: "Updates your profile across every tab." }
+    ]
   };
 
+  const tourState = { active: false, tab: "arena", steps: [], idx: 0 };
+
+  function resolveTourTarget(step) {
+    if (!step) return null;
+    const raw = document.querySelector(step.sel);
+    if (!raw) return null;
+    const el = step.parent && raw.parentElement ? raw.parentElement : raw;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    return el;
+  }
+
+  function positionTourStep() {
+    if (!tourState.active) return;
+    const step = tourState.steps[tourState.idx];
+    const el = resolveTourTarget(step);
+    const spot = document.getElementById("tourSpotlight");
+    const pop = document.getElementById("tourPopover");
+    if (!el || !spot || !pop) return;
+
+    const r = el.getBoundingClientRect();
+    const pad = 6;
+    const top = Math.max(4, r.top - pad);
+    const left = Math.max(4, r.left - pad);
+    const width = Math.min(window.innerWidth - 8, r.width + pad * 2);
+    const height = Math.min(window.innerHeight - 8, r.height + pad * 2);
+
+    spot.style.top = `${top}px`;
+    spot.style.left = `${left}px`;
+    spot.style.width = `${width}px`;
+    spot.style.height = `${height}px`;
+
+    const popW = Math.min(310, window.innerWidth - 24);
+    const popH = pop.offsetHeight || 155;
+    let pTop = top + height + 12;
+    if (pTop + popH > window.innerHeight - 12) {
+      pTop = Math.max(12, top - popH - 12);
+    }
+    let pLeft = left + width / 2 - popW / 2;
+    pLeft = Math.max(12, Math.min(window.innerWidth - popW - 12, pLeft));
+
+    pop.style.top = `${pTop}px`;
+    pop.style.left = `${pLeft}px`;
+  }
+
+  function renderTourStep() {
+    if (!tourState.active) return;
+    const step = tourState.steps[tourState.idx];
+    if (!step) { closeTabTour(); return; }
+    const el = resolveTourTarget(step);
+    if (!el) {
+      if (tourState.idx < tourState.steps.length - 1) {
+        tourState.idx++;
+        renderTourStep();
+      } else {
+        closeTabTour();
+      }
+      return;
+    }
+    el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    document.getElementById("tourStepPill").textContent = `${tourState.idx + 1} / ${tourState.steps.length}`;
+    document.getElementById("tourTitle").textContent = step.title;
+    document.getElementById("tourBody").textContent = step.body;
+    document.getElementById("tourPrevBtn").disabled = tourState.idx === 0;
+    document.getElementById("tourNextBtn").textContent = tourState.idx === tourState.steps.length - 1 ? "Done ✓" : "Next →";
+
+    positionTourStep();
+    setTimeout(positionTourStep, 280);
+  }
+
+  function startTabTour(tab, force = false) {
+    const targetTab = tab || state.activeTab || "arena";
+    if (!force && getSeenTours()[targetTab]) return;
+    const rawSteps = TAB_TOURS[targetTab] || TAB_TOURS.arena;
+    const validSteps = rawSteps.filter(s => resolveTourTarget(s));
+    if (!validSteps.length) return;
+    tourState.active = true;
+    tourState.tab = targetTab;
+    tourState.steps = validSteps;
+    tourState.idx = 0;
+    document.getElementById("tourOverlay").classList.remove("hidden");
+    renderTourStep();
+  }
+
+  function closeTabTour() {
+    if (!tourState.active) return;
+    markTourSeen(tourState.tab);
+    tourState.active = false;
+    document.getElementById("tourOverlay").classList.add("hidden");
+  }
+
   function openPageGuide() {
-    const g = PAGE_GUIDES[state.activeTab] || PAGE_GUIDES.arena;
-    document.getElementById("pageGuideTitle").textContent = g.title;
-    document.getElementById("pageGuideBody").innerHTML = g.steps
-      .map(s => `<div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] leading-relaxed">${escapeHtml(s)}</div>`)
-      .join("");
-    document.getElementById("pageGuideModal").classList.remove("hidden");
+    startTabTour(state.activeTab, true);
   }
 
   function openOnboardingWizard() {
-    document.getElementById("obStep1").classList.remove("hidden");
-    document.getElementById("obStep2").classList.add("hidden");
+    closeTabTour();
     document.getElementById("onboardingModal").classList.remove("hidden");
   }
 
-  function showOnboardingStep2(role) {
-    obSelectedRole = role;
-    document.getElementById("obStep1").classList.add("hidden");
-    document.getElementById("obStep2").classList.remove("hidden");
+  function finishOnboardingWithRole(role) {
+    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
+    document.getElementById("onboardingModal").classList.add("hidden");
     const isCoach = role === "admin";
-    document.getElementById("obRoleHeading").textContent = isCoach
-      ? "Coach Quick Tour — 3 Tools Built for Your Team"
-      : "Player Quick Tour — Sharpen Your Game IQ in 3 Steps";
-    const items = isCoach ? [
-      "✏️ Coach Whiteboard: Touch/drag players & ball on tablet or desktop to draw full plays (with Lobs, Skips, Wet Entries), get AI feedback, and slice into Athlete Quizzes.",
-      "👥 My Teams: Manage multiple squads and track every player's IQ, reaction time, and weakest reads.",
-      "🎬 Film Importer: Paste any YouTube water polo game and publish synced Pause-and-Predict reps to your team."
-    ] : [
-      "⚡ Train (250 Plays): Read real 6-on-6 press escapes, drops, drives, defense, and 6-on-5 plays against a millisecond reaction clock.",
-      "📺 Watch & Learn: Study YouTube games side-by-side with AI key-play tactical breakdowns.",
-      "📊 My Stats: Track your Water Polo IQ, speed tier, and reset anytime."
-    ];
-    document.getElementById("obTourSteps").innerHTML = items
-      .map(t => `<div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] leading-relaxed">${escapeHtml(t)}</div>`)
-      .join("");
-  }
-
-  document.getElementById("openGuideBtn").addEventListener("click", openPageGuide);
-  document.getElementById("pageGuideCloseBtn").addEventListener("click", () => document.getElementById("pageGuideModal").classList.add("hidden"));
-  document.getElementById("pageGuideDoneBtn").addEventListener("click", () => document.getElementById("pageGuideModal").classList.add("hidden"));
-  document.getElementById("pageGuideRestartTourBtn").addEventListener("click", () => {
-    document.getElementById("pageGuideModal").classList.add("hidden");
-    openOnboardingWizard();
-  });
-  document.getElementById("obSkipBtn").addEventListener("click", () => {
-    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
-    document.getElementById("onboardingModal").classList.add("hidden");
-  });
-  document.getElementById("obPickPlayerBtn").addEventListener("click", () => showOnboardingStep2("athlete"));
-  document.getElementById("obPickCoachBtn").addEventListener("click", () => showOnboardingStep2("admin"));
-  document.getElementById("obBackBtn").addEventListener("click", () => {
-    document.getElementById("obStep2").classList.add("hidden");
-    document.getElementById("obStep1").classList.remove("hidden");
-  });
-  document.getElementById("obStartBtn").addEventListener("click", () => {
-    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
-    document.getElementById("onboardingModal").classList.add("hidden");
-    const isCoach = obSelectedRole === "admin";
     state.forceCoachView = isCoach;
     const u = getCurrentUser();
     if (u?.profile) u.profile.role = isCoach ? "admin" : "athlete";
     applyRoleNavigation();
-    if (isCoach) switchTab("studio");
-    else switchTab("arena");
+    const targetTab = isCoach ? "studio" : "arena";
+    switchTab(targetTab);
+    setTimeout(() => startTabTour(targetTab, true), 260);
+  }
+
+  document.getElementById("openGuideBtn").addEventListener("click", openPageGuide);
+  document.getElementById("tourSkipBtn").addEventListener("click", closeTabTour);
+  document.getElementById("tourBackdropClick").addEventListener("click", closeTabTour);
+  document.getElementById("tourRoleSwitchBtn").addEventListener("click", () => {
+    closeTabTour();
+    openOnboardingWizard();
   });
+  document.getElementById("tourPrevBtn").addEventListener("click", () => {
+    if (tourState.idx > 0) { tourState.idx--; renderTourStep(); }
+  });
+  document.getElementById("tourNextBtn").addEventListener("click", () => {
+    if (tourState.idx < tourState.steps.length - 1) { tourState.idx++; renderTourStep(); }
+    else closeTabTour();
+  });
+  window.addEventListener("resize", () => { if (tourState.active) positionTourStep(); });
+  window.addEventListener("scroll", () => { if (tourState.active) positionTourStep(); }, { passive: true });
+
+  document.getElementById("obSkipBtn").addEventListener("click", () => {
+    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
+    document.getElementById("onboardingModal").classList.add("hidden");
+  });
+  document.getElementById("obPickPlayerBtn").addEventListener("click", () => finishOnboardingWithRole("athlete"));
+  document.getElementById("obPickCoachBtn").addEventListener("click", () => finishOnboardingWithRole("admin"));
 
   // =========================================================================
   // DESKTOP KEYBOARD SHORTCUTS (NON-TOUCH POWER ERGONOMICS)
@@ -6614,7 +6823,7 @@
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     if (evt.key === "Escape") {
       closeWrongPassModal();
-      document.getElementById("pageGuideModal")?.classList.add("hidden");
+      closeTabTour();
       document.getElementById("onboardingModal")?.classList.add("hidden");
       return;
     }
@@ -6976,6 +7185,24 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
+  document.getElementById("unplayedOnlyBtn")?.addEventListener("click", () => {
+    state.unplayedOnly = !state.unplayedOnly;
+    const btn = document.getElementById("unplayedOnlyBtn");
+    if (btn) {
+      btn.className = state.unplayedOnly
+        ? "px-2.5 py-1.5 rounded-full border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-bold transition whitespace-nowrap"
+        : "px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition whitespace-nowrap";
+    }
+    const list = getFilteredDrills();
+    if (list.length && !list.some(d => d.id === state.currentDrillId)) {
+      loadDrillIntoArena(list[0].id);
+    } else {
+      renderDrillStrip();
+      updateTrainCompletionBadges();
+    }
+    showToast(state.unplayedOnly ? "Showing unplayed plays only" : "Showing all plays (including completed)");
+  });
+
   document.getElementById("prevDrillBtn").addEventListener("click", goToPrevPlay);
   document.getElementById("nextDrillBtn").addEventListener("click", advanceToNextPlay);
   document.getElementById("feedbackNextPlayBtn").addEventListener("click", advanceToNextPlay);
@@ -7194,7 +7421,7 @@
   applyRoleNavigation();
   if (!getCurrentUser()) {
     openAuthOverlay(false);
-    loadDrillIntoArena(DEFAULT_DRILLS[0].id);
+    loadDrillIntoArena(getResumeDrillId());
   } else {
     onUserAuthenticated();
     try { if (!localStorage.getItem(ONBOARD_KEY)) openOnboardingWizard(); } catch (_) {}
