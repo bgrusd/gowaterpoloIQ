@@ -653,7 +653,7 @@ SCOPE: ${focusInstructions}
 
 Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video; NEVER exceed the actual video end time).
 PRIORITIZE:
-1. EVERY goal scored in this clip (distinguish 5m Penalty Shots from live-play goals!)
+1. EVERY goal scored in this clip. IMPORTANT FOR 5m PENALTIES: Do NOT log the static penalty shot itself — instead log the live play 5-12 seconds BEFORE the whistle that DREW the 5m penalty (e.g., 2m center seal, inside-water drive, or counterattack foul), label outcome "5m Penalty Drawn -> Goal" (or "Save"), and explain HOW offense drew the penalty and what defense did wrong!
 2. EVERY 6-on-5 man-up / power play (both goals AND stops)
 3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
 
@@ -665,9 +665,9 @@ Return STRICT COMPACT JSON (no markdown fences):
     {
       "tSec": 287,
       "quarter": "${quarterTag || "Q1"}",
-      "outcome": "Goal | 5m Penalty Goal | 5m Penalty Save | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
-      "formation": "6-on-6 Half-Court | 5m Penalty Shot | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | 7-on-6",
-      "defenseScheme": "Half-Court Defense | Penalty (1vGK) | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
+      "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
+      "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
+      "defenseScheme": "Half-Court Defense | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
       "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
       "callout": "1 concise tactical sentence naming players/teams if visible and what happened."
     }
@@ -820,30 +820,26 @@ export async function deepAnalyzePlayClip(video, { tSec, apiKey = "", projectId 
   const key = resolveGeminiApiKey(apiKey);
   if (!key) throw new Error("GEMINI_API_KEY is not configured.");
   const centerSec = Math.max(4, Number(tSec) || 10);
-  const startSec = Math.max(0, Math.floor(centerSec - 8));
+  const startSec = Math.max(0, Math.floor(centerSec - 12));
   const endSec = Math.ceil(centerSec + 4);
 
   const prompt = `
-You are an Olympic water polo video analyst converting a 12-second game clip (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
+You are an Olympic water polo video analyst converting a 16-second game clip (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
 
-Watch ALL frames of this 12-second clip carefully (do NOT guess):
-1. Identify the TRUE formation:
-   - "5m Penalty Shot" (1 shooter isolated on 5m line vs GK, everyone else outside 5m)
-   - "6-on-5 4-2" or "6-on-5 3-3" (man-up powerplay)
-   - "6-on-6 Half-Court" (standard front court)
-   - "Transition 3-on-2" or "Transition 2-on-1" (counterattack)
-   - "7-on-6" (extra attacker / goalie up)
-2. Identify the TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Penalty (1vGK)").
-3. Identify the exact tactical sequence of passes, drives, and shots using standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
+Watch ALL frames of this 16-second clip carefully (do NOT guess):
+1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
+2. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6").
+3. Identify the TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
+4. Identify the exact tactical sequence of passes, drives, and shots/fouls using standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
 
 Return STRICT JSON (no markdown fences):
 {
-  "verifiedFormation": "5m Penalty Shot | 6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
-  "verifiedDefenseScheme": "Penalty (1vGK) | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
-  "verifiedOutcome": "5m Penalty Goal | 5m Penalty Save | Goal | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
+  "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
+  "verifiedDefenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
+  "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-  "verifiedCallout": "1-2 accurate sentences describing exactly what happened in this 12s clip.",
+  "verifiedCallout": "1-2 accurate coaching sentences describing what happened (for penalties, explain how offense drew the 5m and what defense did wrong).",
   "confidence": "high | medium | low",
   "playSequence": [
     { "beat": 1, "kind": "pass | move | shot", "from": "O4", "to": "O5 | GOAL", "passType": "dry | wet | skip | lob | shot" }
