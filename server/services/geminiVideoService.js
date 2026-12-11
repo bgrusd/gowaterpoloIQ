@@ -654,7 +654,7 @@ SCOPE: ${focusInstructions}
 Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video; NEVER exceed the actual video end time).
 PRIORITIZE:
 1. EVERY goal scored in this clip. IMPORTANT FOR 5m PENALTIES: Do NOT log the static penalty shot itself — instead log the live play 5-12 seconds BEFORE the whistle that DREW the 5m penalty (e.g., 2m center seal, inside-water drive, or counterattack foul), label outcome "5m Penalty Drawn -> Goal" (or "Save"), and explain HOW offense drew the penalty and what defense did wrong!
-2. EVERY 6-on-5 man-up / power play (both goals AND stops)
+2. EVERY 6-on-5 man-up / power play (both goals AND stops) — AND whenever visible, also log the play that DREW the exclusion (label outcome "Exclusion Drawn (6-on-5)" and note whether it came from 2m center seal/bad hole-D positioning, inside-water drive, or counterattack foul!)
 3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
 
 ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. If the camera angle is wide or unclear, use "Half-Court Defense" instead of guessing.
@@ -665,7 +665,7 @@ Return STRICT COMPACT JSON (no markdown fences):
     {
       "tSec": 287,
       "quarter": "${quarterTag || "Q1"}",
-      "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
+      "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
       "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
       "defenseScheme": "Half-Court Defense | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
       "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
@@ -828,15 +828,15 @@ You are an Olympic water polo video analyst converting a 16-second game clip (${
 
 Watch ALL frames of this 16-second clip carefully (do NOT guess):
 1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
-2. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6").
-3. Identify the TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
-4. Identify the exact tactical sequence of passes, drives, and shots/fouls using standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
+2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: If an exclusion is drawn in this clip, explain HOW it was drawn (e.g., hole set sealing inside water / bad hole-D positioning, wing beating a press inside, or counter foul) AND show the sequence of steps!
+3. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6") and TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
+4. Identify the FULL tactical sequence of passes, drives, defensive shifts, and shots using as many beats/steps as needed (typically 4 to 10 beats — do NOT cram everything into 3-4 steps!) with standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
 
 Return STRICT JSON (no markdown fences):
 {
   "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
   "verifiedDefenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
-  "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
+  "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
   "verifiedCallout": "1-2 accurate coaching sentences describing what happened (for penalties, explain how offense drew the 5m and what defense did wrong).",
@@ -940,7 +940,7 @@ Color legend on the sketch:
 - Red strokes = defensive rotations or blocks
 - White strokes = coaching callouts / arrows
 
-Convert the hand-drawn sketch into a clean, formalized multi-step animated play on our 2D pool coordinate system (x: 10..90, goal at x=50, y: 12..55).
+Convert the hand-drawn sketch into a clean, formalized multi-step animated play on our 2D pool coordinate system (x: 10..90, goal at x=50, y: 12..55). Use as many beats/steps as needed (typically 4 to 10 beats, up to 12 — do NOT artificially limit to 4 steps!) so every swim, defensive shift, pass, and shot animates in accurate chronological order.
 Use standard USA Water Polo numbering:
 - 6-on-5 (4-2): O1=Left Wing, O2=Near Left Post, O3=Far Right Post, O4=Left Flat, O5=Right Flat, O6=Right Wing; X1..X5 defense.
 - 6-on-6 (3-3): O1=Left Wing, O2=Left Flat, O3=Point, O4=Right Flat, O5=Right Wing, O6=2m Center; X1..X6 defense.
@@ -1117,7 +1117,7 @@ STANDARD USA WATER POLO NUMBERING (strictly follow):
 COACH DESCRIPTION:
 "${text}"
 
-Build a clean, realistic, multi-beat animated play (Beats 1 to 4). Players/defenders who move simultaneously share the same Beat number. Passes/shots happen on the Beat where they occur, with passType one of: "dry", "wet", "skip", "lob", "shot".
+Build a clean, realistic, multi-step animated play using as many Beats/Steps as needed to capture the full sequence accurately (typically 4 to 10 beats, up to 12 — do NOT cram a complex play into only 4 steps!). Players/defenders who move simultaneously share the same Beat number. Passes/shots happen on the Beat where they occur, with passType one of: "dry", "wet", "skip", "lob", "shot".
 Ensure every cap is well-spaced (at least 6 units apart) and stays inside x: 12..88, y: 12..54.
 
 Return STRICT JSON (no markdown fences):
@@ -1176,7 +1176,7 @@ Return STRICT JSON (no markdown fences):
       if (!pts) return null;
       return {
         id: `ai-${Date.now()}-${idx}`,
-        beat: Math.max(1, Math.min(4, Math.round(Number(a.beat) || 1))),
+        beat: Math.max(1, Math.min(12, Math.round(Number(a.beat) || 1))),
         kind: ["move", "pass", "shot"].includes(a.kind) ? a.kind : "move",
         actorId: String(a.actorId || offense[0].id),
         toId: a.toId ? String(a.toId) : null,
