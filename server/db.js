@@ -341,11 +341,15 @@ class AquaDB {
         if (!Array.isArray(loaded.playbookPlays) || !loaded.playbookPlays.length) {
           loaded.playbookPlays = seed.playbookPlays.map(p => ({ ...p, isStandard: true }));
         } else {
+          const seedPbById = new Map(seed.playbookPlays.map(p => [p.id, p]));
           const existingPbIds = new Set(loaded.playbookPlays.map(p => p.id));
-          loaded.playbookPlays = loaded.playbookPlays.map(p => ({
-            ...p,
-            isStandard: p.isCoachCustom ? false : (p.isStandard !== false)
-          }));
+          loaded.playbookPlays = loaded.playbookPlays.map(p => {
+            const sp = seedPbById.get(p.id);
+            if (sp && !p.isCoachCustom) {
+              return { ...sp, teamCallName: p.teamCallName || sp.teamCallName, isStandard: true };
+            }
+            return { ...p, isStandard: p.isCoachCustom ? false : (p.isStandard !== false) };
+          });
           for (const sp of seed.playbookPlays) {
             if (!existingPbIds.has(sp.id)) {
               loaded.playbookPlays.push({ ...sp, isStandard: true });

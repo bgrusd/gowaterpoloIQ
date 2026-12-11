@@ -11,7 +11,9 @@
  * Also includes general water polo techniques & interactive zone-blocking geometry.
  */
 
-export const INITIAL_PLAYBOOK_PLAYS = [
+import { EXTRA_STANDARD_PLAYS } from "./standardPlaybook60.js";
+
+const BASE_PLAYBOOK_PLAYS = [
   {
     id: "pb-42-weak-post",
     traditionalName: "4-2 Man-Up: Weak-Side Post Split",
@@ -886,6 +888,21 @@ export const INITIAL_PLAYBOOK_PLAYS = [
       ]
     }
   }
+];
+
+function normalizeStandardCategory(p) {
+  let cat = p.category;
+  if (cat === "6-on-5") cat = "6-on-5 Offense";
+  else if (cat === "5-on-6") cat = "5-on-6 Defense";
+  else if (cat === "half-court") cat = p.side === "defense" ? "6-on-6 Defense" : "6-on-6 Offense";
+  else if (cat === "defense") cat = "6-on-6 Defense";
+  else if (cat === "transition" || cat === "counterattack") cat = "Counterattack";
+  return { ...p, isStandard: true, category: cat };
+}
+
+export const INITIAL_PLAYBOOK_PLAYS = [
+  ...BASE_PLAYBOOK_PLAYS.map(normalizeStandardCategory),
+  ...EXTRA_STANDARD_PLAYS
 ];
 
 export const WATER_POLO_TECHNIQUES = [

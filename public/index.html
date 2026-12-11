@@ -177,12 +177,16 @@
             <button type="button" data-pb-scope="team" class="seg-btn pb-scope-btn">Team Plays</button>
           </div>
           <select id="pbCatFilter" style="min-height:42px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
-            <option value="all">All Categories</option>
-            <option value="6-on-5">6-on-5 Man-Up</option>
-            <option value="Free Pass / Timeout">Free Pass &amp; Timeout</option>
-            <option value="half-court">6-on-6 Front Court</option>
-            <option value="counterattack">Counterattack</option>
-            <option value="defense">Team Defense</option>
+            <option value="all">All Categories (61)</option>
+            <option value="6-on-6 Offense">6-on-6 Offense (10)</option>
+            <option value="6-on-6 Defense">6-on-6 Defense (10)</option>
+            <option value="6-on-5 Offense">6-on-5 Man-Up Offense (10)</option>
+            <option value="5-on-6 Defense">5-on-6 Man-Down Defense (10)</option>
+            <option value="7-on-6 Special">7-on-6 Offense &amp; Defense (6)</option>
+            <option value="Free Pass / Timeout">Free Pass, Timeout &amp; 2m Side-Out (5)</option>
+            <option value="5-on-5 Sets">5-on-5 Front Court Sets (4)</option>
+            <option value="5-on-4 Sets">5-on-4 Front Court Sets (4)</option>
+            <option value="Counterattack">Counterattack / Transition (2)</option>
           </select>
           <input id="pbSearchInput" type="search" placeholder="Search plays (e.g. free pass, goalie, 4-2, M-drop)..." style="flex:1;min-width:190px;min-height:42px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
         </div>
@@ -421,7 +425,7 @@
       <div id="coachWbPane" style="display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <input id="wbTitleInput" type="text" value="6-on-5 Weak-Side Post Split" placeholder="Play title..." style="flex:1;min-width:200px;min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:16px;font-weight:900;" />
-          <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary">Templates (20+)</button>
+          <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary">Templates (61)</button>
           <select id="wbPresetSelect" style="min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:15px;font-weight:800;">
             <option value="4-2" selected>Blank 6-on-5 (4-2 USA)</option>
             <option value="3-3">Blank 6-on-6 Front Court</option>
@@ -638,13 +642,18 @@
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         <input id="wbTplSearch" type="search" placeholder="Search templates (e.g. free pass, goalie, 4-2, pick, M-drop)..." style="flex:1;min-width:200px;min-height:44px;padding:8px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
         <select id="wbTplFilter" style="min-height:44px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
-          <option value="all">All Offense &amp; Defense</option>
+          <option value="all">All Offense &amp; Defense (61)</option>
           <option value="offense">Offense Only</option>
           <option value="defense">Defense Only</option>
-          <option value="Free Pass / Timeout">Free Pass &amp; Timeout</option>
-          <option value="6-on-5">6-on-5 Man-Up</option>
-          <option value="half-court">6-on-6 Front Court</option>
-          <option value="counterattack">Counterattack</option>
+          <option value="6-on-6 Offense">6-on-6 Offense (10)</option>
+          <option value="6-on-6 Defense">6-on-6 Defense (10)</option>
+          <option value="6-on-5 Offense">6-on-5 Man-Up Offense (10)</option>
+          <option value="5-on-6 Defense">5-on-6 Man-Down Defense (10)</option>
+          <option value="7-on-6 Special">7-on-6 Offense &amp; Defense (6)</option>
+          <option value="Free Pass / Timeout">Free Pass, Timeout &amp; 2m Side-Out (5)</option>
+          <option value="5-on-5 Sets">5-on-5 Front Court Sets (4)</option>
+          <option value="5-on-4 Sets">5-on-4 Front Court Sets (4)</option>
+          <option value="Counterattack">Counterattack / Transition (2)</option>
         </select>
       </div>
       <div id="wbTplList" style="overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding-right:4px;"></div>
