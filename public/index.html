@@ -378,10 +378,17 @@
           <h2 style="margin:0;font-size:22px;font-weight:900;">YouTube Film Analyzer</h2>
           <p style="margin:4px 0 0;font-size:14px;color:var(--muted);">Paste any public YouTube water polo game. Gemini builds a synced 2D key-play board AND extracts interactive drills into Play.</p>
         </div>
+        <!-- In-App YouTube Search (No need to leave the app!) -->
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input id="filmYtSearchInput" type="search" placeholder="Search YouTube games inside app (e.g. NCAA water polo, Olympic 6-on-5, club tournament)..." style="flex:1;min-width:220px;min-height:46px;padding:8px 14px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+          <button id="filmYtSearchBtn" type="button" class="btn-3d sm ghost">Search YouTube</button>
+        </div>
+        <div id="filmYtResults" class="hidden" style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;"></div>
+
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <input id="filmUrlInput" type="url" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" placeholder="Paste YouTube game URL..." style="flex:1;min-width:220px;min-height:50px;padding:10px 14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;font-weight:700;" />
+          <input id="filmUrlInput" type="url" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" placeholder="Or paste any YouTube game URL..." style="flex:1;min-width:220px;min-height:50px;padding:10px 14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;font-weight:700;" />
           <select id="filmDepthSelect" style="min-height:50px;padding:8px 12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
-            <option value="full" selected>Full Game (4 Quarters · 50–60 plays)</option>
+            <option value="full" selected>Full Game (4 Quarters · 45–60 plays)</option>
             <option value="quick">Highlights (Quick · 20 plays)</option>
           </select>
           <button id="analyzeFilmBtn" type="button" class="btn-3d primary">Analyze Game Film</button>

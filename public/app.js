@@ -1465,6 +1465,39 @@
     ctx.restore();
   }
 
+  // Embedded In-App YouTube Search
+  async function runFilmYtSearch() {
+    const q = ($("filmYtSearchInput")?.value || "").trim() || "NCAA water polo full game";
+    const box = $("filmYtResults");
+    if (!box) return;
+    box.classList.remove("hidden");
+    box.innerHTML = `<div style="padding:10px;color:var(--muted);font-weight:700;">Searching YouTube for "${esc(q)}"...</div>`;
+    try {
+      const r = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      const j = await r.json();
+      const vids = j.videos || [];
+      if (!vids.length) {
+        box.innerHTML = `<div style="padding:10px;color:var(--muted);font-weight:700;">No public videos found. Try another search or paste a direct URL below.</div>`;
+        return;
+      }
+      box.innerHTML = vids.slice(0, 8).map(v => `
+        <button type="button" data-pick-yt="${esc(v.youtubeUrl)}" class="pb-card" style="flex:0 0 230px;padding:10px;display:flex;flex-direction:column;gap:6px;text-align:left;">
+          <img src="${esc(v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#000;" />
+          <div style="font-size:13px;font-weight:900;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(v.title)}</div>
+          <div style="font-size:11px;font-weight:800;color:var(--primary);">${esc(v.duration || "YouTube")} · Click to Analyze</div>
+        </button>
+      `).join("");
+      box.querySelectorAll("[data-pick-yt]").forEach(btn => btn.addEventListener("click", () => {
+        $("filmUrlInput").value = btn.getAttribute("data-pick-yt");
+        $("analyzeFilmBtn").click();
+      }));
+    } catch (err) {
+      box.innerHTML = `<div style="padding:10px;color:var(--error);font-weight:700;">Search failed: ${esc(err.message)}</div>`;
+    }
+  }
+  $("filmYtSearchBtn")?.addEventListener("click", runFilmYtSearch);
+  $("filmYtSearchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFilmYtSearch(); } });
+
   async function loadSharedFilmLibrary() {
     try {
       const r = await fetch("/api/ai/film-library");
