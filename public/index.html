@@ -387,6 +387,13 @@
           <span id="filmReadyText" style="font-size:15px;font-weight:800;">Interactive plays ready!</span>
           <button id="filmOpenTrainBtn" type="button" class="btn-3d sm success">Practice in Play →</button>
         </div>
+        <!-- Shared System-Wide Extracted Film Repository (0 Duplicate AI Spend) -->
+        <div id="filmSharedWrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:12px;font-weight:900;color:var(--success);text-transform:uppercase;letter-spacing:0.6px;">Shared Extracted Film Library (Instant · 0 AI Tokens)</span>
+          </div>
+          <div id="filmSharedShelf" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+        </div>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:stretch;">
@@ -398,8 +405,18 @@
         </div>
       </div>
 
-      <div id="filmCalloutBox" class="card hidden" style="display:flex;flex-direction:column;gap:10px;">
-        <div id="filmCalloutText" style="font-size:16px;font-weight:800;"></div>
+      <div id="filmCalloutBox" class="card hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <div id="filmCalloutMeta" style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;margin-bottom:4px;"></div>
+            <div id="filmCalloutText" style="font-size:16px;font-weight:800;line-height:1.35;"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="filmSaveToPbBtn" type="button" class="btn-3d sm primary">Save Play to My Playbook</button>
+            <button id="filmRiffWbBtn" type="button" class="btn-3d sm ghost">Riff / Edit on Whiteboard</button>
+          </div>
+        </div>
+        <input id="filmPlaySearch" type="search" placeholder="Search plays in this video (e.g. 6-on-5, M-drop, counter, skip, player name)..." style="width:100%;min-height:44px;padding:8px 14px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
         <div id="filmMomentChips" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
       </div>
     </section>

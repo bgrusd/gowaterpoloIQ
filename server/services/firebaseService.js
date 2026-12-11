@@ -208,3 +208,66 @@ export async function saveVideoAnalysisToFirestore(entry, idToken = "", cfgOverr
     return { synced: false, reason: err.message };
   }
 }
+
+/**
+ * Shared system-wide Tactical Timeline cache in Cloud Firestore (`tacticalTimelines/{videoId}`).
+ * Any coach or athlete who opens a previously extracted game gets it with 0 AI spend.
+ */
+export async function fetchTacticalTimelineFromFirestore(videoId, idToken = "", cfgOverride = {}) {
+  const cfg = getFirebaseConfig(cfgOverride);
+  if (!cfg.enabled || !videoId) return { found: false };
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/tacticalTimelines/${encodeURIComponent(videoId)}`;
+  const headers = {};
+  if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+  else if (cfg.apiKey) headers["X-Goog-Api-Key"] = cfg.apiKey;
+  try {
+    const res = await fetch(url, { method: "GET", headers });
+    if (!res.ok) return { found: false };
+    const doc = await res.json();
+    const f = doc.fields || {};
+    const keyframes = JSON.parse(f.keyframesJson?.stringValue || "[]");
+    if (!Array.isArray(keyframes) || !keyframes.length) return { found: false };
+    return {
+      found: true,
+      timeline: {
+        videoId: f.videoId?.stringValue || videoId,
+        youtubeUrl: f.youtubeUrl?.stringValue || `https://www.youtube.com/watch?v=${videoId}`,
+        title: f.title?.stringValue || "",
+        aiMode: f.aiMode?.stringValue || "live-gemini",
+        modelUsed: f.modelUsed?.stringValue || "gemini-3.8-flash",
+        analyzedAt: Number(f.analyzedAt?.integerValue || Date.now()),
+        keyframes
+      }
+    };
+  } catch (err) {
+    return { found: false, error: err.message };
+  }
+}
+
+export async function saveTacticalTimelineToFirestore(timeline, idToken = "", cfgOverride = {}) {
+  const cfg = getFirebaseConfig(cfgOverride);
+  if (!cfg.enabled || !timeline?.videoId) return { synced: false };
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/tacticalTimelines/${encodeURIComponent(timeline.videoId)}`;
+  const headers = { "Content-Type": "application/json" };
+  if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+  else if (cfg.apiKey) headers["X-Goog-Api-Key"] = cfg.apiKey;
+  const body = {
+    fields: {
+      videoId: { stringValue: String(timeline.videoId) },
+      youtubeUrl: { stringValue: String(timeline.youtubeUrl || `https://www.youtube.com/watch?v=${timeline.videoId}`) },
+      title: { stringValue: String(timeline.title || "") },
+      aiMode: { stringValue: String(timeline.aiMode || "live-gemini") },
+      modelUsed: { stringValue: String(timeline.modelUsed || "gemini-3.8-flash") },
+      keyframeCount: { integerValue: String((timeline.keyframes || []).length) },
+      analyzedAt: { integerValue: String(timeline.analyzedAt || Date.now()) },
+      keyframesJson: { stringValue: JSON.stringify(timeline.keyframes || []) },
+      updatedAt: { timestampValue: new Date().toISOString() }
+    }
+  };
+  try {
+    const res = await fetch(url, { method: "PATCH", headers, body: JSON.stringify(body) });
+    return { synced: res.ok };
+  } catch (err) {
+    return { synced: false, reason: err.message };
+  }
+}

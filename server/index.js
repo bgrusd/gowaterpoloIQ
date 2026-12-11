@@ -31,7 +31,9 @@ import {
   pushUserDocumentToFirestore,
   pushPublishedDrillToFirestore,
   fetchVideoAnalysisFromFirestore,
-  saveVideoAnalysisToFirestore
+  saveVideoAnalysisToFirestore,
+  fetchTacticalTimelineFromFirestore,
+  saveTacticalTimelineToFirestore
 } from "./services/firebaseService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1295,6 +1297,32 @@ Return ONLY valid JSON with keys:
         }
       }
 
+      // ---------- SHARED SYSTEM-WIDE EXTRACTED FILM REPOSITORY (0 DUPLICATE AI SPEND) ----------
+      if (req.method === "GET" && p === "/api/ai/film-library") {
+        const timelines = db.data.tacticalTimelines || {};
+        const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+        const games = Object.values(timelines)
+          .filter(t => t && Array.isArray(t.keyframes) && t.keyframes.length)
+          .map(t => ({
+            videoId: t.videoId,
+            youtubeUrl: t.youtubeUrl || `https://www.youtube.com/watch?v=${t.videoId}`,
+            title: t.title || `YouTube Game (${t.videoId})`,
+            aiMode: t.aiMode || "live-gemini",
+            modelUsed: t.modelUsed || DEFAULT_GEMINI_MODEL,
+            keyframeCount: t.keyframes.length,
+            analyzedAt: t.analyzedAt || 0,
+            formations: [...new Set(t.keyframes.map(k => k.formation).filter(Boolean))].slice(0, 4),
+            sampleCallouts: t.keyframes.slice(0, 3).map(k => k.callout)
+          }))
+          .filter(g => {
+            if (!q) return true;
+            const hay = `${g.title} ${g.formations.join(" ")} ${g.sampleCallouts.join(" ")}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .sort((a, b) => (b.analyzedAt || 0) - (a.analyzedAt || 0));
+        return sendJson(res, 200, { games });
+      }
+
       // ---------- LIVE TACTICAL GAME VIEW TIMELINE (YOUTUBE -> SYNCED 2D GAME RADAR) ----------
       if (req.method === "POST" && p === "/api/ai/youtube-tactical-timeline") {
         const body = await readJsonBody(req);
@@ -1315,7 +1343,17 @@ Return ONLY valid JSON with keys:
         const forceReanalyze = Boolean(body.forceReanalyze);
         const cached = !forceReanalyze ? db.data.tacticalTimelines[video.videoId] : null;
         if (cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length) {
-          return sendJson(res, 200, { ...cached, cached: true });
+          return sendJson(res, 200, { ...cached, cached: true, cacheSource: "local-shared-repo" });
+        }
+
+        // Check Cloud Firestore shared system-wide repo before spending any Gemini tokens!
+        if (!forceReanalyze) {
+          const fsHit = await fetchTacticalTimelineFromFirestore(video.videoId, "", getActiveFirebaseCfg());
+          if (fsHit.found && fsHit.timeline) {
+            db.data.tacticalTimelines[video.videoId] = fsHit.timeline;
+            db.save();
+            return sendJson(res, 200, { ...fsHit.timeline, cached: true, cacheSource: "firestore-shared-repo" });
+          }
         }
 
         try {
@@ -1327,8 +1365,10 @@ Return ONLY valid JSON with keys:
             allowDemo: body.allowDemo !== false
           });
           if (timeline.aiMode === "live-gemini") {
-            db.data.tacticalTimelines[video.videoId] = { ...timeline, analyzedAt: Date.now() };
+            const toSave = { ...timeline, analyzedAt: Date.now() };
+            db.data.tacticalTimelines[video.videoId] = toSave;
             db.save();
+            saveTacticalTimelineToFirestore(toSave, "", getActiveFirebaseCfg()).catch(() => {});
           }
           return sendJson(res, 200, { ...timeline, cached: false });
         } catch (err) {

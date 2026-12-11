@@ -299,7 +299,7 @@
     if (view === "play") renderPlayCanvas();
     else if (view === "playbook") initPlaybook();
     else if (view === "ranks") renderRanks();
-    else if (view === "film") renderFilmBoard();
+    else if (view === "film") { loadSharedFilmLibrary(); renderFilmBoard(); }
     else if (view === "coach") { renderWbCanvas(); loadTeams(); }
 
     // First-visit interactive spotlight tour per screen
@@ -1465,20 +1465,125 @@
     ctx.restore();
   }
 
+  async function loadSharedFilmLibrary() {
+    try {
+      const r = await fetch("/api/ai/film-library");
+      const j = await r.json();
+      const games = j.games || [];
+      if (!games.length) return;
+      $("filmSharedWrap")?.classList.remove("hidden");
+      $("filmSharedShelf").innerHTML = games.map(g => `
+        <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="btn-3d sm ghost" style="max-width:320px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          ${esc(g.title)} (${g.keyframeCount} plays)
+        </button>
+      `).join("");
+      $("filmSharedShelf").querySelectorAll("[data-shared-yt]").forEach(btn => btn.addEventListener("click", () => {
+        $("filmUrlInput").value = btn.getAttribute("data-shared-yt");
+        $("analyzeFilmBtn").click();
+      }));
+    } catch (_) {}
+  }
+
+  function renderFilmMomentChips() {
+    const data = app.film.timeline;
+    if (!data?.keyframes?.length) return;
+    const q = ($("filmPlaySearch")?.value || "").trim().toLowerCase();
+    const matched = data.keyframes
+      .map((k, origIdx) => ({ k, origIdx }))
+      .filter(({ k }) => {
+        if (!q) return true;
+        return `${k.formation || ""} ${k.defenseScheme || ""} ${k.callout || ""}`.toLowerCase().includes(q);
+      });
+
+    const cur = data.keyframes[app.film.activeIdx];
+    if (cur) {
+      const m = Math.floor(cur.tSec / 60), s = String(Math.floor(cur.tSec % 60)).padStart(2, "0");
+      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${m}:${s} · ${cur.formation || "Half-Court"} · ${cur.defenseScheme || ""}`;
+      $("filmCalloutText").textContent = cur.callout || "";
+    }
+
+    $("filmMomentChips").innerHTML = matched.map(({ k, origIdx }) => `
+      <button type="button" data-kf="${origIdx}" class="btn-3d sm ${origIdx === app.film.activeIdx ? "primary" : "ghost"}">
+        ${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.formation || "Play")}
+      </button>
+    `).join("") || `<div style="color:var(--muted);font-size:14px;font-weight:700;">No plays in this video match "${esc(q)}".</div>`;
+
+    $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
+      app.film.activeIdx = Number(b.getAttribute("data-kf"));
+      const k = data.keyframes[app.film.activeIdx];
+      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
+      renderFilmMomentChips();
+      renderFilmBoard();
+    }));
+  }
+
+  $("filmPlaySearch")?.addEventListener("input", renderFilmMomentChips);
+
+  // 1-Click: Save active extracted film play as Coach's own private Team Playbook copy!
+  $("filmSaveToPbBtn")?.addEventListener("click", async () => {
+    const data = app.film.timeline;
+    const kf = data?.keyframes?.[app.film.activeIdx];
+    if (!kf) return toast("Analyze a video first.");
+    const m = Math.floor(kf.tSec / 60), s = String(Math.floor(kf.tSec % 60)).padStart(2, "0");
+    const call = prompt("Name this play for YOUR Team Playbook:", `${kf.formation || "Film Play"} (${m}:${s})`) || `Film Play ${m}:${s}`;
+    const body = {
+      traditionalName: `${kf.formation || "Film Play"} — ${data.title.slice(0, 42)} @ ${m}:${s}`,
+      teamCallName: call.trim(),
+      category: /6-on-5|man-up|4-2/i.test(kf.formation || "") ? "6-on-5 Offense" : /counter|transition/i.test(kf.formation || "") ? "Counterattack" : "6-on-6 Offense",
+      side: "offense",
+      formation: kf.formation || "3-3",
+      overallDescription: kf.callout || `Extracted from ${data.title} at ${m}:${s}.`,
+      whenToUse: `Game film reference @ ${m}:${s} (${data.youtubeUrl}&t=${Math.floor(kf.tSec)}s).`,
+      bestAgainst: kf.defenseScheme || "Opposing half-court defense.",
+      steps: [{ title: `Step 1: Film Snapshot (${m}:${s})`, description: kf.callout || "", ballHolder: kf.ballHolder || "O3", offense: kf.offense || [], defense: kf.defense || [] }],
+      sourceVideoId: data.videoId,
+      sourceTimestampSec: kf.tSec
+    };
+    const r = await fetch("/api/playbook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) {
+      const j = await r.json();
+      app.pb.loaded = false;
+      app.pb.scope = "team";
+      app.pb.activeId = j.play.id;
+      switchView("playbook");
+      toast(`Saved "${call}" to your Team Playbook!`);
+    }
+  });
+
+  // 1-Click: Load active extracted film play onto the Coach Whiteboard to riff & draw!
+  $("filmRiffWbBtn")?.addEventListener("click", () => {
+    const data = app.film.timeline;
+    const kf = data?.keyframes?.[app.film.activeIdx];
+    if (!kf) return toast("Analyze a video first.");
+    const m = Math.floor(kf.tSec / 60), s = String(Math.floor(kf.tSec % 60)).padStart(2, "0");
+    pushWbHistory();
+    app.wb.offense = (kf.offense || []).map(p => ({ ...p }));
+    app.wb.defense = (kf.defense || []).map(p => ({ ...p }));
+    app.wb.ballHolder = kf.ballHolder || app.wb.offense[0]?.id || "O1";
+    app.wb.actions = [];
+    app.wb.stepCount = 3;
+    app.wb.beat = 1;
+    $("wbTitleInput").value = `${kf.formation || "Film Riff"} (${m}:${s})`;
+    switchView("coach");
+    renderWbSteps();
+    renderWbCanvas();
+    toast(`Loaded ${m}:${s} snapshot onto Whiteboard — draw your riff!`);
+  });
+
   $("analyzeFilmBtn").addEventListener("click", async () => {
     const url = $("filmUrlInput").value.trim();
     if (!url) return toast("Paste a YouTube URL first");
     $("filmStatusMsg").classList.remove("hidden");
-    $("filmStatusMsg").textContent = "Analyzing YouTube game...";
+    $("filmStatusMsg").textContent = "Checking shared film repository & Gemini...";
     $("filmReadyBar").classList.add("hidden");
     try {
       const data = await runGemini({
         title: "Analyzing Game Film",
-        sub: "Building synced 2D board & extracting drills...",
-        eta: "Est. ~20–45s",
+        sub: "Checking shared repo (0 tokens) or scanning with Gemini...",
+        eta: "Est. ~1–30s",
         targetView: "film",
         fn: async () => {
-          const r = await fetch("/api/ai/youtube-tactical-timeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 16 }) });
+          const r = await fetch("/api/ai/youtube-tactical-timeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 20 }) });
           const j = await r.json();
           if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
           return j;
@@ -1486,21 +1591,14 @@
       });
       app.film.timeline = data;
       app.film.activeIdx = 0;
-      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?rel=0&playsinline=1`;
-      $("filmStatusMsg").textContent = data.note || `Loaded ${data.keyframes.length} synced moments from "${data.title}".`;
+      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1`;
+      const cacheBadge = data.cached ? `Loaded instantly from Shared Film Repository (0 AI tokens used!) — ` : `Freshly extracted with ${data.modelUsed || "Gemini"} & saved to Shared Film Repository — `;
+      $("filmStatusMsg").textContent = data.note || `${cacheBadge}${data.keyframes.length} searchable plays from "${data.title}".`;
       $("filmCalloutBox").classList.remove("hidden");
-      $("filmCalloutText").textContent = data.keyframes[0]?.callout || "";
-      $("filmMomentChips").innerHTML = data.keyframes.map((k, i) => `
-        <button type="button" data-kf="${i}" class="btn-3d sm ${i === 0 ? "primary" : "ghost"}">${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.formation)}</button>
-      `).join("");
-      $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
-        app.film.activeIdx = Number(b.getAttribute("data-kf"));
-        const k = data.keyframes[app.film.activeIdx];
-        $("filmCalloutText").textContent = k.callout || "";
-        $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
-        renderFilmBoard();
-      }));
+      if ($("filmPlaySearch")) $("filmPlaySearch").value = "";
+      renderFilmMomentChips();
       renderFilmBoard();
+      loadSharedFilmLibrary();
 
       // Background drill extraction
       fetch("/api/ai/youtube-to-drills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, side: "both", maxDrills: 8 }) })
