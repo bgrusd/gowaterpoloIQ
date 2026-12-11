@@ -21,6 +21,70 @@
 
   if ($("yearNow")) $("yearNow").textContent = String(new Date().getFullYear());
 
+  // ---------- REAL-TIME ANIMATED POOL CAUSTICS & WATER SHIMMER CANVAS ----------
+  (function initHeroCaustics() {
+    const canvas = $("heroCausticsCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let w = 0, h = 0;
+    const drops = Array.from({ length: 34 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.2 + Math.random() * 2.6,
+      vx: (Math.random() - 0.5) * 0.00028,
+      vy: -0.00018 - Math.random() * 0.00035,
+      alpha: 0.18 + Math.random() * 0.45,
+      gold: Math.random() > 0.78
+    }));
+
+    function resize() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      w = canvas.width = Math.max(320, Math.floor(rect.width * 0.75));
+      h = canvas.height = Math.max(240, Math.floor(rect.height * 0.75));
+    }
+    resize();
+    window.addEventListener("resize", resize, { passive: true });
+
+    let t = 0;
+    function frame() {
+      t += 0.014;
+      ctx.clearRect(0, 0, w, h);
+
+      // Soft drifting aquatic caustic ribbons across lower pool water
+      for (let i = 0; i < 4; i++) {
+        const yBase = h * (0.56 + i * 0.11);
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 28) {
+          const wave = Math.sin(x * 0.008 + t * (1.1 + i * 0.25) + i * 1.7) * 14
+            + Math.cos(x * 0.015 - t * 0.8 + i) * 7;
+          if (x === 0) ctx.moveTo(x, yBase + wave);
+          else ctx.lineTo(x, yBase + wave);
+        }
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(0, 212, 255, 0.14)" : "rgba(56, 189, 248, 0.09)";
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+
+      // Floating mist / illuminated water droplets catching stadium lights
+      for (const d of drops) {
+        d.x += d.vx;
+        d.y += d.vy;
+        if (d.y < -0.05) { d.y = 1.05; d.x = Math.random(); }
+        if (d.x < -0.05) d.x = 1.05;
+        if (d.x > 1.05) d.x = -0.05;
+        const pulse = d.alpha * (0.65 + 0.35 * Math.sin(t * 2.4 + d.x * 12));
+        ctx.beginPath();
+        ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = d.gold ? `rgba(255, 200, 60, ${pulse})` : `rgba(110, 232, 255, ${pulse})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+
   // ---------- SCROLL REVEAL + ANIMATED COUNTERS ----------
   const revealEls = document.querySelectorAll(".reveal");
   const io = new IntersectionObserver((entries) => {
