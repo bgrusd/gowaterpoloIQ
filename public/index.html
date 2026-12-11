@@ -44,9 +44,43 @@
       padding: 0;
       background-color: var(--background);
       color: var(--foreground);
-      font-size: 14px;
+      font-size: 15px;
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
+    /* Gamified Athletic Micro-Animations (10-18 yr Athlete Feel) */
+    @keyframes wrongShake {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-8px); }
+      36% { transform: translateX(7px); }
+      54% { transform: translateX(-5px); }
+      72% { transform: translateX(4px); }
+    }
+    @keyframes rightPulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.7); }
+      70% { box-shadow: 0 0 0 18px rgba(0, 230, 118, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0); }
+    }
+    @keyframes xpFloatUp {
+      0% { opacity: 0; transform: translate(-50%, 16px) scale(0.8); }
+      18% { opacity: 1; transform: translate(-50%, -6px) scale(1.12); }
+      75% { opacity: 1; transform: translate(-50%, -36px) scale(1.0); }
+      100% { opacity: 0; transform: translate(-50%, -64px) scale(0.95); }
+    }
+    @keyframes streakPop {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+    .anim-wrong-shake { animation: wrongShake 0.42s cubic-bezier(.36,.07,.19,.97) both; border-color: var(--error) !important; }
+    .anim-right-pulse { animation: rightPulse 0.75s ease-out; border-color: var(--success) !important; }
+    .anim-xp-float { animation: xpFloatUp 1.35s cubic-bezier(.22,1,.36,1) forwards; }
+    .anim-streak-pop { animation: streakPop 0.36s ease-out; }
+    .btn-game {
+      border-bottom-width: 3px !important;
+      transition: transform 0.08s ease, filter 0.12s ease;
+    }
+    .btn-game:active { transform: translateY(2px); }
     .tab-btn {
       position: relative;
       transition: color 0.15s ease;
@@ -304,47 +338,65 @@
     <!-- ==================== TAB 1: RAPID-FIRE TRAINING HUB ==================== -->
     <section id="tab-arena" class="space-y-3">
 
-      <!-- Compact Single-Row Mode & Quick Action Strip -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap custom-scroll py-0.5">
-          <button type="button" data-game-mode="occlusion" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold transition shrink-0">
-            Pause &amp; Predict
-          </button>
-          <button type="button" data-game-mode="blitz" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
-            Blitz ID
-          </button>
-          <button type="button" data-game-mode="crunch" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
-            Shot-Clock
-          </button>
-          <button type="button" data-game-mode="radar" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
-            Pass Radar
+      <!-- Athlete Gamified XP, Level, Streak & Quick Filters Bar -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+        <!-- Left: Level + XP Bar + Hot Streak -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex items-center gap-2">
+            <span id="athleteLevelBadge" class="px-2.5 py-1 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-black tracking-wide uppercase">LVL 1 · Rookie</span>
+            <div class="w-24 sm:w-32 space-y-0.5">
+              <div class="flex items-center justify-between text-[10px] font-mono font-bold text-[var(--muted-foreground)]">
+                <span id="athleteXpLabel">0 XP</span>
+                <span id="athleteXpNext">150 XP</span>
+              </div>
+              <div class="h-2 w-full rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
+                <div id="athleteXpFill" class="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-500" style="width: 8%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="athleteStreakPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-extrabold">
+            <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2.5c.3 3.2-1.8 5.2-3.4 6.8-1.5 1.5-2.6 3-2.6 5.2a4.5 4.5 0 0 0 9 0c0-2.1-1-3.8-2.3-5.2-.2 1.3-.9 2.3-2 2.9.6-1.8.4-3.7-.7-5.3 1.2-1.1 2-2.6 2-4.4z"/></svg>
+            <span id="athleteStreakCount">0</span>
+            <span class="text-[var(--muted-foreground)] font-semibold">Streak</span>
+          </div>
+
+          <button id="sfxToggleBtn" type="button" class="p-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Toggle Game Sound Effects">
+            <svg id="sfxOnIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="sfxOffIcon" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
           </button>
         </div>
 
-        <div class="flex items-center gap-1.5 text-xs shrink-0">
-          <select id="playlistFilter" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)]">
-            <option value="all">All Plays</option>
+        <!-- Hidden legacy mode buttons (keeps JS clean with 0 errors) -->
+        <div class="hidden" aria-hidden="true">
+          <button type="button" data-game-mode="occlusion" class="game-mode-card"></button>
+          <button type="button" data-game-mode="blitz" class="game-mode-card"></button>
+          <button type="button" data-game-mode="crunch" class="game-mode-card"></button>
+          <button type="button" data-game-mode="radar" class="game-mode-card"></button>
+        </div>
+
+        <!-- Right: Clean Filters -->
+        <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+          <select id="playlistFilter" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold text-[var(--foreground)]">
+            <option value="all">All 250 Plays</option>
             <option value="offense">Offense</option>
             <option value="defense">Defense</option>
             <option value="6-on-5">6-on-5</option>
             <option value="5-on-6">5-on-6</option>
-            <option value="half-court">Half-Court</option>
-            <option value="transition">Transition</option>
-            <option value="due">Due (SRS)</option>
+            <option value="half-court">6-on-6 Front Court</option>
+            <option value="transition">Counterattack</option>
             <option value="custom">My AI Clips</option>
           </select>
-          <button id="unplayedOnlyBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition whitespace-nowrap" title="Show only plays you haven't completed yet">
+          <button id="unplayedOnlyBtn" type="button" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold transition whitespace-nowrap" title="Show only plays you haven't completed yet">
             Unplayed
           </button>
-          <span id="trainProgressBadge" class="hidden sm:inline whitespace-nowrap px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--primary)] font-mono font-bold text-[11px]">0/250 Done</span>
-          <button id="shufflePlayBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition" title="Jump to a random play">
+          <span id="trainProgressBadge" class="hidden sm:inline whitespace-nowrap px-2.5 py-1 rounded-xl bg-[var(--secondary)] text-[var(--primary)] font-mono font-bold text-xs">0/250</span>
+          <button id="shufflePlayBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold transition" title="Random play">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
             Shuffle
           </button>
-          <button id="toggleFilmFinderBtn" type="button" class="px-3 py-1.5 rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] hover:opacity-90 font-semibold transition">
-            + Find Film
-          </button>
-          <button id="togglePowerToolsBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium transition" title="Playlist, MP4 upload & timestamp controls">
+          <button id="toggleFilmFinderBtn" type="button" class="hidden" aria-hidden="true"></button>
+          <button id="togglePowerToolsBtn" type="button" class="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] font-semibold transition" title="Browse Play List">
             Plays ▾
           </button>
         </div>
@@ -586,26 +638,29 @@
                   <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
                 </div>
                 <canvas id="poolCanvas" class="pool-canvas cursor-pointer"></canvas>
+                <!-- Celebration Confetti/Splash Overlay Canvas + Floating XP Popup -->
+                <canvas id="fxCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-25"></canvas>
+                <div id="xpPopContainer" class="pointer-events-none absolute inset-0 z-30 overflow-hidden"></div>
 
                 <!-- SEQUENTIAL QUESTION POPUP ANCHORED AT BOTTOM OF POOL (STEP 1 -> STEP 2) -->
-                <div id="poolQuestionOverlay" class="hidden absolute bottom-2 left-2 right-2 z-20 rounded-xl border border-[var(--primary)]/50 bg-[var(--card)]/92 backdrop-blur-md shadow-2xl p-2.5 sm:p-3 space-y-2 max-h-[58%] overflow-y-auto custom-scroll">
+                <div id="poolQuestionOverlay" class="hidden absolute bottom-2 left-2 right-2 z-20 rounded-2xl border-2 border-[var(--primary)]/60 bg-[var(--card)]/95 backdrop-blur-md shadow-2xl p-3 sm:p-3.5 space-y-2.5 max-h-[62%] overflow-y-auto custom-scroll">
                   <!-- Step 1 ONLY (shown when frozen, disappears immediately when cap/goal is clicked!) -->
-                  <div id="step1Wrap" class="hidden space-y-1.5">
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                      <label id="step1QuestionLabel" class="font-bold text-[var(--foreground)] truncate">1. Tap open cap on the pool (or Goal Cage to shoot)</label>
-                      <span id="canvasPickBadge" class="text-[11px] font-mono text-[var(--primary)] shrink-0">Tap pool</span>
+                  <div id="step1Wrap" class="hidden space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <label id="step1QuestionLabel" class="font-extrabold text-sm sm:text-base text-[var(--foreground)] truncate">1. Tap the open player on the pool (or Goal Cage)</label>
+                      <span id="canvasPickBadge" class="text-xs font-mono font-bold text-[var(--primary)] shrink-0">Tap pool</span>
                     </div>
-                    <div id="targetOptionsGrid" class="grid grid-cols-3 sm:grid-cols-4 gap-1.5"></div>
+                    <div id="targetOptionsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
                   </div>
 
                   <!-- Step 2 ONLY (replaces Step 1 right at the bottom of the pool!) -->
                   <div id="step2Wrap" class="hidden space-y-2">
-                    <div id="step1PickedBar" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[var(--background)]/90 border border-[var(--border)] text-[11px]">
-                      <span class="truncate"><span class="text-[var(--muted-foreground)]">Picked:</span> <strong id="step1PickedLabel" class="text-[var(--primary)]">—</strong></span>
-                      <button id="step1ChangePickBtn" type="button" class="font-semibold text-[var(--muted-foreground)] hover:text-[var(--primary)] shrink-0">Change</button>
+                    <div id="step1PickedBar" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
+                      <span class="truncate"><span class="text-[var(--muted-foreground)]">Your Pick:</span> <strong id="step1PickedLabel" class="text-[var(--primary)] font-bold">—</strong></span>
+                      <button id="step1ChangePickBtn" type="button" class="font-bold text-[var(--muted-foreground)] hover:text-[var(--primary)] shrink-0">Change</button>
                     </div>
-                    <label id="step2QuestionLabel" class="text-xs font-bold block text-[var(--foreground)]">2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to lock &amp; reveal)</span></label>
-                    <div id="defenseOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+                    <label id="step2QuestionLabel" class="text-sm sm:text-base font-extrabold block text-[var(--foreground)]">2. Why is that the read?</label>
+                    <div id="defenseOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                   </div>
                 </div>
               </div>
@@ -4521,6 +4576,7 @@
     document.getElementById("coachCommentary").innerHTML = commentaryHtml;
     document.getElementById("actualPlaySummary").textContent = drill.actualPlaySummary;
     renderDrillStrip();
+    triggerAthleteFeedbackFx(tOk && dOk, tOk);
     return { tOk, dOk };
   }
 
@@ -4691,7 +4747,7 @@
       else if (isGraded && state.selectedTargetId === o.id && o.id !== d.correctTargetId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
       else if (state.selectedTargetId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
       else if (o.id === "GOAL" && activeChainStep?.correctId === "GOAL") cls = "border-[var(--primary)]/70 bg-[var(--secondary)] font-semibold";
-      return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-2.5 py-2 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
+      return `<button type="button" data-topt="${o.id}" class="chip-btn btn-game text-left px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     const whyOpts = (state.shuffledWhyOptions && state.shuffledWhyOptions.drillId === d.id)
       ? state.shuffledWhyOptions.options
@@ -4699,10 +4755,10 @@
     state.shuffledWhyOptions = { drillId: d.id, options: whyOpts };
     dg.innerHTML = whyOpts.map(o => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
-      if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
+      if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-bold";
       else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
-      else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
-      return `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs leading-snug ${cls}">${escapeHtml(o.label)}</button>`;
+      else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-bold";
+      return `<button type="button" data-dopt="${o.id}" class="chip-btn btn-game text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold leading-snug ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     tg.querySelectorAll("[data-topt]").forEach(b => b.addEventListener("click", () => selectTargetOption(b.getAttribute("data-topt"))));
     dg.querySelectorAll("[data-dopt]").forEach(b => b.addEventListener("click", () => selectDefenseOption(b.getAttribute("data-dopt"))));
@@ -7347,6 +7403,9 @@
     try {
       localStorage.removeItem(COMPLETED_PLAYS_KEY);
       localStorage.removeItem(LAST_DRILL_KEY);
+      localStorage.removeItem(GAME_STATE_KEY);
+      gamify = { xp: 0, streak: 0, bestStreak: 0 };
+      updateGamifyHud(false);
     } catch (_) {}
     updateHeaderStats();
     updateTrainCompletionBadges();
@@ -9065,6 +9124,203 @@
       showToast(`Save failed: ${err.message}`);
     }
   });
+
+  // =========================================================================
+  // ATHLETE GAMIFICATION ENGINE (XP, LEVELS, STREAKS, CONFETTI FX, WEB AUDIO)
+  // =========================================================================
+  const GAME_STATE_KEY = "gowaterpoloiq_gamify_v1";
+  const SFX_KEY = "gowaterpoloiq_sfx_v1";
+  const ATHLETE_RANKS = [
+    { lvl: 1, name: "Rookie", minXp: 0 },
+    { lvl: 2, name: "Club Starter", minXp: 150 },
+    { lvl: 3, name: "Varsity", minXp: 400 },
+    { lvl: 4, name: "All-CIF", minXp: 800 },
+    { lvl: 5, name: "D1 Commit", minXp: 1400 },
+    { lvl: 6, name: "Olympian", minXp: 2200 }
+  ];
+
+  let gamify = { xp: 0, streak: 0, bestStreak: 0 };
+  let sfxEnabled = true;
+  try {
+    gamify = { xp: 0, streak: 0, bestStreak: 0, ...(JSON.parse(localStorage.getItem(GAME_STATE_KEY) || "{}") || {}) };
+    sfxEnabled = localStorage.getItem(SFX_KEY) !== "0";
+  } catch (_) {}
+
+  function saveGamify() {
+    try { localStorage.setItem(GAME_STATE_KEY, JSON.stringify(gamify)); } catch (_) {}
+  }
+
+  function updateGamifyHud(popStreak = false) {
+    let curRank = ATHLETE_RANKS[0];
+    let nextRank = ATHLETE_RANKS[1];
+    for (let i = 0; i < ATHLETE_RANKS.length; i++) {
+      if (gamify.xp >= ATHLETE_RANKS[i].minXp) {
+        curRank = ATHLETE_RANKS[i];
+        nextRank = ATHLETE_RANKS[i + 1] || null;
+      }
+    }
+    const lvlEl = document.getElementById("athleteLevelBadge");
+    const xpEl = document.getElementById("athleteXpLabel");
+    const nextEl = document.getElementById("athleteXpNext");
+    const fillEl = document.getElementById("athleteXpFill");
+    const stEl = document.getElementById("athleteStreakCount");
+    const stPill = document.getElementById("athleteStreakPill");
+
+    if (lvlEl) lvlEl.textContent = `LVL ${curRank.lvl} · ${curRank.name}`;
+    if (xpEl) xpEl.textContent = `${gamify.xp} XP`;
+    if (nextEl) nextEl.textContent = nextRank ? `${nextRank.minXp} XP` : "MAX";
+    if (fillEl) {
+      const pct = nextRank
+        ? Math.max(6, Math.min(100, Math.round(((gamify.xp - curRank.minXp) / (nextRank.minXp - curRank.minXp)) * 100)))
+        : 100;
+      fillEl.style.width = `${pct}%`;
+    }
+    if (stEl) stEl.textContent = String(gamify.streak);
+    if (stPill) {
+      stPill.style.borderColor = gamify.streak >= 3 ? "#f59e0b" : "var(--border)";
+      stPill.style.background = gamify.streak >= 3 ? "rgba(245, 158, 11, 0.14)" : "var(--background)";
+      if (popStreak) {
+        stPill.classList.remove("anim-streak-pop");
+        void stPill.offsetWidth;
+        stPill.classList.add("anim-streak-pop");
+      }
+    }
+    document.getElementById("sfxOnIcon")?.classList.toggle("hidden", !sfxEnabled);
+    document.getElementById("sfxOffIcon")?.classList.toggle("hidden", sfxEnabled);
+  }
+
+  document.getElementById("sfxToggleBtn")?.addEventListener("click", () => {
+    sfxEnabled = !sfxEnabled;
+    try { localStorage.setItem(SFX_KEY, sfxEnabled ? "1" : "0"); } catch (_) {}
+    updateGamifyHud(false);
+    showToast(sfxEnabled ? "Game sound effects ON" : "Game sound effects muted");
+  });
+
+  function playGameSfx(kind) {
+    if (!sfxEnabled) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = playGameSfx._ctx || (playGameSfx._ctx = new AC());
+      if (ctx.state === "suspended") ctx.resume();
+      const now = ctx.currentTime;
+      const notes = kind === "win" ? [523.25, 659.25, 783.99, 1046.5] : [220, 174.6];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = kind === "win" ? "triangle" : "sawtooth";
+        osc.frequency.setValueAtTime(freq, now + i * 0.075);
+        gain.gain.setValueAtTime(kind === "win" ? 0.12 : 0.08, now + i * 0.075);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.075 + (kind === "win" ? 0.24 : 0.2));
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.075);
+        osc.stop(now + i * 0.075 + 0.26);
+      });
+    } catch (_) {}
+  }
+
+  function firePoolConfettiBurst() {
+    const canvas = document.getElementById("fxCanvas");
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(200, Math.round(rect.width * dpr));
+    canvas.height = Math.max(150, Math.round(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    const colors = ["#00e5ff", "#00e676", "#facc15", "#38bdf8", "#a855f7"];
+    const cx = rect.width * 0.5, cy = rect.height * 0.35;
+    const parts = Array.from({ length: 42 }, () => {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.4 + Math.random() * 5.8;
+      return {
+        x: cx, y: cy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2.2,
+        sz: 4 + Math.random() * 5,
+        rot: Math.random() * Math.PI,
+        vrot: (Math.random() - 0.5) * 0.25,
+        col: colors[Math.floor(Math.random() * colors.length)],
+        life: 1
+      };
+    });
+    function frame() {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      let alive = false;
+      for (const p of parts) {
+        p.x += p.vx; p.y += p.vy; p.vy += 0.16; p.rot += p.vrot; p.life -= 0.022;
+        if (p.life > 0) {
+          alive = true;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.col;
+          ctx.fillRect(-p.sz / 2, -p.sz / 2, p.sz, p.sz * 0.6);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      if (alive) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function showFloatingXpPop(text, isGood) {
+    const wrap = document.getElementById("xpPopContainer");
+    if (!wrap) return;
+    const el = document.createElement("div");
+    el.className = "anim-xp-float absolute left-1/2 top-1/2 px-4 py-1.5 rounded-2xl font-black text-base sm:text-xl tracking-tight shadow-xl whitespace-nowrap border-2";
+    el.style.background = isGood ? "rgba(0, 230, 118, 0.94)" : "rgba(255, 59, 48, 0.94)";
+    el.style.color = isGood ? "#04131f" : "#ffffff";
+    el.style.borderColor = isGood ? "#bbf7d0" : "#fecaca";
+    el.textContent = text;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+
+  function triggerAthleteFeedbackFx(bothOk, capOk) {
+    const pane = document.getElementById("poolPaneWrapper");
+    if (bothOk) {
+      gamify.streak += 1;
+      gamify.bestStreak = Math.max(gamify.bestStreak, gamify.streak);
+      const bonus = gamify.streak >= 3 ? 25 : 0;
+      const earned = 50 + bonus;
+      gamify.xp += earned;
+      saveGamify();
+      updateGamifyHud(true);
+      playGameSfx("win");
+      firePoolConfettiBurst();
+      showFloatingXpPop(gamify.streak >= 3 ? `+${earned} XP · ${gamify.streak}x STREAK` : `+${earned} XP · NICE READ`, true);
+      if (pane) {
+        pane.classList.remove("anim-right-pulse");
+        void pane.offsetWidth;
+        pane.classList.add("anim-right-pulse");
+      }
+    } else if (capOk) {
+      gamify.xp += 20;
+      saveGamify();
+      updateGamifyHud(false);
+      playGameSfx("win");
+      showFloatingXpPop("+20 XP · RIGHT CAP", true);
+    } else {
+      gamify.streak = 0;
+      saveGamify();
+      updateGamifyHud(false);
+      playGameSfx("miss");
+      showFloatingXpPop("TURNOVER · CHECK CONCEPT", false);
+      if (pane) {
+        pane.classList.remove("anim-wrong-shake");
+        void pane.offsetWidth;
+        pane.classList.add("anim-wrong-shake");
+      }
+    }
+  }
+
+  updateGamifyHud(false);
 
   // ---------- LIGHT / DARK MODE THEME CONTROLLER ----------
   const THEME_KEY = "gowaterpoloiq_theme_v1";
