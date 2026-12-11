@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>goWaterPolo IQ — Water Polo IQ &amp; Reaction Training Platform</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='800' font-size='14' fill='%2304131f'%3EIQ%3C/text%3E%3C/svg%3E" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -192,148 +193,134 @@
     </div>
   </div>
 
-  <!-- ==================== TOP NAVIGATION HEADER ==================== -->
-  <header class="sticky top-0 z-30 bg-[var(--background)] border-b border-[var(--border)]">
-    <div class="max-w-7xl mx-auto px-3 sm:px-5">
-      <div class="flex items-center justify-between gap-2 py-2.5">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-8 h-8 rounded-lg flex items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-sm shrink-0">IQ</div>
-          <div class="min-w-0">
-            <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">goWaterPolo IQ</h1>
-            <p class="text-xs text-[var(--muted-foreground)] truncate hidden sm:block">Full-Stack Game IQ · Admin YouTube AI Pipeline · Reaction Telemetry</p>
-          </div>
+  <!-- ==================== TOP NAVIGATION HEADER (CLEAN & MOBILE-FIRST) ==================== -->
+  <header class="sticky top-0 z-30 bg-[var(--background)]/95 backdrop-blur border-b border-[var(--border)]">
+    <div class="max-w-5xl mx-auto px-3 sm:px-4">
+      <div class="flex items-center justify-between gap-2 py-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-xs shrink-0">IQ</div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight truncate">goWaterPolo IQ</h1>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
-          <!-- Live Quick Telemetry -->
-          <div class="hidden lg:flex items-center gap-3 px-3 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs">
+          <div class="hidden sm:flex items-center gap-2.5 px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-xs">
             <span class="text-[var(--muted-foreground)]">IQ</span>
             <span id="headerIqScore" class="font-mono font-semibold tabular-nums">1240</span>
-            <span class="text-[var(--border)]">|</span>
-            <span class="text-[var(--muted-foreground)]">Avg RT</span>
+            <span class="text-[var(--border)]">·</span>
+            <span class="text-[var(--muted-foreground)]">RT</span>
             <span id="headerAvgRt" class="font-mono font-semibold tabular-nums text-[var(--primary)]">—</span>
-            <span class="text-[var(--border)]">|</span>
-            <span class="text-[var(--muted-foreground)]">Clips</span>
-            <span id="headerWatchedCount" class="font-mono font-semibold tabular-nums">0</span>
+            <span class="hidden md:inline text-[var(--border)]">·</span>
+            <span class="hidden md:inline text-[var(--muted-foreground)]">Clips</span>
+            <span id="headerWatchedCount" class="hidden md:inline font-mono font-semibold tabular-nums">0</span>
           </div>
 
-          <!-- Account & Sync Pill -->
-          <button id="headerAccountBtn" type="button" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium flex items-center gap-2 transition">
-            <span id="headerUserAvatar" class="w-5 h-5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-xs font-bold">AR</span>
-            <span id="headerUserName" class="max-w-[110px] truncate hidden sm:inline">Sign In</span>
+          <button id="headerAccountBtn" type="button" class="px-2 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium flex items-center gap-1.5 transition">
+            <span id="headerUserAvatar" class="w-5 h-5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-[11px] font-bold">AD</span>
+            <span id="headerUserName" class="max-w-[96px] truncate hidden sm:inline">Sign In</span>
             <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-[var(--warning)]" title="Sync Status"></span>
           </button>
         </div>
       </div>
 
-      <!-- Primary Tabs -->
       <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap -mb-px custom-scroll" role="tablist">
-        <button type="button" class="tab-btn px-3 py-2 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Training Modes</button>
-        <button type="button" class="tab-btn px-3 py-2 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">IQ Dashboard</button>
-        <button type="button" class="tab-btn px-3 py-2 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Admin YouTube AI</button>
-        <button type="button" class="tab-btn px-3 py-2 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Coach Studio</button>
-        <button type="button" class="tab-btn px-3 py-2 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="account" data-active="false">Account &amp; Firebase</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Train</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">Stats</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Coach AI</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Studio</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="account" data-active="false">Account</button>
       </nav>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-3 sm:px-5 py-4 sm:py-5">
+  <main class="max-w-5xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
 
-    <!-- ==================== TAB 1: TRAINING MODES HUB ==================== -->
-    <section id="tab-arena" class="space-y-4">
+    <!-- ==================== TAB 1: RAPID-FIRE TRAINING HUB ==================== -->
+    <section id="tab-arena" class="space-y-3">
 
-      <!-- 4 Game Mode Selector Cards -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <button type="button" data-game-mode="occlusion" class="game-mode-card text-left p-3 rounded-xl border border-[var(--primary)] bg-[var(--card)] transition">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-semibold text-[var(--primary)]">Mode 1</span>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">2D + Film</span>
-          </div>
-          <div class="text-sm font-semibold mt-0.5">Pause &amp; Predict</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Temporal occlusion + 3s reveal</div>
-        </button>
+      <!-- Compact Single-Row Mode & Quick Action Strip -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap custom-scroll py-0.5">
+          <button type="button" data-game-mode="occlusion" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold transition shrink-0">
+            Pause &amp; Predict
+          </button>
+          <button type="button" data-game-mode="blitz" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
+            Blitz ID
+          </button>
+          <button type="button" data-game-mode="crunch" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
+            Shot-Clock
+          </button>
+          <button type="button" data-game-mode="radar" class="game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0">
+            Pass Radar
+          </button>
+        </div>
 
-        <button type="button" data-game-mode="blitz" class="game-mode-card text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-semibold text-[var(--muted-foreground)]">Mode 2</span>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">5 Rounds</span>
-          </div>
-          <div class="text-sm font-semibold mt-0.5">Blitz Coverage ID</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Flash-read Drop vs. Press speed</div>
-        </button>
-
-        <button type="button" data-game-mode="crunch" class="game-mode-card text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-semibold text-[var(--muted-foreground)]">Mode 3</span>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">&lt; 5s Clock</span>
-          </div>
-          <div class="text-sm font-semibold mt-0.5">Shot-Clock Crunch</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Late-clock rules &amp; high-EV reads</div>
-        </button>
-
-        <button type="button" data-game-mode="radar" class="game-mode-card text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-semibold text-[var(--muted-foreground)]">Mode 4</span>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">ms Speed</span>
-          </div>
-          <div class="text-sm font-semibold mt-0.5">Pass-Lane Radar</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Tap the open cap instantly</div>
-        </button>
+        <div class="flex items-center gap-1.5 text-xs shrink-0">
+          <select id="playlistFilter" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)]">
+            <option value="all">All Plays</option>
+            <option value="offense">Offense</option>
+            <option value="defense">Defense</option>
+            <option value="6-on-5">6-on-5</option>
+            <option value="5-on-6">5-on-6</option>
+            <option value="half-court">Half-Court</option>
+            <option value="transition">Transition</option>
+            <option value="due">Due (SRS)</option>
+            <option value="custom">My AI Clips</option>
+          </select>
+          <button id="toggleFilmFinderBtn" type="button" class="px-3 py-1.5 rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] hover:opacity-90 font-semibold transition">
+            + Find Film
+          </button>
+          <button id="togglePowerToolsBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium transition" title="Playlist, MP4 upload & timestamp controls">
+            Plays ▾
+          </button>
+        </div>
       </div>
 
-      <!-- ===== MODE 1: PAUSE-AND-PREDICT (BROADCAST FILM ROOM) ===== -->
-      <div id="modePanel-occlusion" class="space-y-4">
+      <!-- ===== MODE 1: RAPID-FIRE PAUSE-AND-PREDICT ===== -->
+      <div id="modePanel-occlusion" class="space-y-3">
 
-        <!-- USER-FIRST: EMBEDDED WATER-POLO-ONLY YOUTUBE SEARCH, VIEWER & AI DRILL BUILDER -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <!-- COLLAPSIBLE DRAWER 1: WATER-POLO-ONLY YOUTUBE FILM FINDER & AI DRILL BUILDER -->
+        <div id="filmFinderDrawer" class="hidden bg-[var(--card)] border border-[var(--primary)]/40 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-lg">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-sm font-semibold">Water Polo YouTube Film Finder &amp; AI Drill Builder</h2>
-                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">Water Polo Only</span>
-              </div>
-              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Search &amp; watch water polo matches right inside goWaterPolo IQ (strictly filtered to water polo), then let real Gemini AI auto-build Pause-and-Predict clips.</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-semibold">Water Polo YouTube Film Finder &amp; AI Builder</h2>
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">Water Polo Only</span>
+              <span id="liveAiStatusPill" class="px-2 py-0.5 rounded-md text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">AI: Checking...</span>
             </div>
             <div class="flex items-center gap-2">
-              <span id="liveAiStatusPill" class="px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">AI: Checking...</span>
-              <button id="wpTubeToggleBtn" type="button" class="px-3 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
+              <button id="wpTubeToggleBtn" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
                 Browse Videos ▾
               </button>
+              <button id="closeFilmFinderBtn" type="button" class="px-2 py-1 rounded-lg hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)]">✕</button>
             </div>
           </div>
 
-          <!-- Embedded Water-Polo-Scoped YouTube Search Bar -->
           <div class="flex flex-col sm:flex-row gap-2 text-xs">
-            <input id="wpTubeSearchInput" type="text" placeholder="Search YouTube (water polo only): e.g. 6-on-5 powerplay, USC vs UCLA, Olympic final, M-drop..." class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <input id="wpTubeSearchInput" type="text" placeholder="Search YouTube (water polo only): 6-on-5, USC vs UCLA, Olympic final, M-drop..." class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
             <button id="wpTubeSearchBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] border border-[var(--border)] font-semibold transition shrink-0">
               Search Water Polo Film
             </button>
           </div>
 
-          <!-- Water Polo Topic Filter Chips -->
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            <span class="text-[var(--muted-foreground)]">Topics:</span>
-            <button type="button" data-wptube-topic="6-on-5 powerplay" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">6-on-5 Powerplay</button>
-            <button type="button" data-wptube-topic="NCAA championship full replay" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">NCAA Matches</button>
-            <button type="button" data-wptube-topic="Olympic World Aquatics final" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Olympic &amp; World Aquatics</button>
-            <button type="button" data-wptube-topic="M-drop zone defense" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">M-Drop &amp; Zone</button>
-            <button type="button" data-wptube-topic="counterattack transition 3-on-2" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Counterattack</button>
-            <button type="button" data-wptube-topic="center 2m defense goalie saves" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Center &amp; Goalie</button>
+            <button type="button" data-wptube-topic="6-on-5 powerplay" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">6-on-5</button>
+            <button type="button" data-wptube-topic="NCAA championship full replay" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">NCAA</button>
+            <button type="button" data-wptube-topic="Olympic World Aquatics final" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Olympics</button>
+            <button type="button" data-wptube-topic="5-on-6 defense M-drop zone" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Defense &amp; M-Drop</button>
+            <button type="button" data-wptube-topic="counterattack transition 3-on-2" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Counterattack</button>
+            <button type="button" data-wptube-topic="center 2m defense goalie saves" class="wptube-topic-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Center &amp; Goalie</button>
           </div>
 
-          <!-- Embedded YouTube Video Preview + Water Polo Results Drawer -->
           <div id="wpTubeDrawer" class="hidden space-y-3 pt-2 border-t border-[var(--border)]">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span id="wpTubeSourceMeta" class="font-medium text-[var(--muted-foreground)]">Water Polo Film Library · Strictly scoped to water polo</span>
               <button id="wpTubeClosePreviewBtn" type="button" class="hidden text-[var(--primary)] hover:underline font-medium">Hide Preview Player</button>
             </div>
 
-            <!-- In-App Embedded YouTube Player Preview -->
             <div id="wpTubePreviewPanel" class="hidden rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-2.5">
               <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
                 <div class="lg:col-span-7">
                   <div class="relative w-full aspect-video rounded-lg overflow-hidden bg-black border border-[var(--border)]">
-                    <iframe id="wpTubePreviewIframe" class="w-full h-full" src="about:blank" title="Water Polo YouTube Preview" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    <iframe id="wpTubePreviewIframe" class="w-full h-full" src="about:blank" title="Water Polo YouTube Preview" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                   </div>
                 </div>
                 <div class="lg:col-span-5 space-y-2.5 text-xs">
@@ -342,26 +329,24 @@
                   <div id="wpTubePreviewMeta" class="text-[var(--muted-foreground)]">Channel · Duration</div>
                   <div class="flex flex-col gap-2 pt-1">
                     <button id="wpTubeLoadIntoRoomBtn" type="button" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition">
-                      Load Into Film Room (Watch &amp; Overlay)
+                      Load Into Film Room
                     </button>
                     <button id="wpTubeAiBuildSelectedBtn" type="button" class="w-full px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-semibold transition">
-                      AI: Find Clips &amp; Build Drills From This Video
+                      AI: Extract Offense + Defense Plays
                     </button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Water Polo Video Grid -->
-            <div id="wpTubeResultsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto custom-scroll pr-1"></div>
+            <div id="wpTubeResultsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[320px] overflow-y-auto custom-scroll pr-1"></div>
           </div>
 
-          <!-- Direct YouTube URL + AI Model Controls -->
-          <div class="flex flex-col sm:flex-row gap-2 text-xs pt-2 border-t border-[var(--border)]">
-            <input id="quickYtUrlInput" type="url" placeholder="Selected or pasted YouTube water polo URL (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+          <div class="flex flex-col sm:flex-row flex-wrap gap-2 text-xs pt-2 border-t border-[var(--border)]">
+            <input id="quickYtUrlInput" type="url" placeholder="Or paste any YouTube water polo link..." class="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
             <select id="quickYtModelSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
-              <option value="gemini-3.8-flash" selected>gemini-3.8-flash (Recommended — Verified Video)</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Fast Multimodal)</option>
+              <option value="gemini-3.8-flash" selected>gemini-3.8-flash</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
               <option value="gemini-4-neon">gemini-4-neon</option>
               <option value="gemini-4-carbon">gemini-4-carbon</option>
             </select>
@@ -372,112 +357,103 @@
             </select>
             <select id="quickYtCountSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
               <option value="5">5 Plays</option>
-              <option value="10" selected>10 Plays (Match Mix)</option>
-              <option value="15">15 Plays (Full Game)</option>
-              <option value="20">20 Plays (Deep Film)</option>
+              <option value="10" selected>10 Plays</option>
+              <option value="15">15 Plays</option>
+              <option value="20">20 Plays</option>
             </select>
-            <label class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] cursor-pointer shrink-0" title="By default, previously parsed videos load from Firestore/cache using 0 Gemini tokens.">
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] cursor-pointer shrink-0" title="Cached videos reuse Firestore/local parses with 0 Gemini tokens.">
               <input id="quickYtForceChk" type="checkbox" class="accent-[var(--primary)]" />
               <span>Re-analyze</span>
             </label>
             <button id="quickYtAutoBuildBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 disabled:opacity-50 transition shrink-0">
-              AI: Find Clips &amp; Build Drills
+              AI: Build Plays
             </button>
           </div>
           <div id="quickYtStatusMsg" class="hidden p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs"></div>
         </div>
 
-        <!-- Broadcast Control & Layout Strip -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- Stage View Switcher: Side-by-Side / Overlay on Video / 2D Only -->
-            <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
-              <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-3 py-1.5 rounded-md font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">Side-by-Side</button>
-              <button id="layoutOverlayBtn" type="button" data-stage-layout="overlay" class="stage-layout-btn px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Overlay on Video</button>
-              <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">2D Pool Only</button>
+        <!-- COLLAPSIBLE DRAWER 2: PLAYLIST QUEUE & POWER TOOLS (MP4 / TIMESTAMP / URL) -->
+        <div id="powerToolsDrawer" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+            <span class="font-semibold">Playlist (<span id="drillCountLabel">10</span> plays) &amp; Film Tools</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium cursor-pointer transition">
+                Upload MP4
+                <input id="filmFileInput" type="file" accept="video/*" class="hidden" />
+              </label>
+              <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono">
+                <span class="text-[var(--muted-foreground)]">Freeze:</span>
+                <input id="filmFreezeInput" type="number" step="0.5" min="0" value="72.0" class="w-14 bg-transparent text-[var(--foreground)] font-semibold focus:outline-none" />
+                <span class="text-[var(--muted-foreground)]">s</span>
+              </div>
+              <button id="filmSetPauseHereBtn" type="button" class="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]">Pin Time</button>
+              <div class="flex items-center gap-1">
+                <input id="youtubeUrlInput" type="url" placeholder="Swap YouTube URL..." class="w-36 sm:w-44 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+                <button id="loadYoutubeBtn" type="button" class="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Load</button>
+              </div>
             </div>
-
-            <!-- Overlay Opacity Slider (shown in Overlay mode) -->
-            <label id="overlayOpacityWrap" class="hidden flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs">
-              <span class="text-[var(--muted-foreground)]">Overlay</span>
-              <input id="overlayOpacitySlider" type="range" min="25" max="95" value="72" class="w-20" />
-              <span id="overlayOpacityVal" class="font-mono w-8 text-right">72%</span>
-            </label>
-
-            <select id="playlistFilter" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]">
-              <option value="all">All Plays (Offense + Defense)</option>
-              <option value="offense">Offense IQ Only</option>
-              <option value="defense">Defense IQ Only</option>
-              <option value="due">Due for Review (SRS)</option>
-              <option value="6-on-5">6-on-5 Powerplay</option>
-              <option value="5-on-6">5-on-6 Man-Down Defense</option>
-              <option value="half-court">Half-Court 6-on-6</option>
-              <option value="transition">Transition / Counter</option>
-              <option value="custom">Custom / AI-Ingested</option>
-            </select>
           </div>
-
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <label class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium cursor-pointer transition">
-              Upload MP4
-              <input id="filmFileInput" type="file" accept="video/*" class="hidden" />
-            </label>
-            <button id="nextDrillBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold transition">Next Drill →</button>
-          </div>
+          <div id="drillStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-60 overflow-y-auto custom-scroll pr-1"></div>
         </div>
 
-        <!-- FULL-WIDTH BROADCAST FILM STAGE CARD -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3.5 shadow-sm">
+        <!-- ==================== HERO RAPID-FIRE PLAY CARD ==================== -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 sm:p-4 space-y-3 shadow-sm">
 
-          <!-- Match Header & Instant-Lock Reaction Telemetry -->
-          <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          <!-- Ultra-Clean Play Header -->
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2 mb-0.5">
-                <span id="drillSideBadge" class="px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)]">OFFENSE</span>
-                <span id="drillCategoryBadge" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">6-on-5 Powerplay</span>
-                <span id="drillSourceBadge" class="text-xs text-[var(--muted-foreground)] truncate">Cal vs. Stanford — 2026 NCAA Semifinal</span>
+              <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+                <span id="drillSideBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)]">OFFENSE IQ</span>
+                <span id="drillCategoryBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--secondary)] text-[var(--primary)]">6-on-5 Powerplay</span>
+                <span id="playCounterBadge" class="whitespace-nowrap text-xs font-mono text-[var(--muted-foreground)]">1 / 10</span>
+                <span id="drillSourceBadge" class="hidden sm:inline text-xs text-[var(--muted-foreground)] truncate">· Cal vs. Stanford</span>
               </div>
-              <h2 id="drillTitle" class="text-base sm:text-lg font-semibold tracking-tight leading-snug">4-2 Man-Up: Weak-Side Post Split</h2>
+              <h2 id="drillTitle" class="text-base sm:text-lg font-bold tracking-tight leading-snug">4-2 Man-Up: Weak-Side Post Split</h2>
             </div>
 
-            <!-- Live Phase Stepper + Shot Clock + Instant-Lock Reaction Stopwatch -->
-            <div class="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-              <div class="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-                <span id="step1Pill" class="px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)]">1. Build-Up</span>
-                <span class="text-[var(--border)]">›</span>
-                <span id="step2Pill" class="px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)]">2. Tap Open Cap</span>
-                <span class="text-[var(--border)]">›</span>
-                <span id="step3Pill" class="px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)]">3. 3s Reveal</span>
+            <!-- Right: Compact View Toggle + Live Reaction Stopwatch -->
+            <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-xs">
+              <div class="inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
+                <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">Split</button>
+                <button id="layoutOverlayBtn" type="button" data-stage-layout="overlay" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Overlay</button>
+                <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">2D</button>
               </div>
-              <span id="phaseBadge" class="md:hidden px-2 py-1 rounded-md font-semibold bg-[var(--secondary)]">Ready</span>
-              <span id="clockReadout" class="font-mono font-bold tabular-nums px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)]">SC :17</span>
-              <div id="rtPillContainer" class="px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums flex items-center gap-1.5 transition">
-                <span id="rtPillLabel" class="text-[var(--muted-foreground)]">RT</span>
+
+              <label id="overlayOpacityWrap" class="hidden items-center gap-1.5 px-2 py-1 rounded-full bg-[var(--background)] border border-[var(--border)] text-xs">
+                <input id="overlayOpacitySlider" type="range" min="25" max="95" value="72" class="w-14" />
+                <span id="overlayOpacityVal" class="font-mono text-[11px]">72%</span>
+              </label>
+
+              <span id="phaseBadge" class="hidden">Ready</span>
+              <span id="clockReadout" class="hidden sm:inline font-mono font-bold tabular-nums px-2 py-1 rounded-full bg-[var(--background)] border border-[var(--border)]">SC :17</span>
+
+              <div id="rtPillContainer" class="px-2.5 py-1 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums flex items-center gap-1 transition whitespace-nowrap">
+                <span id="rtPillLabel" class="text-[var(--muted-foreground)] text-[11px]">RT</span>
                 <span id="liveOcclusionRt" class="font-bold text-[var(--primary)]">0.00s</span>
               </div>
             </div>
           </div>
 
-          <!-- DUAL-STAGE VIEWPORT (SIDE-BY-SIDE / OVERLAY ON VIDEO / 2D POOL) -->
-          <div id="dualStageGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+          <div class="hidden" aria-hidden="true">
+            <span id="step1Pill"></span><span id="step2Pill"></span><span id="step3Pill"></span>
+          </div>
 
-            <!-- LEFT / BACKGROUND: ACTUAL MATCH VIDEO STAGE (YOUTUBE + LOCAL MP4) -->
+          <!-- CLEAN DUAL-STAGE VIEWPORT (VIDEO + TAPPABLE 2D SCHEMATIC) -->
+          <div id="dualStageGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+
             <div id="videoPaneWrapper" class="relative rounded-xl overflow-hidden border border-[var(--border)] bg-[#07111f] flex flex-col">
-              <!-- Video Panel Label Bar -->
-              <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs border-b" style="background: rgba(10,18,32,0.92); border-color: rgba(255,255,255,0.1); color: #e2e8f0;">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span id="videoSourcePill" class="px-1.5 py-0.5 rounded font-mono text-xs font-semibold" style="background: rgba(239,68,68,0.22); color: #fca5a5;">CLIP PLAYER</span>
-                  <span id="videoClipLabel" class="truncate opacity-85">Match Footage</span>
+              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] border-b" style="background: rgba(10,18,32,0.92); border-color: rgba(255,255,255,0.1); color: #e2e8f0;">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span id="videoSourcePill" class="whitespace-nowrap px-1.5 py-0.5 rounded font-mono font-semibold shrink-0" style="background: rgba(239,68,68,0.22); color: #fca5a5;">CLIP</span>
+                  <span id="videoClipLabel" class="truncate opacity-85">Match Clip</span>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <span id="videoTimecode" class="font-mono opacity-85">Clip 68s–75s (Freeze @ 72.0s)</span>
-                  <button id="replayClipInlineBtn" type="button" class="px-2 py-0.5 rounded font-semibold hover:opacity-90 transition" style="background: rgba(14,165,233,0.22); color: #7dd3fc;">↻ Replay Clip</button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span id="videoTimecode" class="whitespace-nowrap font-mono opacity-80">68s–75s</span>
+                  <button id="replayClipInlineBtn" type="button" class="px-1.5 py-0.5 rounded font-semibold hover:opacity-90" style="background: rgba(14,165,233,0.22); color: #7dd3fc;">↻</button>
                 </div>
               </div>
 
-              <!-- 16:9 / Pool-Proportional Actual Video Viewport (ALWAYS INLINE IN-APP) -->
-              <div id="videoInnerStage" class="relative w-full flex-1 min-h-[260px] sm:min-h-[320px] bg-[#07111f]">
-                <!-- Inline Clipped YouTube Video IFrame (plays exact play window right inside the app!) -->
+              <div id="videoInnerStage" class="relative w-full flex-1 aspect-video lg:aspect-auto lg:min-h-[285px] bg-[#07111f]">
                 <div id="ytPlayerContainer" class="absolute inset-0 w-full h-full">
                   <iframe
                     id="ytEmbedIframe"
@@ -489,176 +465,124 @@
                     allowfullscreen
                   ></iframe>
                 </div>
-
-                <!-- Local Uploaded MP4 Video -->
                 <video id="matchVideo" playsinline preload="metadata" class="hidden absolute inset-0 w-full h-full object-contain bg-black"></video>
-
-                <!-- Slot where poolCanvas mounts dynamically in OVERLAY ON VIDEO mode -->
                 <div id="overlayCanvasSlot" class="hidden absolute inset-0 z-20 flex items-center justify-center"></div>
+              </div>
 
-                <!-- Video Freeze / Reveal Status HUD -->
-                <div id="filmOccludeBanner" class="hidden absolute top-2.5 left-2.5 right-2.5 z-30 flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-sm pointer-events-none" style="background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45);">
-                  <span id="filmOccludeText">PAUSED AT DECISION POINT — Click the open player cap!</span>
-                  <span id="filmTimestampBadge" class="font-mono">0.0s</span>
-                </div>
+              <div id="filmOccludeBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-t" style="background: rgba(14, 165, 233, 0.14); color: #bae6fd; border-color: rgba(56,189,248,0.3);">
+                <span id="filmOccludeText" class="truncate">PAUSED — Tap cap to lock RT!</span>
+                <span id="filmTimestampBadge" class="font-mono shrink-0">0.0s</span>
               </div>
             </div>
 
-            <!-- RIGHT: SYNCHRONIZED 2D TACTICAL POOL STAGE -->
             <div id="poolPaneWrapper" class="relative rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--background)] flex flex-col">
-              <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs border-b border-[var(--border)] bg-[var(--card)]">
-                <span class="font-semibold">Synchronized 2D Tactical Graphic</span>
-                <div class="flex items-center gap-2.5 text-[var(--muted-foreground)]">
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block border border-slate-400" style="background:#f8fafc;"></span> Off</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#1e3a8a;"></span> Def</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#dc2626;"></span> GK</span>
+              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] border-b border-[var(--border)] bg-[var(--card)]">
+                <span class="font-semibold whitespace-nowrap">Tactical Schematic <span class="text-[var(--muted-foreground)] font-normal">(tap cap!)</span></span>
+                <div class="flex items-center gap-2 text-[var(--muted-foreground)] shrink-0">
+                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block border border-slate-400" style="background:#f8fafc;"></span>Off</span>
+                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:#1e3a8a;"></span>Def</span>
+                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:#dc2626;"></span>GK</span>
                 </div>
               </div>
-              <div id="poolCanvasHomeSlot" class="relative flex-1 flex items-center justify-center p-1.5">
+              <div id="poolOccludeBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-b" style="background: rgba(14, 165, 233, 0.14); color: #bae6fd; border-color: rgba(56,189,248,0.3);">
+                <span id="poolOccludeText" class="truncate">FROZEN — Tap cap to stop RT!</span>
+                <span id="poolLiveRtBadge" class="font-mono font-bold tabular-nums px-1.5 py-0.5 rounded shrink-0" style="background: rgba(56, 189, 248, 0.25); color: #7dd3fc;">0.00s</span>
+              </div>
+              <div id="poolRevealBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-b" style="background: rgba(34, 197, 94, 0.14); color: #bbf7d0; border-color: rgba(74, 222, 128, 0.3);">
+                <span>3s Actual Reveal</span>
+                <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
+              </div>
+              <div id="poolCanvasHomeSlot" class="relative flex-1 flex items-center justify-center p-1">
                 <canvas id="poolCanvas" class="pool-canvas cursor-pointer"></canvas>
-                <div id="poolOccludeBanner" class="hidden absolute top-3 left-3 right-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-sm pointer-events-none" style="background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45);">
-                  <span id="poolOccludeText">FROZEN — Tap the open cap to STOP the reaction clock!</span>
-                  <span id="poolLiveRtBadge" class="font-mono font-bold tabular-nums px-2 py-0.5 rounded" style="background: rgba(56, 189, 248, 0.25); color: #7dd3fc;">0.00s</span>
-                </div>
-                <div id="poolRevealBanner" class="hidden absolute bottom-3 left-3 right-3 flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-sm pointer-events-none" style="background: rgba(15, 23, 42, 0.88); color: #f8fafc;">
-                  <span>3-Second Actual Reveal — Watch Execution &amp; Pass Vector</span>
-                  <span id="revealTimerText" class="font-mono tabular-nums font-bold" style="color: #4ade80;">0.0s / 3.0s</span>
-                </div>
               </div>
             </div>
           </div>
 
-          <!-- UNIFIED SYNCHRONIZED TRANSPORT & TIMESTAMP BAR -->
-          <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="playBuildupBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90 transition shadow-sm">
-                ▶ Play Build-Up → Auto-Pause
+          <!-- THUMB-FRIENDLY RAPID-FIRE PLAYBACK BAR -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 sm:gap-2">
+              <button id="playBuildupBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm">
+                ▶ Play Clip
               </button>
-              <button id="unpauseRevealBtn" type="button" disabled class="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-45 hover:opacity-90 transition">
-                ▶ Watch Actual 3.0s Reveal
+              <button id="unpauseRevealBtn" type="button" disabled class="whitespace-nowrap px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
+                ▶ 3s Reveal
               </button>
-              <button id="resetDrillBtn" type="button" class="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">
-                Reset
+              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
+                ↺
               </button>
             </div>
-
-            <!-- Live YouTube/MP4 Custom Link & Freeze Timestamp Tweaker -->
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono">
-                <span class="text-[var(--muted-foreground)]">Freeze:</span>
-                <input id="filmFreezeInput" type="number" step="0.5" min="0" value="72.0" class="w-16 bg-transparent text-[var(--foreground)] font-semibold focus:outline-none" />
-                <span class="text-[var(--muted-foreground)]">s (+3s)</span>
-              </div>
-              <button id="filmSetPauseHereBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Pin Current Time</button>
-              <div class="hidden xl:flex items-center gap-1">
-                <input id="youtubeUrlInput" type="url" placeholder="Swap YouTube URL..." class="w-44 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]" />
-                <button id="loadYoutubeBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Load</button>
-              </div>
-            </div>
+            <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0">
+              Next Play →
+            </button>
           </div>
         </div>
 
-        <!-- LOWER 2-COLUMN TACTICAL DECISION & AI COACH DECK -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- ==================== CLEAN 2-TAP DECISION & INSTANT EXPLANATION ==================== -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p id="coreQuestionText" class="text-sm sm:text-base font-bold leading-snug">"Where is the open pass, and what is the defense giving up?"</p>
+              <p id="situationContext" class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
+            </div>
+            <span id="rtLockBanner" class="hidden px-2.5 py-1 rounded-full text-xs font-mono font-bold shrink-0" style="background: rgba(34,197,94,0.16); color: var(--success);">
+              RT: 0.00s
+            </span>
+          </div>
 
-          <!-- Left: Pause-and-Predict Read Deck (7 cols) -->
-          <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3.5">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">Pause-and-Predict Decision</div>
-                <p id="coreQuestionText" class="text-sm sm:text-base font-semibold mt-0.5">"Where is the open pass, and what is the defense giving up?"</p>
+          <!-- Instant Verdict & Concise Explanation (pops immediately on Tap 2!) -->
+          <div id="coachFeedbackCard" class="hidden rounded-xl border border-[var(--primary)]/40 bg-[var(--background)] p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="feedbackScoreBadge" class="font-mono font-bold text-sm px-2.5 py-0.5 rounded-full">95/100</span>
+                <span id="rubricTarget" class="text-xs font-semibold">—</span>
+                <span class="text-[var(--border)]">·</span>
+                <span id="rubricDefense" class="text-xs font-semibold">—</span>
+                <span class="text-[var(--border)]">·</span>
+                <span id="rubricSpeed" class="text-xs font-mono font-semibold">—</span>
+                <span id="coachEngineTag" class="hidden">Tactical Engine</span>
               </div>
-              <span id="rtLockBanner" class="hidden px-2.5 py-1 rounded-md text-xs font-mono font-bold" style="background: rgba(34,197,94,0.16); color: var(--success);">
-                Clock Stopped: 0.00s
-              </span>
+              <div class="flex items-center gap-2">
+                <button id="inlineRevealBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold">▶ 3s Reveal</button>
+                <button id="feedbackNextPlayBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90 transition">Next Play →</button>
+              </div>
             </div>
 
-            <div id="situationContext" class="text-xs text-[var(--muted-foreground)] p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] leading-relaxed"></div>
+            <div id="coachCommentary" class="text-xs sm:text-sm space-y-1 leading-relaxed"></div>
+            <p class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">What Happened (3s Reveal):</strong> <span id="actualPlaySummary"></span></p>
 
-            <div class="space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <label id="step1QuestionLabel" class="font-semibold">1. Click the open player cap on the pool/overlay <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span></label>
-                <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Waiting for tap...</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)] text-xs">
+              <span id="srsNextLabel" class="text-[var(--muted-foreground)]">Recall rating:</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-srs="1" class="srs-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium">Miss</button>
+                <button type="button" data-srs="2" class="srs-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium">Hard</button>
+                <button type="button" data-srs="3" class="srs-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium">Good</button>
+                <button type="button" data-srs="4" class="srs-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium">Easy</button>
               </div>
-              <div id="targetOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
             </div>
+          </div>
 
-            <div class="space-y-2">
-              <label id="step2QuestionLabel" class="text-xs font-semibold block">2. What is the defense giving up?</label>
-              <div id="defenseOptionsGrid" class="grid grid-cols-1 gap-1.5"></div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label id="step1QuestionLabel" class="font-semibold">1. Tap the open player cap <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span></label>
+              <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Waiting...</span>
             </div>
+            <div id="targetOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+          </div>
 
-            <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end pt-1">
-              <div class="flex-1 space-y-1">
-                <label for="playerRationaleInput" class="text-xs font-medium block">3. Optional rationale <span class="text-[var(--muted-foreground)] font-normal">(doesn't add to your locked RT)</span></label>
-                <input id="playerRationaleInput" type="text" placeholder="e.g., X5 cheated inside to front the strong post, leaving #5 wide open..." class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]" />
-              </div>
-              <button id="submitReadBtn" type="button" class="py-2 px-5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-semibold hover:opacity-90 disabled:opacity-45 transition shrink-0">
-                Grade &amp; Unlock 3s Reveal
+          <div class="space-y-1.5">
+            <label id="step2QuestionLabel" class="text-xs font-semibold block">2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; unlock 3s reveal)</span></label>
+            <div id="defenseOptionsGrid" class="grid grid-cols-1 gap-1.5"></div>
+          </div>
+
+          <details class="text-xs text-[var(--muted-foreground)] pt-1">
+            <summary class="cursor-pointer hover:text-[var(--foreground)] select-none">Optional: Add written coach rationale</summary>
+            <div class="flex flex-col sm:flex-row gap-2 mt-2">
+              <input id="playerRationaleInput" type="text" placeholder="Optional note on the defensive rotation..." class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]" />
+              <button id="submitReadBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)] font-semibold hover:opacity-90 shrink-0">
+                Grade with Note
               </button>
             </div>
-          </div>
-
-          <!-- Right: AI Coach Feedback & Playlist Queue (5 cols) -->
-          <div class="lg:col-span-5 space-y-3.5 min-w-0">
-            <!-- AI Coach Feedback Card -->
-            <div id="coachFeedbackCard" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
-              <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">AI Coach Verdict</span>
-                  <span id="coachEngineTag" class="px-1.5 py-0.5 rounded text-xs bg-[var(--secondary)]">Tactical Engine</span>
-                </div>
-                <span id="feedbackScoreBadge" class="font-mono font-bold text-sm px-2.5 py-0.5 rounded">95/100</span>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2 text-center text-xs">
-                <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-                  <div class="text-[var(--muted-foreground)]">Target</div>
-                  <div id="rubricTarget" class="font-semibold mt-0.5">—</div>
-                </div>
-                <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-                  <div class="text-[var(--muted-foreground)]">Defense Cue</div>
-                  <div id="rubricDefense" class="font-semibold mt-0.5">—</div>
-                </div>
-                <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-                  <div class="text-[var(--muted-foreground)]">Locked RT</div>
-                  <div id="rubricSpeed" class="font-semibold font-mono mt-0.5">—</div>
-                </div>
-              </div>
-
-              <div id="coachCommentary" class="text-xs space-y-1.5 leading-relaxed"></div>
-
-              <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-1.5 text-xs">
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold">Actual 3.0-Second Reveal</span>
-                  <button id="inlineRevealBtn" type="button" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90">▶ Watch 3s Reveal</button>
-                </div>
-                <p id="actualPlaySummary" class="text-[var(--muted-foreground)]"></p>
-              </div>
-
-              <div class="pt-2 border-t border-[var(--border)] space-y-1.5 text-xs">
-                <div class="flex items-center justify-between">
-                  <span class="font-medium">Spaced Repetition Schedule:</span>
-                  <span id="srsNextLabel" class="text-[var(--muted-foreground)]">Rate recall</span>
-                </div>
-                <div class="grid grid-cols-4 gap-1.5">
-                  <button type="button" data-srs="1" class="srs-btn py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Miss</button>
-                  <button type="button" data-srs="2" class="srs-btn py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Hard</button>
-                  <button type="button" data-srs="3" class="srs-btn py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Good</button>
-                  <button type="button" data-srs="4" class="srs-btn py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Easy</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Drill Playlist Strip -->
-            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Match Film Playlist (<span id="drillCountLabel">7</span>)</h3>
-                <span class="text-xs text-[var(--muted-foreground)]">Real YouTube + 2D Sync</span>
-              </div>
-              <div id="drillStrip" class="space-y-1.5 max-h-72 overflow-y-auto custom-scroll pr-1"></div>
-            </div>
-          </div>
+          </details>
         </div>
       </div>
 
@@ -2469,9 +2393,9 @@
     const clipStart = Math.max(0, meta.freezeSec - 4.0);
     const clipEnd = meta.freezeSec + 3.5;
 
-    document.getElementById("videoSourcePill").textContent = "INLINE CLIP";
+    document.getElementById("videoSourcePill").textContent = "CLIP";
     document.getElementById("videoClipLabel").textContent = meta.label;
-    document.getElementById("videoTimecode").textContent = `Clip ${clipStart.toFixed(0)}s–${clipEnd.toFixed(0)}s · Freeze @ ${meta.freezeSec.toFixed(1)}s`;
+    document.getElementById("videoTimecode").textContent = `${clipStart.toFixed(0)}s–${clipEnd.toFixed(0)}s`;
     document.getElementById("filmFreezeInput").value = meta.freezeSec.toFixed(1);
     state.filmFreezeSec = meta.freezeSec;
 
@@ -2556,8 +2480,8 @@
     document.querySelectorAll(".stage-layout-btn").forEach(btn => {
       const active = btn.getAttribute("data-stage-layout") === layout;
       btn.className = active
-        ? "stage-layout-btn px-3 py-1.5 rounded-md font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]"
-        : "stage-layout-btn px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+        ? "stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]"
+        : "stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
     });
 
     if (layout === "side") {
@@ -2761,13 +2685,14 @@
   });
 
   poolCanvas.addEventListener("click", evt => {
-    if (state.phase === "idle") { startBuildupAnimation(); return; }
-    if (state.phase !== "occluded") return;
+    if (state.phase !== "idle" && state.phase !== "occluded") return;
     const rect = poolCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
-    const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 5);
+    const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 6);
     if (hit) {
       selectTargetOption(hit.id);
+    } else if (state.phase === "idle") {
+      startBuildupAnimation();
     }
   });
 
@@ -2974,7 +2899,7 @@
       } catch (_) {}
     }
 
-    state.phase = "graded"; updatePhaseUI(); renderArenaPool();
+    state.phase = "graded"; updatePhaseUI(); renderOptionButtons(); renderArenaPool();
 
     recordAttemptAndClip({
       mode: "Pause & Predict",
@@ -3002,21 +2927,52 @@
     document.getElementById("actualPlaySummary").textContent = drill.actualPlaySummary;
   }
 
+  async function maybeAutoGradeRapidFire() {
+    if (!state.selectedTargetId || !state.selectedDefenseId) return;
+    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
+    await handleSubmitPrediction();
+    // Auto-start the 3.0s reveal right after instant grading so video + schematic + explanation flow in 2 taps
+    setTimeout(() => {
+      if (state.phase === "graded") startRevealAnimation();
+    }, 280);
+  }
+
   function selectTargetOption(id) {
+    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
     // STOP THE REACTION CLOCK IMMEDIATELY WHEN THE ATHLETE CLICKS A PLAYER!
     lockReactionClockOnPick();
     state.selectedTargetId = id;
     renderOptionButtons(); renderArenaPool();
     const opt = getCurrentDrill().targetOptions.find(o => o.id === id);
-    document.getElementById("canvasPickBadge").textContent = opt ? `Selected: ${opt.label.split("—")[0].trim()}` : "Selected";
+    document.getElementById("canvasPickBadge").textContent = opt ? `✓ ${opt.label.split("—")[0].trim()}` : "Selected";
+    maybeAutoGradeRapidFire();
   }
-  function selectDefenseOption(id) { state.selectedDefenseId = id; renderOptionButtons(); }
+
+  function selectDefenseOption(id) {
+    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
+    state.selectedDefenseId = id;
+    renderOptionButtons();
+    maybeAutoGradeRapidFire();
+  }
 
   function renderOptionButtons() {
     const d = getCurrentDrill();
     const tg = document.getElementById("targetOptionsGrid"), dg = document.getElementById("defenseOptionsGrid");
-    tg.innerHTML = d.targetOptions.map(o => `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-3 py-2 rounded-lg border text-xs ${state.selectedTargetId===o.id?"border-[var(--primary)] bg-[var(--secondary)] font-semibold":"border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">${escapeHtml(o.label)}</button>`).join("");
-    dg.innerHTML = d.defenseOptions.map(o => `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2 rounded-lg border text-xs ${state.selectedDefenseId===o.id?"border-[var(--primary)] bg-[var(--secondary)] font-semibold":"border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">${escapeHtml(o.label)}</button>`).join("");
+    const isGraded = state.phase === "graded" || state.phase === "reveal" || state.phase === "complete";
+    tg.innerHTML = d.targetOptions.map(o => {
+      let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
+      if (isGraded && o.id === d.correctTargetId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
+      else if (isGraded && state.selectedTargetId === o.id && o.id !== d.correctTargetId) cls = "border-[var(--error)] bg-[var(--background)] opacity-80";
+      else if (state.selectedTargetId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
+      return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
+    }).join("");
+    dg.innerHTML = d.defenseOptions.map(o => {
+      let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
+      if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
+      else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-80";
+      else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
+      return `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
+    }).join("");
     tg.querySelectorAll("[data-topt]").forEach(b => b.addEventListener("click", () => selectTargetOption(b.getAttribute("data-topt"))));
     dg.querySelectorAll("[data-dopt]").forEach(b => b.addEventListener("click", () => selectDefenseOption(b.getAttribute("data-dopt"))));
   }
@@ -3037,23 +2993,31 @@
       sideBadge.style.backgroundColor = isDef ? "var(--warning)" : "var(--primary)";
       sideBadge.style.color = "#04131f";
     }
+    const list = getFilteredDrills();
+    const curIdx = Math.max(0, list.findIndex(x => x.id === d.id));
+    const counterEl = document.getElementById("playCounterBadge");
+    if (counterEl) {
+      counterEl.textContent = `${curIdx + 1} / ${Math.max(1, list.length)}`;
+    }
     const s1Lbl = document.getElementById("step1QuestionLabel");
     if (s1Lbl) {
       s1Lbl.innerHTML = isDef
-        ? `1. Click the defender cap (X1–X6 / GK) who must rotate or drop <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span>`
-        : `1. Click the open player cap on the pool/overlay <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span>`;
+        ? `1. Tap defender cap (X1–X6 / GK) <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`
+        : `1. Tap open player cap <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`;
     }
     const s2Lbl = document.getElementById("step2QuestionLabel");
     if (s2Lbl) {
-      s2Lbl.textContent = isDef ? "2. What offensive threat must your defense shut down?" : "2. What is the defense giving up?";
+      s2Lbl.innerHTML = isDef
+        ? `2. Threat to stop? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; reveal)</span>`
+        : `2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; reveal)</span>`;
     }
     document.getElementById("drillCategoryBadge").textContent = d.pillar || d.category;
-    document.getElementById("drillSourceBadge").textContent = meta.label;
+    document.getElementById("drillSourceBadge").textContent = `· ${meta.label}`;
     document.getElementById("drillTitle").textContent = d.title;
     document.getElementById("coreQuestionText").textContent = `"${d.question}"`;
     document.getElementById("situationContext").textContent = d.context;
     document.getElementById("playerRationaleInput").value = "";
-    document.getElementById("canvasPickBadge").textContent = "Waiting for tap...";
+    document.getElementById("canvasPickBadge").textContent = "Waiting...";
     document.getElementById("coachFeedbackCard").classList.add("hidden");
 
     mountYouTubePlayerForCurrentDrill();
@@ -3083,7 +3047,10 @@
       </button>
     `;
     }).join("") : `<div class="text-xs text-[var(--muted-foreground)] py-2">No drills in this filter.</div>`;
-    strip.querySelectorAll("[data-dpick]").forEach(b => b.addEventListener("click", () => loadDrillIntoArena(b.getAttribute("data-dpick"))));
+    strip.querySelectorAll("[data-dpick]").forEach(b => b.addEventListener("click", () => {
+      loadDrillIntoArena(b.getAttribute("data-dpick"));
+      document.getElementById("powerToolsDrawer")?.classList.add("hidden");
+    }));
   }
 
   // Local MP4 Upload & Custom YouTube URL Swap
@@ -3771,7 +3738,10 @@
     document.getElementById("wpTubePreviewIframe").src = "about:blank";
   });
   document.getElementById("wpTubeLoadIntoRoomBtn").addEventListener("click", () => {
-    if (wpTubePreviewing) loadWpTubeVideoIntoRoom(wpTubePreviewing);
+    if (wpTubePreviewing) {
+      loadWpTubeVideoIntoRoom(wpTubePreviewing);
+      document.getElementById("filmFinderDrawer")?.classList.add("hidden");
+    }
   });
   document.getElementById("wpTubeAiBuildSelectedBtn").addEventListener("click", () => {
     if (!wpTubePreviewing) return;
@@ -4602,10 +4572,15 @@
     state.activeGameMode = mode;
     document.querySelectorAll(".game-mode-card").forEach(card => {
       const active = card.getAttribute("data-game-mode") === mode;
-      card.classList.toggle("border-[var(--primary)]", active);
-      card.classList.toggle("border-[var(--border)]", !active);
+      card.className = active
+        ? "game-mode-card px-3 py-1.5 rounded-full border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold transition shrink-0"
+        : "game-mode-card px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium transition shrink-0";
     });
     ["occlusion","blitz","crunch","radar"].forEach(m => document.getElementById(`modePanel-${m}`).classList.toggle("hidden", m !== mode));
+    const isOcc = mode === "occlusion";
+    ["playlistFilter", "toggleFilmFinderBtn", "togglePowerToolsBtn"].forEach(id => {
+      document.getElementById(id)?.classList.toggle("hidden", !isOcc);
+    });
     renderActiveGameCanvas();
   }
 
@@ -4640,17 +4615,52 @@
     }
   });
 
+  document.getElementById("toggleFilmFinderBtn").addEventListener("click", () => {
+    const drawer = document.getElementById("filmFinderDrawer");
+    const willOpen = drawer.classList.contains("hidden");
+    drawer.classList.toggle("hidden", !willOpen);
+    document.getElementById("powerToolsDrawer")?.classList.add("hidden");
+    if (willOpen && typeof setWpTubeDrawerOpen === "function") {
+      setWpTubeDrawerOpen(true);
+    }
+  });
+  document.getElementById("closeFilmFinderBtn").addEventListener("click", () => {
+    document.getElementById("filmFinderDrawer")?.classList.add("hidden");
+  });
+  document.getElementById("togglePowerToolsBtn").addEventListener("click", () => {
+    const drawer = document.getElementById("powerToolsDrawer");
+    const willOpen = drawer.classList.contains("hidden");
+    drawer.classList.toggle("hidden", !willOpen);
+    document.getElementById("filmFinderDrawer")?.classList.add("hidden");
+  });
+
   document.getElementById("playBuildupBtn").addEventListener("click", startBuildupAnimation);
   document.getElementById("unpauseRevealBtn").addEventListener("click", startRevealAnimation);
   document.getElementById("inlineRevealBtn").addEventListener("click", startRevealAnimation);
   document.getElementById("resetDrillBtn").addEventListener("click", () => loadDrillIntoArena(state.currentDrillId));
   document.getElementById("submitReadBtn").addEventListener("click", handleSubmitPrediction);
-  document.getElementById("playlistFilter").addEventListener("change", e => { state.filter = e.target.value; renderDrillStrip(); });
-  document.getElementById("nextDrillBtn").addEventListener("click", () => {
+  document.getElementById("playlistFilter").addEventListener("change", e => {
+    state.filter = e.target.value;
+    renderDrillStrip();
+    const list = getFilteredDrills();
+    if (list.length && !list.some(d => d.id === state.currentDrillId)) {
+      loadDrillIntoArena(list[0].id);
+    } else if (list.length) {
+      const idx = Math.max(0, list.findIndex(d => d.id === state.currentDrillId));
+      const c = document.getElementById("playCounterBadge");
+      if (c) c.textContent = `${idx + 1} / ${list.length}`;
+    }
+  });
+  function advanceToNextPlay() {
     const list = getFilteredDrills(); if (!list.length) return;
     const idx = list.findIndex(d => d.id === state.currentDrillId);
-    loadDrillIntoArena(list[(idx + 1) % list.length].id); startBuildupAnimation();
-  });
+    loadDrillIntoArena(list[(idx + 1) % list.length].id);
+    if (window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+  document.getElementById("nextDrillBtn").addEventListener("click", advanceToNextPlay);
+  document.getElementById("feedbackNextPlayBtn").addEventListener("click", advanceToNextPlay);
 
   document.getElementById("quickYtAutoBuildBtn").addEventListener("click", async () => {
     const rawUrl = document.getElementById("quickYtUrlInput").value.trim();
@@ -4826,12 +4836,15 @@
         showToast(`Extracted ${generatedDrills.length} plays (${mixSummary})!`);
       }
       if (document.getElementById("quickYtForceChk")) document.getElementById("quickYtForceChk").checked = false;
+      setTimeout(() => {
+        document.getElementById("filmFinderDrawer")?.classList.add("hidden");
+      }, 900);
     } catch (err) {
       statusEl.style.color = "var(--error)";
       statusEl.textContent = `Live AI Error: ${err.message}`;
     } finally {
       btn.disabled = false;
-      btn.textContent = "AI: Find Clips & Build Drills";
+      btn.textContent = "AI: Build Plays";
     }
   });
 
