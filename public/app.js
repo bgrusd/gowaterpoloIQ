@@ -52,7 +52,7 @@
     sfx: localStorage.getItem(KEYS.sfx) !== "0",
     gamify: { xp: 0, streak: 0, bestStreak: 0 },
     token: "",
-    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, zbSpot: "O2", zbHand: "right" },
+    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true },
     lb: { mode: "correct", category: "all" },
     film: { timeline: null, activeIdx: 0 },
     wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null },
@@ -989,29 +989,94 @@
     `;
   }
 
-  // Interactive Zone-Blocking Canvas
+  // Interactive Team Zone-Blocking Canvas (with Full 6v6 Offense/Defense & M-Drop, 2-4 Drop, 3-Drop, Gapping)
   const ZB_SPOTS = {
     O1: { label: "#1 Left Wing", sx: 16, sy: 20, bx: 23, by: 18 },
-    O2: { label: "#2 Left Flat", sx: 30, sy: 36, bx: 34, by: 30 },
-    O3: { label: "#3 Point", sx: 50, sy: 44, bx: 50, by: 36 },
-    O4: { label: "#4 Right Flat", sx: 70, sy: 36, bx: 66, by: 30 },
+    O2: { label: "#2 Left Flat", sx: 30, sy: 38, bx: 34, by: 31 },
+    O3: { label: "#3 Point", sx: 50, sy: 46, bx: 50, by: 37 },
+    O4: { label: "#4 Right Flat", sx: 70, sy: 38, bx: 66, by: 31 },
     O5: { label: "#5 Right Wing", sx: 84, sy: 20, bx: 77, by: 18 }
+  };
+  const ZB_ALL_OFF = [
+    { id: "O1", num: "1", x: 16, y: 20 },
+    { id: "O2", num: "2", x: 30, y: 38 },
+    { id: "O3", num: "3", x: 50, y: 46 },
+    { id: "O4", num: "4", x: 70, y: 38 },
+    { id: "O5", num: "5", x: 84, y: 20 },
+    { id: "O6", num: "6", x: 50, y: 17 }
+  ];
+  const ZB_SCHEMES = {
+    "m-drop": {
+      name: "M-Drop (Team Zone)",
+      teamCue: "X2 and X4 drop into the 2m passing lanes forming the 'M' while X1, X3, and X5 hold perimeter depth. On a flat/point shot, the dropped flat defender elevates with their inside arm to create a double-layer zone block wall.",
+      def: [
+        { id: "X1", num: "X1", x: 22, y: 20 },
+        { id: "X2", num: "X2", x: 39, y: 24 },
+        { id: "X3", num: "X3", x: 50, y: 38 },
+        { id: "X4", num: "X4", x: 61, y: 24 },
+        { id: "X5", num: "X5", x: 78, y: 20 },
+        { id: "X6", num: "X6", x: 50, y: 14 }
+      ]
+    },
+    "2-4-drop": {
+      name: "2-4 Drop (Double Flat Slough)",
+      teamCue: "Both X2 and X4 slough deep off the flats onto #6 Center, daring perimeter shots. Because the flat shooters have space, X2/X4 must explode vertically on the pump fake and lock their zone-block arm to seal the near half while GK owns the far half.",
+      def: [
+        { id: "X1", num: "X1", x: 21, y: 19 },
+        { id: "X2", num: "X2", x: 42, y: 21 },
+        { id: "X3", num: "X3", x: 50, y: 36 },
+        { id: "X4", num: "X4", x: 58, y: 21 },
+        { id: "X5", num: "X5", x: 79, y: 19 },
+        { id: "X6", num: "X6", x: 50, y: 13.5 }
+      ]
+    },
+    "3-drop": {
+      name: "3-Drop (Point Slough)",
+      teamCue: "X3 drops straight back from the Point to front/double #6 Center. If #3 walks in to shoot, X3 lunges up on the shooting shoulder while X2 and X4 pinch their inside arms into the lane so the goalie only has to defend one side.",
+      def: [
+        { id: "X1", num: "X1", x: 21, y: 20 },
+        { id: "X2", num: "X2", x: 34, y: 32 },
+        { id: "X3", num: "X3", x: 50, y: 25 },
+        { id: "X4", num: "X4", x: 66, y: 32 },
+        { id: "X5", num: "X5", x: 79, y: 20 },
+        { id: "X6", num: "X6", x: 50, y: 13.5 }
+      ]
+    },
+    "gapping": {
+      name: "Gapping / Split-Zone",
+      teamCue: "Defenders split the gaps between adjacent perimeter attackers to stop drives and quick passes. When the ball lands on a shooter, the nearest gapper closes out to the shooting shoulder and seals the near post with a high vertical block.",
+      def: [
+        { id: "X1", num: "X1", x: 24, y: 24 },
+        { id: "X2", num: "X2", x: 39, y: 34 },
+        { id: "X3", num: "X3", x: 55, y: 34 },
+        { id: "X4", num: "X4", x: 71, y: 26 },
+        { id: "X5", num: "X5", x: 76, y: 18 },
+        { id: "X6", num: "X6", x: 50, y: 14 }
+      ]
+    },
+    "single": {
+      name: "1-on-1 Blocker View",
+      teamCue: "Isolated shot-blocking geometry: field player takes away the strong/near half (cyan) and the goalie owns the opposite half (green).",
+      def: []
+    }
   };
 
   function renderZbCanvas() {
     const c = $("zbCanvas");
     if (!c) return;
     const spot = ZB_SPOTS[app.pb.zbSpot] || ZB_SPOTS.O2;
+    const scheme = ZB_SCHEMES[app.pb.zbScheme] || ZB_SCHEMES["m-drop"];
     const righty = app.pb.zbHand === "right";
     const blockLeft = (app.pb.zbSpot === "O1" || app.pb.zbSpot === "O2") ? true : (app.pb.zbSpot === "O4" || app.pb.zbSpot === "O5") ? false : righty;
     const arm = blockLeft ? "RIGHT ARM UP" : "LEFT ARM UP";
 
     const ctx = c.getContext("2d");
-    const { w, h, dpr } = sizeCanvas(c, 0.62);
+    const { w, h, dpr } = sizeCanvas(c, 0.64);
     const pal = getPoolPalette();
     const geom = drawPoolBase(ctx, w, h, dpr, pal);
     ctx.save(); ctx.scale(dpr, dpr);
 
+    // 1. Draw Blocker (Cyan) vs Goalie (Green) shot cones
     const cone = (x1, x2, fill, stroke) => {
       ctx.beginPath(); ctx.moveTo(geom.toX(spot.sx), geom.toY(spot.sy));
       ctx.lineTo(geom.toX(x1), geom.toY(7)); ctx.lineTo(geom.toX(x2), geom.toY(7)); ctx.closePath();
@@ -1019,36 +1084,73 @@
     };
     const bR = blockLeft ? [40, 50] : [50, 60];
     const gR = blockLeft ? [50, 60] : [40, 50];
-    cone(bR[0], bR[1], "rgba(0,212,255,0.26)", "#00d4ff");
-    cone(gR[0], gR[1], "rgba(0,230,118,0.24)", "#00e676");
+    cone(bR[0], bR[1], "rgba(0,212,255,0.24)", "#00d4ff");
+    cone(gR[0], gR[1], "rgba(0,230,118,0.22)", "#00e676");
 
+    // 2. Draw Goalkeeper
     const gkX = blockLeft ? 54 : 46;
-    ctx.beginPath(); ctx.arc(geom.toX(gkX), geom.toY(9.5), 14, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(geom.toX(gkX), geom.toY(9.5), 13.5, 0, Math.PI * 2);
     ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = "#00e676"; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("GK", geom.toX(gkX), geom.toY(9.5));
 
-    const bx = geom.toX(spot.bx), by = geom.toY(spot.by);
-    const aOff = blockLeft ? -16 : 16;
-    ctx.beginPath(); ctx.moveTo(bx + aOff * 0.5, by); ctx.lineTo(bx + aOff, by - 24);
-    ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.stroke();
-    ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2);
-    ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.fillText("X", bx, by);
+    // 3. Draw Defense (either full 6-player team scheme or single blocker)
+    const primaryDefId = "X" + app.pb.zbSpot.slice(1);
+    const defList = (app.pb.zbShowDef && scheme.def.length)
+      ? scheme.def
+      : [{ id: primaryDefId, num: primaryDefId, x: spot.bx, y: spot.by }];
 
-    const sx = geom.toX(spot.sx), sy = geom.toY(spot.sy);
-    ctx.beginPath(); ctx.arc(sx, sy, 15, 0, Math.PI * 2);
-    ctx.fillStyle = pal.offFill; ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = pal.offText; ctx.fillText(app.pb.zbSpot.slice(1), sx, sy);
+    defList.forEach(d => {
+      const dx = geom.toX(d.x), dy = geom.toY(d.y);
+      const isPrimary = d.id === primaryDefId;
+      // Show raised zone-block arm on primary defender AND any dropped helper near the shot lane
+      const inShotLane = isPrimary || (d.id !== "X6" && Math.hypot(d.x - (spot.sx + 50) / 2, d.y - (spot.sy + 10) / 2) < 16);
+      if (inShotLane) {
+        const aOff = blockLeft ? -15 : 15;
+        ctx.beginPath(); ctx.moveTo(dx + aOff * 0.45, dy); ctx.lineTo(dx + aOff, dy - 22);
+        ctx.strokeStyle = isPrimary ? "#00d4ff" : "rgba(0,212,255,0.75)";
+        ctx.lineWidth = isPrimary ? 5 : 3.5; ctx.lineCap = "round"; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(dx, dy, isPrimary ? 15 : 13, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defFill; ctx.fill();
+      ctx.strokeStyle = isPrimary ? "#00d4ff" : pal.defStroke;
+      ctx.lineWidth = isPrimary ? 3 : 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(d.num, dx, dy);
+    });
+
+    // 4. Draw Offense (either full 6-player offense or shooter only)
+    const offList = app.pb.zbShowOff
+      ? ZB_ALL_OFF
+      : ZB_ALL_OFF.filter(o => o.id === app.pb.zbSpot);
+
+    offList.forEach(o => {
+      const ox = geom.toX(o.x), oy = geom.toY(o.y);
+      const isShooter = o.id === app.pb.zbSpot;
+      ctx.beginPath(); ctx.arc(ox, oy, isShooter ? 15 : 13, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offFill; ctx.fill();
+      ctx.strokeStyle = isShooter ? "#facc15" : pal.offStroke;
+      ctx.lineWidth = isShooter ? 3.5 : 2; ctx.stroke();
+      ctx.fillStyle = pal.offText; ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(o.num, ox, oy);
+      if (isShooter) {
+        ctx.beginPath(); ctx.arc(ox + 12, oy - 10, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 1.8; ctx.stroke();
+      }
+    });
     ctx.restore();
 
     $("zbInfoCard").innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <span class="hud-pill primary">${arm}</span>
+        <span class="hud-pill" style="height:30px;font-size:12px;">${scheme.name}</span>
         <strong style="font-size:16px;">${spot.label} · ${righty ? "Righty" : "Lefty"}</strong>
       </div>
-      <p style="margin:0;font-size:15px;color:var(--muted);">
+      <p style="margin:0 0 8px;font-size:15px;color:var(--text);">
         Lock your <strong>${blockLeft ? "RIGHT" : "LEFT"}</strong> arm straight up at 12 o'clock to seal the <strong>${blockLeft ? "Left Half (Cyan)" : "Right Half (Cyan)"}</strong> of the cage. Your goalkeeper owns the <strong>${blockLeft ? "Right Half (Green)" : "Left Half (Green)"}</strong>.
+      </p>
+      <p style="margin:0;font-size:14px;color:var(--muted);">
+        <strong>Team Defense Context:</strong> ${scheme.teamCue}
       </p>
     `;
   }
@@ -1139,6 +1241,30 @@
     document.querySelectorAll(".zb-btn").forEach(x => x.className = x === b ? "btn-3d sm primary zb-btn" : "btn-3d sm ghost zb-btn");
     renderZbCanvas();
   }));
+  document.querySelectorAll(".zb-scheme-btn").forEach(b => b.addEventListener("click", () => {
+    app.pb.zbScheme = b.getAttribute("data-zb-scheme");
+    document.querySelectorAll(".zb-scheme-btn").forEach(x => x.className = x === b ? "btn-3d sm primary zb-scheme-btn" : "btn-3d sm ghost zb-scheme-btn");
+    if (app.pb.zbScheme === "single") {
+      app.pb.zbShowOff = false; app.pb.zbShowDef = false;
+    } else {
+      app.pb.zbShowOff = true; app.pb.zbShowDef = true;
+    }
+    if ($("zbToggleOffBtn")) { $("zbToggleOffBtn").textContent = `All Offense (6): ${app.pb.zbShowOff ? "ON" : "OFF"}`; $("zbToggleOffBtn").className = app.pb.zbShowOff ? "btn-3d sm primary" : "btn-3d sm ghost"; }
+    if ($("zbToggleDefBtn")) { $("zbToggleDefBtn").textContent = `All Defense (6): ${app.pb.zbShowDef ? "ON" : "OFF"}`; $("zbToggleDefBtn").className = app.pb.zbShowDef ? "btn-3d sm primary" : "btn-3d sm ghost"; }
+    renderZbCanvas();
+  }));
+  $("zbToggleOffBtn")?.addEventListener("click", () => {
+    app.pb.zbShowOff = !app.pb.zbShowOff;
+    $("zbToggleOffBtn").textContent = `All Offense (6): ${app.pb.zbShowOff ? "ON" : "OFF"}`;
+    $("zbToggleOffBtn").className = app.pb.zbShowOff ? "btn-3d sm primary" : "btn-3d sm ghost";
+    renderZbCanvas();
+  });
+  $("zbToggleDefBtn")?.addEventListener("click", () => {
+    app.pb.zbShowDef = !app.pb.zbShowDef;
+    $("zbToggleDefBtn").textContent = `All Defense (6): ${app.pb.zbShowDef ? "ON" : "OFF"}`;
+    $("zbToggleDefBtn").className = app.pb.zbShowDef ? "btn-3d sm primary" : "btn-3d sm ghost";
+    renderZbCanvas();
+  });
   $("zbRightBtn").addEventListener("click", () => { app.pb.zbHand = "right"; $("zbRightBtn").classList.add("active"); $("zbLeftBtn").classList.remove("active"); renderZbCanvas(); });
   $("zbLeftBtn").addEventListener("click", () => { app.pb.zbHand = "left"; $("zbLeftBtn").classList.add("active"); $("zbRightBtn").classList.remove("active"); renderZbCanvas(); });
 

@@ -265,6 +265,20 @@
             </div>
           </div>
 
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" data-zb-scheme="m-drop" class="btn-3d sm primary zb-scheme-btn">M-Drop</button>
+              <button type="button" data-zb-scheme="2-4-drop" class="btn-3d sm ghost zb-scheme-btn">2-4 Drop</button>
+              <button type="button" data-zb-scheme="3-drop" class="btn-3d sm ghost zb-scheme-btn">3-Drop</button>
+              <button type="button" data-zb-scheme="gapping" class="btn-3d sm ghost zb-scheme-btn">Gapping</button>
+              <button type="button" data-zb-scheme="single" class="btn-3d sm ghost zb-scheme-btn">1-on-1</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="zbToggleOffBtn" type="button" class="btn-3d sm primary">All Offense (6): ON</button>
+              <button id="zbToggleDefBtn" type="button" class="btn-3d sm primary">All Defense (6): ON</button>
+            </div>
+          </div>
+
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
             <button type="button" data-zb="O1" class="btn-3d sm ghost zb-btn">#1 Left Wing</button>
             <button type="button" data-zb="O2" class="btn-3d sm primary zb-btn">#2 Left Flat</button>
@@ -417,16 +431,19 @@
           </div>
         </div>
 
-        <!-- Collapsible Voice / Text-to-Play AI Card -->
-        <div id="wbAiDrawer" class="card hidden" style="display:flex;flex-direction:column;gap:12px;border-color:var(--primary);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <span style="font-size:17px;font-weight:900;">Describe or Dictate Your Play</span>
+        <!-- Always-Visible Voice / Text-to-Play AI Card (Full Prompt First) -->
+        <div id="wbAiDrawer" class="card" style="display:flex;flex-direction:column;gap:12px;border-color:var(--primary);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Gemini Voice &amp; Text Play Builder</div>
+              <span style="font-size:17px;font-weight:900;">Describe or Dictate Your Full Play</span>
+            </div>
             <button id="wbMicBtn" type="button" class="btn-3d sm ghost">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-              <span id="wbMicLabel">Voice</span>
+              <span id="wbMicLabel">Voice Dictate</span>
             </button>
           </div>
-          <textarea id="wbAiText" rows="3" placeholder="e.g. 6 on 5, ball starts at 1, defense drops off 4 and doubles 2. 1 drives in, 6 shifts up, 1 passes to 6, walks in and lobs to 3 post..." style="width:100%;padding:12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;resize:none;"></textarea>
+          <textarea id="wbAiText" rows="3" placeholder="Speak or type your full play first (then tap Build Play with AI): e.g. 6 on 5, ball starts at 1, defense drops off 4 and doubles 2. 1 drives in, 6 shifts up, 1 passes to 6, walks in and lobs to 3 post..." style="width:100%;padding:12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;resize:none;"></textarea>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button id="wbBuildAiBtn" type="button" class="btn-3d primary" style="flex:1;">Build Play with AI</button>
             <button id="wbCritiqueAiBtn" type="button" class="btn-3d ghost">AI Coach Review</button>
