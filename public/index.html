@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="/icon.jpg" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    :root {
+    :root, [data-theme="dark"] {
       --background: #0b0e12;
       --card: #131920;
       --border: #1f2b38;
@@ -22,6 +22,21 @@
       --success: #00e676;
       --warning: #ffb300;
       --error: #ff3b30;
+    }
+    [data-theme="light"] {
+      --background: #f3f6fa;
+      --card: #ffffff;
+      --border: #d5e0ec;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --primary: #0284c7;
+      --primary-foreground: #ffffff;
+      --secondary: #e0f2fe;
+      --secondary-foreground: #0c4a6e;
+      --code-foreground: #1e293b;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
     }
     * { box-sizing: border-box; }
     body {
@@ -250,7 +265,12 @@
             <span id="headerWatchedCount" class="hidden md:inline font-mono font-semibold tabular-nums">0</span>
           </div>
 
-          <button id="openGuideBtn" type="button" class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold transition whitespace-nowrap" title="Quick walkthrough for this page">
+          <button id="themeToggleBtn" type="button" class="p-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition" title="Switch Light / Dark mode" aria-label="Toggle Light and Dark mode">
+            <svg id="themeIconSun" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="themeIconMoon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+
+          <button id="openGuideBtn" type="button" class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold transition whitespace-nowrap" title="Interactive walkthrough for this page">
             ? Guide
           </button>
 
@@ -569,26 +589,28 @@
             </div>
           </div>
 
-          <!-- THUMB-FRIENDLY RAPID-FIRE PLAYBACK BAR -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+          <!-- CENTERED MEDIA-STYLE PLAYBACK CONTROLS (PREV | PLAY + REVEAL | NEXT) -->
+          <div class="grid grid-cols-3 items-center gap-2 pt-0.5">
+            <div class="flex items-center justify-start">
+              <button id="prevDrillBtn" type="button" class="inline-flex items-center gap-1 whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition" title="Previous play (←)">
+                ← Prev
+              </button>
+            </div>
+            <div class="flex items-center justify-center gap-1.5 sm:gap-2">
               <button id="playBuildupBtn" type="button" class="inline-flex items-center gap-2 whitespace-nowrap px-5 sm:px-6 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm sm:text-base font-bold hover:opacity-90 transition shadow-md">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 Play Clip
               </button>
-              <button id="unpauseRevealBtn" type="button" disabled class="whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
+              <button id="unpauseRevealBtn" type="button" disabled class="hidden sm:inline-flex whitespace-nowrap px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
                 3s Reveal
               </button>
-              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
+              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-2.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
                 ↺
               </button>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button id="prevDrillBtn" type="button" class="whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition shrink-0" title="Previous play (←)">
-                ← Prev
-              </button>
-              <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-4 py-2.5 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0" title="Next play (→)">
-                Next Play →
+            <div class="flex items-center justify-end">
+              <button id="nextDrillBtn" type="button" class="inline-flex items-center gap-1 whitespace-nowrap px-3.5 sm:px-4 py-2.5 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition" title="Next play (→)">
+                Next →
               </button>
             </div>
           </div>
@@ -808,14 +830,16 @@
         </div>
 
         <div class="flex flex-col sm:flex-row gap-2">
-          <input id="gvYoutubeUrlInput" type="url" placeholder="Paste YouTube water polo match URL (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" class="flex-1 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs sm:text-sm text-[var(--foreground)]" />
-          <button id="gvLaunchRadarBtn" type="button" class="px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition whitespace-nowrap">
-            ▶ Launch Live Tactical View
+          <input id="gvYoutubeUrlInput" type="url" placeholder="Paste YouTube water polo match URL (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" class="flex-1 px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs sm:text-sm text-[var(--foreground)]" />
+          <button id="gvLaunchRadarBtn" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition whitespace-nowrap shadow-sm">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Analyze Game Film
           </button>
-          <button id="gvExtractPlaysBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition whitespace-nowrap">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            Extract IQ Plays
-          </button>
+          <button id="gvExtractPlaysBtn" type="button" class="hidden" aria-hidden="true"></button>
+        </div>
+        <div id="gvPracticeExtractedBar" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--success)]/40 bg-[var(--secondary)] text-xs">
+          <span id="gvPracticeExtractedText" class="font-semibold text-[var(--foreground)]">Extracted IQ plays are ready to practice!</span>
+          <button id="gvOpenExtractedInTrainBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold shrink-0">Practice in Train →</button>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -7829,6 +7853,34 @@
       mountGameViewYouTube(data.videoId);
       renderGameViewKeyframes();
       renderGameViewCanvasAt(gvState.currentTimeSec);
+
+      // Unified 1-button flow: also extract Pause-and-Predict IQ plays in the background!
+      const bar = document.getElementById("gvPracticeExtractedBar");
+      const barTxt = document.getElementById("gvPracticeExtractedText");
+      const barBtn = document.getElementById("gvOpenExtractedInTrainBtn");
+      if (bar) bar.classList.add("hidden");
+      fetch("/api/ai/youtube-to-drills", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(backendSessionToken ? { "Authorization": `Bearer ${backendSessionToken}` } : {})
+        },
+        body: JSON.stringify({ youtubeUrl: url, side: "both", maxDrills: 8 })
+      }).then(r => r.json()).then(async ex => {
+        if (Array.isArray(ex?.drills) && ex.drills.length) {
+          await refreshServerDrills();
+          if (bar && barTxt && barBtn) {
+            barTxt.textContent = `${ex.drills.length} interactive Pause-and-Predict plays extracted from this game!`;
+            bar.classList.remove("hidden");
+            barBtn.onclick = () => {
+              state.userChoseLayout = false;
+              switchTab("arena");
+              setStageLayout("side", false);
+              loadDrillIntoArena(ex.drills[0].id);
+            };
+          }
+        }
+      }).catch(() => {});
     } catch (err) {
       badge.textContent = "Error";
       banner.textContent = `Tactical View failed: ${err?.message || String(err)}. Check that the YouTube video is public and the local server is running.`;
@@ -8259,6 +8311,24 @@
     if (state.activeTab === "studio") renderStudioPool();
     if (state.activeTab === "dashboard") renderDashboard();
   });
+
+  // ---------- LIGHT / DARK MODE THEME CONTROLLER ----------
+  const THEME_KEY = "gowaterpoloiq_theme_v1";
+  function applyAppTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem(THEME_KEY, t); } catch (_) {}
+    document.getElementById("themeIconSun")?.classList.toggle("hidden", t !== "dark");
+    document.getElementById("themeIconMoon")?.classList.toggle("hidden", t !== "light");
+    window.dispatchEvent(new Event("themechange"));
+  }
+  document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyAppTheme(cur === "dark" ? "light" : "dark");
+  });
+  try {
+    applyAppTheme(localStorage.getItem(THEME_KEY) || "dark");
+  } catch (_) { applyAppTheme("dark"); }
 
   // Boot
   loadStudioPreset("3-3");
