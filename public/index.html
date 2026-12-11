@@ -519,15 +519,15 @@
                   <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:#dc2626;"></span>GK</span>
                 </div>
               </div>
-              <div id="poolOccludeBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-b" style="background: rgba(14, 165, 233, 0.14); color: #bae6fd; border-color: rgba(56,189,248,0.3);">
-                <span id="poolOccludeText" class="truncate">FROZEN — Tap cap to stop RT!</span>
-                <span id="poolLiveRtBadge" class="font-mono font-bold tabular-nums px-1.5 py-0.5 rounded shrink-0" style="background: rgba(56, 189, 248, 0.25); color: #7dd3fc;">0.00s</span>
-              </div>
-              <div id="poolRevealBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-b" style="background: rgba(34, 197, 94, 0.14); color: #bbf7d0; border-color: rgba(74, 222, 128, 0.3);">
-                <span>3s Actual Reveal</span>
-                <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
-              </div>
               <div id="poolCanvasHomeSlot" class="relative flex-1 flex items-center justify-center p-1">
+                <div id="poolOccludeBanner" class="hidden pointer-events-none absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-sm" style="background: rgba(14, 165, 233, 0.22); color: #e0f2fe; border-color: rgba(56,189,248,0.45);">
+                  <span id="poolOccludeText" class="truncate">FROZEN — Tap cap to stop RT!</span>
+                  <span id="poolLiveRtBadge" class="font-mono font-bold tabular-nums px-1.5 py-0.5 rounded shrink-0" style="background: rgba(56, 189, 248, 0.32); color: #bae6fd;">0.00s</span>
+                </div>
+                <div id="poolRevealBanner" class="hidden pointer-events-none absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-sm" style="background: rgba(34, 197, 94, 0.22); color: #dcfce7; border-color: rgba(74, 222, 128, 0.45);">
+                  <span>3s Actual Reveal</span>
+                  <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
+                </div>
                 <canvas id="poolCanvas" class="pool-canvas cursor-pointer"></canvas>
               </div>
             </div>
@@ -546,9 +546,14 @@
                 ↺
               </button>
             </div>
-            <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0">
-              Next Play →
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="prevDrillBtn" type="button" class="whitespace-nowrap px-3 sm:px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition shrink-0" title="Previous play (←)">
+                ← Prev
+              </button>
+              <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0" title="Next play (→)">
+                Next Play →
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2872,6 +2877,26 @@
     setStageLayout("pool");
   });
 
+  function stopAllArenaVideo() {
+    clearYtStopWatcher();
+    state.ytPendingCmd = null;
+    state.ytOnPlayingOnce = null;
+    try {
+      if (matchVideo && !matchVideo.paused) matchVideo.pause();
+    } catch (_) {}
+    if (state.ytPlayer && state.ytPlayerReady) {
+      try {
+        if (typeof state.ytPlayer.pauseVideo === "function") state.ytPlayer.pauseVideo();
+        if (typeof state.ytPlayer.stopVideo === "function") state.ytPlayer.stopVideo();
+      } catch (_) {}
+    }
+    const iframe = document.getElementById("ytEmbedIframe");
+    if (iframe && iframe.src && iframe.src !== "about:blank" && state.stageLayout === "pool") {
+      iframe.src = "about:blank";
+      state.ytCurrentSrc = "";
+    }
+  }
+
   function mountYouTubePlayerForCurrentDrill(opts = {}) {
     if (state.filmUrl) return; // Local MP4 overrides YouTube
     clearYtStopWatcher();
@@ -2890,6 +2915,12 @@
     document.getElementById("videoTimecode").textContent = `${formatTimecode(clipStart)}–${formatTimecode(clipEnd)} · Pause ${formatTimecode(meta.freezeSec)}`;
     document.getElementById("filmFreezeInput").value = meta.freezeSec.toFixed(1);
     state.filmFreezeSec = meta.freezeSec;
+
+    // Never load or play hidden YouTube video/audio when in 2D Pool mode!
+    if (state.stageLayout === "pool") {
+      stopAllArenaVideo();
+      return;
+    }
 
     document.getElementById("ytPlayerContainer").classList.remove("hidden");
     matchVideo.classList.add("hidden");
@@ -2920,45 +2951,28 @@
     }
   }
 
-  function syncVideoStartBuildup(freezeSec, onVideoPlaying) {
+  function syncVideoStartBuildup(freezeSec) {
     const startT = Math.max(0, freezeSec - 6.0);
     clearYtStopWatcher();
     if (state.stageLayout === "pool") {
-      if (typeof onVideoPlaying === "function") onVideoPlaying();
+      stopAllArenaVideo();
       return;
     }
     if (state.filmUrl && matchVideo.src) {
       try {
         matchVideo.currentTime = startT;
-        matchVideo.play().then(() => {
-          if (typeof onVideoPlaying === "function") onVideoPlaying();
-        }).catch(() => {
-          if (typeof onVideoPlaying === "function") onVideoPlaying();
-        });
-      } catch (_) {
-        if (typeof onVideoPlaying === "function") onVideoPlaying();
-      }
+        matchVideo.play().catch(() => {});
+      } catch (_) {}
       return;
     }
-    if (ytEmbedBlockedByCsp) {
-      if (typeof onVideoPlaying === "function") onVideoPlaying();
-      return;
-    }
+    if (ytEmbedBlockedByCsp) return;
     const drill = getCurrentDrill();
     const meta = getDrillVideoMeta(drill);
-    let fired = false;
-    const fireOnce = () => {
-      if (fired) return;
-      fired = true;
-      if (typeof onVideoPlaying === "function") onVideoPlaying();
-    };
-    // Safety timeout so 2D animation still starts even if YouTube takes >1.8s to buffer
-    setTimeout(fireOnce, 1800);
 
     const runPlay = () => {
+      if (state.stageLayout === "pool") return;
       if (!state.ytPlayer || !state.ytPlayerReady) return;
       try {
-        state.ytOnPlayingOnce = fireOnce;
         if (state.ytCurrentVideoId !== meta.videoId) {
           state.ytCurrentVideoId = meta.videoId;
           state.ytPlayer.loadVideoById({ videoId: meta.videoId, startSeconds: startT });
@@ -2967,7 +2981,7 @@
           state.ytPlayer.playVideo();
         }
         watchYtUntil(freezeSec);
-      } catch (_) { fireOnce(); }
+      } catch (_) {}
     };
 
     if (state.ytPlayer && state.ytPlayerReady) {
@@ -2985,6 +2999,10 @@
 
   function syncVideoPauseAtFreeze(freezeSec) {
     clearYtStopWatcher();
+    if (state.stageLayout === "pool") {
+      stopAllArenaVideo();
+      return;
+    }
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); matchVideo.currentTime = freezeSec; } catch (_) {}
     } else if (state.ytPlayer && state.ytPlayerReady) {
@@ -2997,6 +3015,11 @@
 
   function syncVideoPlayReveal(freezeSec) {
     clearYtStopWatcher();
+    // Never play hidden YouTube/MP4 audio in 2D Pool mode!
+    if (state.stageLayout === "pool") {
+      stopAllArenaVideo();
+      return;
+    }
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.currentTime = freezeSec; matchVideo.play().catch(() => {}); } catch (_) {}
       return;
@@ -3006,6 +3029,7 @@
     const meta = getDrillVideoMeta(drill);
 
     const runReveal = () => {
+      if (state.stageLayout === "pool") return;
       if (!state.ytPlayer || !state.ytPlayerReady) return;
       try {
         if (state.ytCurrentVideoId !== meta.videoId) {
@@ -3034,6 +3058,10 @@
 
   function syncVideoStopReveal() {
     clearYtStopWatcher();
+    if (state.stageLayout === "pool") {
+      stopAllArenaVideo();
+      return;
+    }
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); } catch (_) {}
     } else if (state.ytPlayer && state.ytPlayerReady) {
@@ -3147,15 +3175,18 @@
       grid.className = "grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch";
       vidPane.classList.remove("hidden");
       poolPane.classList.remove("hidden");
+      mountYouTubePlayerForCurrentDrill();
     } else if (normalized === "film") {
       grid.className = "grid grid-cols-1 gap-3.5 items-stretch";
       vidPane.classList.remove("hidden");
       poolPane.classList.add("hidden");
+      mountYouTubePlayerForCurrentDrill();
     } else {
-      // "pool" — crisp full-width 2D tactical pool
+      // "pool" — crisp full-width 2D tactical pool with zero background video/audio
       grid.className = "grid grid-cols-1 gap-3.5 items-stretch";
       vidPane.classList.add("hidden");
       poolPane.classList.remove("hidden");
+      stopAllArenaVideo();
     }
 
     updateOverlayPointerInteractivity();
@@ -3768,25 +3799,27 @@
     document.getElementById("drillCategoryBadge").textContent = getNeutralCategoryLabel(d);
     document.getElementById("coachFeedbackCard").classList.add("hidden");
     renderOptionButtons(); updatePhaseUI();
+    // Draw frame 0 immediately so there is zero hiccup or jump on the first frame
+    renderArenaPool();
 
-    // Start actual YouTube or MP4 video build-up in sync — wait for video playback to start before counting down!
     const isVideoVisible = state.stageLayout !== "pool";
     const durMs = isVideoVisible ? 5500 : ((d.buildup.duration || 2.8) * 1000);
-    const beginAnim = () => {
+    if (isVideoVisible) {
+      syncVideoStartBuildup(state.filmFreezeSec);
+    }
+
+    let t0 = null;
+    function step(now) {
       if (state.phase !== "buildup") return;
-      const t0 = performance.now();
-      function step(now) {
-        if (state.phase !== "buildup") return;
-        const t = Math.min(1, (now - t0) / durMs);
-        state.animProgress = t;
-        document.getElementById("clockReadout").textContent = `SC :${String(Math.round(lerp(d.shotClockStart, d.shotClockFreeze, t))).padStart(2,"0")}`;
-        renderArenaPool();
-        if (t < 1) state.animRaf = requestAnimationFrame(step);
-        else enterOcclusionFreeze();
-      }
-      state.animRaf = requestAnimationFrame(step);
-    };
-    syncVideoStartBuildup(state.filmFreezeSec, beginAnim);
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / durMs);
+      state.animProgress = t;
+      document.getElementById("clockReadout").textContent = `SC :${String(Math.round(lerp(d.shotClockStart, d.shotClockFreeze, t))).padStart(2,"0")}`;
+      renderArenaPool();
+      if (t < 1) state.animRaf = requestAnimationFrame(step);
+      else enterOcclusionFreeze();
+    }
+    state.animRaf = requestAnimationFrame(step);
   }
 
   function enterOcclusionFreeze() {
@@ -3813,9 +3846,11 @@
     state.animProgress = 0;
     updatePhaseUI();
 
-    const t0 = performance.now();
+    let t0 = null;
     const durMs = 1350;
     function step(now) {
+      if (state.phase !== "wrong_reveal") return;
+      if (t0 === null) t0 = now;
       const t = Math.min(1, (now - t0) / durMs);
       state.animProgress = t;
       renderArenaPool();
@@ -3833,10 +3868,13 @@
     closeWrongPassModal();
     const d = getCurrentDrill();
     state.phase = "reveal"; state.animProgress = 0; updatePhaseUI();
+    renderArenaPool();
     syncVideoPlayReveal(state.filmFreezeSec);
 
-    const t0 = performance.now();
+    let t0 = null;
     function step(now) {
+      if (state.phase !== "reveal") return;
+      if (t0 === null) t0 = now;
       const t = Math.min(1, (now - t0) / 3000);
       state.animProgress = t;
       document.getElementById("revealTimerText").textContent = `${(t * 3).toFixed(1)}s / 3.0s`;
@@ -6311,6 +6349,10 @@
   // 12. NAVIGATION & EVENT WIRING
   // =========================================================================
   function switchTab(tab) {
+    if (state.activeTab === "arena" && tab !== "arena") stopAllArenaVideo();
+    if (state.activeTab === "gameview" && tab !== "gameview") {
+      try { gvState.ytPlayer?.pauseVideo?.(); } catch (_) {}
+    }
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("data-active", b.getAttribute("data-tab") === tab ? "true" : "false"));
     ["arena","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
@@ -6583,6 +6625,8 @@
       else if (state.phase === "graded") startRevealAnimation();
     } else if (evt.key === "ArrowRight") {
       advanceToNextPlay();
+    } else if (evt.key === "ArrowLeft") {
+      goToPrevPlay();
     } else if (/^[1-6]$/.test(evt.key) && (state.phase === "occluded" || state.phase === "idle")) {
       const d = getCurrentDrill();
       const id = d?.side === "defense" ? `X${evt.key}` : `O${evt.key}`;
@@ -6915,6 +6959,15 @@
       if (c) c.textContent = `${idx + 1} / ${list.length}`;
     }
   });
+  function goToPrevPlay() {
+    const list = getFilteredDrills(); if (!list.length) return;
+    const idx = list.findIndex(d => d.id === state.currentDrillId);
+    const prevIdx = (idx <= 0 ? list.length - 1 : idx - 1);
+    loadDrillIntoArena(list[prevIdx].id);
+    if (window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
   function advanceToNextPlay() {
     const list = getFilteredDrills(); if (!list.length) return;
     const idx = list.findIndex(d => d.id === state.currentDrillId);
@@ -6923,6 +6976,7 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
+  document.getElementById("prevDrillBtn").addEventListener("click", goToPrevPlay);
   document.getElementById("nextDrillBtn").addEventListener("click", advanceToNextPlay);
   document.getElementById("feedbackNextPlayBtn").addEventListener("click", advanceToNextPlay);
 
@@ -7136,7 +7190,6 @@
   renderAdminYtGrid();
   renderAdminDraftQueue();
   detectFullStackBackend();
-  ensureYouTubeApiLoaded();
   setStageLayout("pool", false);
   applyRoleNavigation();
   if (!getCurrentUser()) {
