@@ -40,6 +40,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
+const activeAutoHdJobs = new Set();
 
 function loadDotEnv() {
   const envPath = path.join(__dirname, "..", ".env");
@@ -1505,10 +1506,13 @@ Return ONLY valid JSON with keys:
         }
 
         try {
+          const activeKey = getActiveGeminiKey(body.apiKey);
+          const activeModel = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
+          const activeProjectId = getActiveFirebaseCfg().projectId;
           const timeline = await extractTacticalGameTimeline(video, {
-            apiKey: getActiveGeminiKey(body.apiKey),
-            projectId: getActiveFirebaseCfg().projectId,
-            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            apiKey: activeKey,
+            projectId: activeProjectId,
+            model: activeModel,
             depth,
             maxKeyframes: Math.max(8, Math.min(40, Number(body.maxKeyframes) || 20)),
             allowDemo: body.allowDemo !== false
@@ -1518,8 +1522,64 @@ Return ONLY valid JSON with keys:
             db.data.tacticalTimelines[video.videoId] = toSave;
             db.save();
             saveTacticalTimelineToFirestore(toSave, "", getActiveFirebaseCfg()).catch(() => {});
+
+            // Hybrid Auto-HD Pass 2: upgrade top high-value plays in gentle batches of 3 in the background
+            if (body.autoHd !== false && activeKey && !activeAutoHdJobs.has(video.videoId)) {
+              activeAutoHdJobs.add(video.videoId);
+              const priorityRank = (kf) => {
+                const o = String(kf.outcome || "").toLowerCase();
+                if (o.includes("penalty")) return 1;
+                if (o.includes("6-on-5 goal")) return 2;
+                if (o === "goal") return 3;
+                if (o.includes("exclusion")) return 4;
+                return 9;
+              };
+              const targets = toSave.keyframes
+                .map((kf, idx) => ({ kf, idx, rank: priorityRank(kf) }))
+                .filter(x => !x.kf.hdVerified && x.rank <= 4)
+                .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+                .slice(0, 16);
+
+              (async () => {
+                try {
+                  for (let i = 0; i < targets.length; i += 3) {
+                    const batch = targets.slice(i, i + 3);
+                    const results = await Promise.allSettled(
+                      batch.map(item =>
+                        deepAnalyzePlayClip(video, {
+                          tSec: item.kf.tSec,
+                          apiKey: activeKey,
+                          projectId: activeProjectId,
+                          model: activeModel
+                        }).then(upgraded => ({ idx: item.idx, upgraded }))
+                      )
+                    );
+                    let changed = false;
+                    const liveTl = db.data.tacticalTimelines?.[video.videoId];
+                    if (liveTl && Array.isArray(liveTl.keyframes)) {
+                      for (const r of results) {
+                        if (r.status === "fulfilled" && liveTl.keyframes[r.value.idx]) {
+                          liveTl.keyframes[r.value.idx] = { ...liveTl.keyframes[r.value.idx], ...r.value.upgraded };
+                          changed = true;
+                        }
+                      }
+                      if (changed) {
+                        liveTl.hdUpgradedCount = liveTl.keyframes.filter(k => k.hdVerified).length;
+                        db.save();
+                      }
+                    }
+                  }
+                  const finalTl = db.data.tacticalTimelines?.[video.videoId];
+                  if (finalTl) saveTacticalTimelineToFirestore(finalTl, "", getActiveFirebaseCfg()).catch(() => {});
+                } catch (_) {
+                  // Background auto-HD is best-effort; Pass-1 timeline is already saved
+                } finally {
+                  activeAutoHdJobs.delete(video.videoId);
+                }
+              })();
+            }
           }
-          return sendJson(res, 200, { ...timeline, cached: false });
+          return sendJson(res, 200, { ...timeline, cached: false, autoHdQueued: body.autoHd !== false && timeline.aiMode === "live-gemini" });
         } catch (err) {
           return sendJson(res, 400, { error: err.message, video });
         }

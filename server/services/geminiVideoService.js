@@ -631,6 +631,32 @@ function buildVerified2DFromPlayMeta(kf) {
   return { offense, defense, ballHolder: validCarrier };
 }
 
+function isNonActionPlay(kf) {
+  const outcome = String(kf.outcome || "").toLowerCase();
+  const isHighValue = /goal|penalty|exclusion|6-on-5|save|block|steal|counter|timeout/.test(outcome);
+  const text = String(kf.callout || "").toLowerCase();
+  const nonActionPattern = /\b(treading water|warm[\s-]?up|start of the match|before the sprint|opening sprint setup|players gather|waiting for (the )?whistle|halftime|between quarters|clock stopped|teams switch ends|dead water)\b/;
+  if (nonActionPattern.test(text) && !isHighValue) return true;
+  if (Number(kf.tSec || 0) <= 12 && !isHighValue && /start|begin|tread|line up|set up/.test(text)) return true;
+  return false;
+}
+
+function normalizeQuarterLabel(rawQuarter, tSec, totalDur) {
+  const q = String(rawQuarter || "").toUpperCase().trim();
+  const valid = ["Q1", "Q2", "Q3", "Q4"].includes(q) ? q : null;
+  if (!totalDur || totalDur < 300) return valid || "Q1";
+  const frac = Math.max(0, Math.min(0.999, Number(tSec || 0) / totalDur));
+  const estIdx = Math.min(3, Math.floor(frac * 4)); // 0=Q1, 1=Q2, 2=Q3, 3=Q4
+  const estQ = `Q${estIdx + 1}`;
+  if (!valid) return estQ;
+  const qIdx = Number(valid.slice(1)) - 1;
+  // Respect broadcast scoreboards, but fix obvious silent-game drift (off by >=2 quarters, or Q3 in first 35% / Q1 in last 40%)
+  if (Math.abs(qIdx - estIdx) >= 2) return estQ;
+  if (qIdx >= 2 && frac < 0.36) return estQ;
+  if (qIdx === 0 && frac > 0.42) return estQ;
+  return valid;
+}
+
 export async function extractTacticalGameTimeline(video, options = {}) {
   const apiKey = resolveGeminiApiKey(options.apiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
@@ -657,6 +683,8 @@ PRIORITIZE:
 2. EVERY 6-on-5 man-up / power play (both goals AND stops) — AND whenever visible, also log the play that DREW the exclusion (label outcome "Exclusion Drawn (6-on-5)" and note whether it came from 2m center seal/bad hole-D positioning, inside-water drive, or counterattack foul!)
 3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
 
+SILENT / POOLSIDE CAMERA RULE: If there is NO play-by-play commentary or scoreboard overlay, watch the pool action closely from the opening sprint onward — do NOT under-report Q1 or Q2 possessions just because there is no audio commentary. Look for visual cues: whistle/arm-up exclusions, players swimming to the ejection box, ball hitting the net, goalie blocks, and rapid counter transitions.
+NO NON-ACTION FRAMES: NEVER log pre-game treading water (e.g. 0:01), warm-ups, halftime breaks, or dead-ball lulls. Every entry MUST be an actual live possession, shot, exclusion drawn, penalty drawn, save, or steal.
 ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. If the camera angle is wide or unclear, use "Half-Court Defense" instead of guessing.
 
 Return STRICT COMPACT JSON (no markdown fences):
@@ -718,24 +746,24 @@ Return STRICT COMPACT JSON (no markdown fences):
           quarter: String(kf.quarter || quarterTag || "Q1").toUpperCase(),
           outcome: String(kf.outcome || "Key Play"),
           formation: String(kf.formation || "6-on-6 Half-Court"),
-          defenseScheme: String(kf.defenseScheme || "Press / Zone"),
+          defenseScheme: String(kf.defenseScheme || "Half-Court Defense"),
           ballHolder: geo.ballHolder,
           callout: String(kf.callout || ""),
           offense: geo.offense,
           defense: geo.defense
         };
       })
-      .filter(f => f.callout);
+      .filter(f => f.callout && !isNonActionPlay(f));
     return { provider: res.provider || "gemini-api", frames };
   }
 
   let provider = "gemini-api";
   try {
     let allFrames = [];
+    const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 4800;
     if (depth === "full") {
-      // Dynamically chunk based on actual video durationSec so we never overshoot the video end!
-      const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 4800;
-      const numChunks = totalDur <= 1500 ? 2 : totalDur <= 3400 ? 3 : 4;
+      // Split any game > 25 min into 4 quarter-aligned chunks so Q1 & Q2 each get dedicated sensitivity!
+      const numChunks = totalDur <= 1500 ? 2 : 4;
       const chunkLen = Math.ceil(totalDur / numChunks);
       const qTags = ["Q1", "Q2", "Q3", "Q4"];
       const windows = Array.from({ length: numChunks }, (_, i) => {
@@ -744,10 +772,10 @@ Return STRICT COMPACT JSON (no markdown fences):
         return {
           label: `${Math.floor(s / 60)}-${Math.floor(e / 60)}m`,
           quarterTag: qTags[Math.min(i, 3)],
-          count: 16,
+          count: 14,
           startOffset: `${s}s`,
           endOffset: `${e}s`,
-          focusInstructions: `Log plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Tag actual quarter (Q1-Q4).`
+          focusInstructions: `Log 10 to 14 real live plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Default quarter label for this window is ${qTags[Math.min(i, 3)]} unless a visible scoreboard clearly shows another quarter.`
         };
       });
       const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));
@@ -769,11 +797,18 @@ Return STRICT COMPACT JSON (no markdown fences):
       allFrames = single.frames;
     }
 
-    // Sort chronologically, clamp to real video duration, & deduplicate within 4 seconds
+    // Sort chronologically, clamp to real video duration, drop non-action, normalize quarters, & deduplicate within 4s
     const maxAllowedSec = Number(video.durationSec) > 30 ? Number(video.durationSec) - 1 : Infinity;
     allFrames = allFrames
-      .filter(kf => kf.tSec <= maxAllowedSec + 15)
-      .map(kf => ({ ...kf, tSec: Math.min(kf.tSec, maxAllowedSec) }))
+      .filter(kf => !isNonActionPlay(kf) && kf.tSec <= maxAllowedSec + 15)
+      .map(kf => {
+        const clamped = Math.min(kf.tSec, maxAllowedSec);
+        return {
+          ...kf,
+          tSec: clamped,
+          quarter: normalizeQuarterLabel(kf.quarter, clamped, Number(video.durationSec) || 0)
+        };
+      })
       .sort((a, b) => a.tSec - b.tSec);
     const keyframes = [];
     for (const kf of allFrames) {
@@ -791,6 +826,7 @@ Return STRICT COMPACT JSON (no markdown fences):
       videoId: video.videoId,
       youtubeUrl: video.youtubeUrl,
       title: video.title,
+      durationSec: Number(video.durationSec) || null,
       depth,
       aiMode: "live-gemini",
       aiProvider: provider,
@@ -834,6 +870,7 @@ Watch ALL frames of this 30-second possession window carefully (do NOT guess):
 
 Return STRICT JSON (no markdown fences):
 {
+  "correctedStartSec": ${Math.max(startSec, centerSec - 8)},
   "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
   "verifiedDefenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
   "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
@@ -903,8 +940,14 @@ Return STRICT JSON (no markdown fences):
     })
     .filter(Boolean);
 
+  const rawCorrected = Number(parsed.correctedStartSec);
+  const snappedSec = Number.isFinite(rawCorrected) && rawCorrected >= startSec && rawCorrected <= endSec
+    ? Math.round(rawCorrected)
+    : centerSec;
+
   return {
-    tSec: centerSec,
+    tSec: snappedSec,
+    originalTSec: centerSec,
     clipWindow: `${startSec}s-${endSec}s`,
     formation: String(parsed.verifiedFormation || "6-on-6 Half-Court"),
     defenseScheme: String(parsed.verifiedDefenseScheme || "Half-Court Defense"),
