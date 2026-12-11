@@ -338,7 +338,20 @@ class AquaDB {
       if (fs.existsSync(this.filePath)) {
         const loaded = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
         if (!loaded.tacticalTimelines) loaded.tacticalTimelines = {};
-        if (!Array.isArray(loaded.playbookPlays) || !loaded.playbookPlays.length) loaded.playbookPlays = seed.playbookPlays;
+        if (!Array.isArray(loaded.playbookPlays) || !loaded.playbookPlays.length) {
+          loaded.playbookPlays = seed.playbookPlays.map(p => ({ ...p, isStandard: true }));
+        } else {
+          const existingPbIds = new Set(loaded.playbookPlays.map(p => p.id));
+          loaded.playbookPlays = loaded.playbookPlays.map(p => ({
+            ...p,
+            isStandard: p.isCoachCustom ? false : (p.isStandard !== false)
+          }));
+          for (const sp of seed.playbookPlays) {
+            if (!existingPbIds.has(sp.id)) {
+              loaded.playbookPlays.push({ ...sp, isStandard: true });
+            }
+          }
+        }
         if (!Array.isArray(loaded.techniques) || !loaded.techniques.length) loaded.techniques = seed.techniques;
         if (!Array.isArray(loaded.teams) || !loaded.teams.length) loaded.teams = seed.teams;
         if (Array.isArray(loaded.drills)) {

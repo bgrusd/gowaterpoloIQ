@@ -169,6 +169,24 @@
 
       <!-- Team Plays Sub-View -->
       <div id="pbPlaysPane" style="display:flex;flex-direction:column;gap:14px;">
+        <!-- Search + Standard vs Team Play Filters -->
+        <div class="card" style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+          <div class="seg-control">
+            <button type="button" data-pb-scope="all" class="seg-btn active pb-scope-btn">All</button>
+            <button type="button" data-pb-scope="standard" class="seg-btn pb-scope-btn">Standard</button>
+            <button type="button" data-pb-scope="team" class="seg-btn pb-scope-btn">Team Plays</button>
+          </div>
+          <select id="pbCatFilter" style="min-height:42px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
+            <option value="all">All Categories</option>
+            <option value="6-on-5">6-on-5 Man-Up</option>
+            <option value="Free Pass / Timeout">Free Pass &amp; Timeout</option>
+            <option value="half-court">6-on-6 Front Court</option>
+            <option value="counterattack">Counterattack</option>
+            <option value="defense">Team Defense</option>
+          </select>
+          <input id="pbSearchInput" type="search" placeholder="Search plays (e.g. free pass, goalie, 4-2, M-drop)..." style="flex:1;min-width:190px;min-height:42px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        </div>
+
         <div id="pbCardStrip" class="pb-strip"></div>
 
         <div class="card" style="display:flex;flex-direction:column;gap:12px;">
@@ -184,8 +202,23 @@
             <div id="pbStepDots" style="display:flex;gap:6px;"></div>
           </div>
 
-          <div class="pool-stage" style="border-radius:20px;">
-            <canvas id="pbCanvas" class="pool-canvas"></canvas>
+          <div class="pool-stage" style="border-radius:20px;position:relative;">
+            <div class="pool-hud-top">
+              <span class="pool-chip">Tap any player cap on the pool to spotlight their role</span>
+            </div>
+            <canvas id="pbCanvas" class="pool-canvas" style="cursor:pointer;"></canvas>
+          </div>
+
+          <!-- Interactive Player Cap Spotlight Banner -->
+          <div id="pbSpotlightBanner" class="hidden" style="padding:14px;border-radius:18px;background:var(--surface-2);border:2px solid var(--primary);display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="hud-pill primary" style="height:26px;font-size:12px;">PLAYER SPOTLIGHT</span>
+                <strong id="pbSpotTitle" style="font-size:17px;"></strong>
+              </div>
+              <button id="pbClearSpotBtn" type="button" class="btn-3d sm ghost" style="min-height:34px;padding:4px 10px;">Clear</button>
+            </div>
+            <div id="pbSpotBody" style="font-size:14px;line-height:1.45;"></div>
           </div>
 
           <div style="padding:12px 14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--primary);">
@@ -388,11 +421,12 @@
       <div id="coachWbPane" style="display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <input id="wbTitleInput" type="text" value="6-on-5 Weak-Side Post Split" placeholder="Play title..." style="flex:1;min-width:200px;min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:16px;font-weight:900;" />
+          <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary">Templates (20+)</button>
           <select id="wbPresetSelect" style="min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:15px;font-weight:800;">
-            <option value="4-2" selected>6-on-5 (4-2 USA)</option>
-            <option value="3-3">6-on-6 Front Court</option>
-            <option value="3-3-manup">6-on-5 (3-3)</option>
-            <option value="counter">3-on-2 Counter</option>
+            <option value="4-2" selected>Blank 6-on-5 (4-2 USA)</option>
+            <option value="3-3">Blank 6-on-6 Front Court</option>
+            <option value="3-3-manup">Blank 6-on-5 (3-3)</option>
+            <option value="counter">Blank 3-on-2 Counter</option>
           </select>
         </div>
 
@@ -590,6 +624,79 @@
       <div style="display:flex;justify-content:space-between;gap:8px;">
         <button id="tourPrev" type="button" class="btn-3d sm ghost">← Back</button>
         <button id="tourNext" type="button" class="btn-3d sm primary">Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Coach Searchable Template Picker Modal -->
+  <div id="wbTemplateModal" class="modal-backdrop hidden">
+    <div class="card" style="max-width:680px;width:100%;max-height:85vh;display:flex;flex-direction:column;gap:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <h3 style="margin:0;font-size:20px;font-weight:900;">Load Animated Play Template</h3>
+        <button id="wbCloseTemplateBtn" type="button" class="btn-3d sm ghost">Close</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <input id="wbTplSearch" type="search" placeholder="Search templates (e.g. free pass, goalie, 4-2, pick, M-drop)..." style="flex:1;min-width:200px;min-height:44px;padding:8px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        <select id="wbTplFilter" style="min-height:44px;padding:6px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
+          <option value="all">All Offense &amp; Defense</option>
+          <option value="offense">Offense Only</option>
+          <option value="defense">Defense Only</option>
+          <option value="Free Pass / Timeout">Free Pass &amp; Timeout</option>
+          <option value="6-on-5">6-on-5 Man-Up</option>
+          <option value="half-court">6-on-6 Front Court</option>
+          <option value="counterattack">Counterattack</option>
+        </select>
+      </div>
+      <div id="wbTplList" style="overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding-right:4px;"></div>
+    </div>
+  </div>
+
+  <!-- AI Step-by-Step Reasoning Review & Edit Modal before Publishing to Playbook -->
+  <div id="wbExplainModal" class="modal-backdrop hidden">
+    <div class="card" style="max-width:680px;width:100%;max-height:88vh;display:flex;flex-direction:column;gap:12px;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;">AI-Generated Playbook Guide</div>
+          <h3 style="margin:0;font-size:20px;font-weight:900;">Review &amp; Edit Step-by-Step Reasoning</h3>
+        </div>
+        <button id="wbCloseExplainBtn" type="button" class="btn-3d sm ghost">Cancel</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:900;color:var(--muted);display:block;margin-bottom:4px;">TEAM CALL NAME</label>
+          <input id="wbExCallInput" type="text" style="width:100%;min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;font-weight:800;" />
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:900;color:var(--muted);display:block;margin-bottom:4px;">CATEGORY</label>
+          <select id="wbExCatInput" style="width:100%;min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
+            <option value="6-on-5">6-on-5 Man-Up</option>
+            <option value="Free Pass / Timeout">Free Pass &amp; Timeout</option>
+            <option value="half-court">6-on-6 Front Court</option>
+            <option value="counterattack">Counterattack</option>
+            <option value="defense">Team Defense</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:900;color:var(--muted);display:block;margin-bottom:4px;">OVERALL DESCRIPTION</label>
+        <textarea id="wbExOverview" rows="2" style="width:100%;padding:10px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;"></textarea>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:900;color:var(--primary);display:block;margin-bottom:4px;">WHEN TO USE</label>
+          <input id="wbExWhen" type="text" style="width:100%;min-height:40px;padding:6px 10px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;" />
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:900;color:var(--success);display:block;margin-bottom:4px;">BEST AGAINST</label>
+          <input id="wbExBest" type="text" style="width:100%;min-height:40px;padding:6px 10px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;" />
+        </div>
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:900;color:var(--muted);display:block;margin-bottom:6px;">STEP-BY-STEP INSTRUCTIONS &amp; REASONING (EDITABLE)</label>
+        <div id="wbExStepsWrap" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px;">
+        <button id="wbConfirmSavePbBtn" type="button" class="btn-3d primary">Accept &amp; Save to Team Playbook</button>
       </div>
     </div>
   </div>

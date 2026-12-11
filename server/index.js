@@ -757,11 +757,118 @@ export function createAppServer({ dbPath } = {}) {
           steps: Array.isArray(body.steps) && body.steps.length ? body.steps : [],
           positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
           isCoachCustom: true,
+          isStandard: false,
           createdAt: Date.now()
         };
         db.data.playbookPlays.unshift(newPlay);
         db.save();
         return sendJson(res, 201, { play: newPlay });
+      }
+
+      // ---------- COACH AI: GENERATE STEP-BY-STEP REASONING & POSITION ROLES FOR ANY PLAY ----------
+      if (req.method === "POST" && p === "/api/coach/explain-play") {
+        const body = await readJsonBody(req);
+        const title = String(body.title || "Custom Team Play").trim();
+        const formation = String(body.formation || "4-2");
+        const actions = Array.isArray(body.actions) ? body.actions : [];
+        const offense = Array.isArray(body.offense) ? body.offense : [];
+        const defense = Array.isArray(body.defense) ? body.defense : [];
+
+        // Group actions by step/beat
+        const beats = [...new Set(actions.map(a => Number(a.beat || 1)))].sort((a, b) => a - b);
+        const stepList = (beats.length ? beats : [1]).map((b, idx) => {
+          const acts = actions.filter(a => Number(a.beat || 1) === b);
+          const summary = acts.map(a => {
+            if (a.kind === "shot" || a.toId === "GOAL") return `${a.actorId} shoots (${a.passType || "shot"}) at the Cage`;
+            if (a.kind === "pass") return `${a.actorId} throws a ${a.passType || "dry"} pass to ${a.toId || "open water"}`;
+            return `${a.actorId} drives/shifts into new spacing`;
+          }).join("; ") || "Establish initial spacing and threaten the defense.";
+          return {
+            stepNum: idx + 1,
+            beat: b,
+            title: `Step ${idx + 1}: ${acts.some(a => a.kind === "shot" || a.toId === "GOAL") ? "Finish at the Cage" : acts.some(a => a.kind === "pass") ? "Ball Movement & Shift" : "Spacing & Movement"}`,
+            description: `${summary}. This forces the defense to rotate and opens a high-percentage advantage.`
+          };
+        });
+
+        const fallbackPositions = {
+          offense: offense.map(p => {
+            const myActs = actions.filter(a => a.actorId === p.id || a.toId === p.id);
+            const roleText = myActs.length
+              ? myActs.map(a => a.actorId === p.id ? (a.kind === "pass" ? `Pass (${a.passType || "dry"}) to ${a.toId || "teammate"} on Step ${a.beat}` : a.kind === "shot" ? `Finish at the Cage on Step ${a.beat}` : `Drive/reposition on Step ${a.beat}`) : `Catch from ${a.actorId} on Step ${a.beat}`).join(" → ")
+              : "Hold spacing to stretch the defense and stay ready for a bail-out or rebound.";
+            return {
+              id: p.id,
+              label: `#${p.num} Offense`,
+              positioning: `Starts at (${Math.round(p.x)}, ${Math.round(p.y)}) in ${formation}.`,
+              assignment: roleText,
+              technique: "Keep hips high on eggbeater, eyes up on the defense, and hands ready."
+            };
+          }),
+          defense: defense.map(p => ({
+            id: p.id,
+            label: `${p.num} Defense`,
+            positioning: `Defends zone/matchup near (${Math.round(p.x)}, ${Math.round(p.y)}).`,
+            assignment: "Track ball-side shift, protect inside water, and communicate switches early.",
+            technique: "Stay light on hips and raise the proper zone-blocking arm on any perimeter release."
+          }))
+        };
+
+        const fallbackPayload = {
+          overview: `${title} (${formation}) uses coordinated player movement and crisp ball transfers to force a defensive rotation and create a high-percentage look.`,
+          whenToUse: `Call ${title} in ${formation} situations when you want structured movement against an active defense.`,
+          bestAgainst: "Defenses that over-shift ball-side or lose track of weak-side cutters.",
+          steps: stepList,
+          positionBreakdown: fallbackPositions,
+          source: "smart-local"
+        };
+
+        const apiKey = getActiveGeminiKey();
+        if (!apiKey) return sendJson(res, 200, fallbackPayload);
+
+        try {
+          const model = db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL;
+          const promptText = `You are an Olympic water polo coach. Generate concise, authentic step-by-step tactical reasoning for this play so the coach can review/edit it before saving to their team playbook.
+Play Title: ${title}
+Formation: ${formation}
+Steps/Actions JSON: ${JSON.stringify(stepList)}
+Offense Caps: ${offense.map(p => p.id).join(", ")}
+Return ONLY valid JSON with keys:
+{
+  "overview": "2-sentence overview of the play",
+  "whenToUse": "1-sentence game situation / shot clock window",
+  "bestAgainst": "1-sentence defense this beats",
+  "steps": [{ "stepNum": 1, "title": "Step 1: ...", "description": "What happens AND WHY it works tactically" }],
+  "positionBreakdown": {
+    "offense": [{ "id": "O1", "label": "#1 ...", "positioning": "...", "assignment": "What to do and why", "technique": "Key water polo cue" }],
+    "defense": [{ "id": "X1", "label": "X1 ...", "positioning": "...", "assignment": "...", "technique": "..." }]
+  }
+}`;
+          const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.4 }
+            })
+          });
+          if (gRes.ok) {
+            const gJson = await gRes.json();
+            const rawTxt = gJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parsed = JSON.parse(rawTxt);
+            return sendJson(res, 200, {
+              overview: parsed.overview || fallbackPayload.overview,
+              whenToUse: parsed.whenToUse || fallbackPayload.whenToUse,
+              bestAgainst: parsed.bestAgainst || fallbackPayload.bestAgainst,
+              steps: Array.isArray(parsed.steps) && parsed.steps.length ? parsed.steps : fallbackPayload.steps,
+              positionBreakdown: parsed.positionBreakdown?.offense?.length ? parsed.positionBreakdown : fallbackPayload.positionBreakdown,
+              source: model
+            });
+          }
+        } catch {
+          // Graceful fallback to smart deterministic explanation
+        }
+        return sendJson(res, 200, fallbackPayload);
       }
 
       const pbMatch = p.match(/^\/api\/playbook\/([^/]+)$/);

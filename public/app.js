@@ -52,7 +52,7 @@
     sfx: localStorage.getItem(KEYS.sfx) !== "0",
     gamify: { xp: 0, streak: 0, bestStreak: 0 },
     token: "",
-    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true },
+    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true },
     lb: { mode: "correct", category: "all" },
     film: { timeline: null, activeIdx: 0 },
     wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null },
@@ -873,18 +873,44 @@
     renderTechGrid();
   }
 
-  function getPbPlay() { return app.pb.plays.find(p => p.id === app.pb.activeId) || app.pb.plays[0] || null; }
+  function getFilteredPbPlays() {
+    const q = (app.pb.search || "").trim().toLowerCase();
+    return (app.pb.plays || []).filter(p => {
+      const isTeam = Boolean(p.isCoachCustom || p.isStandard === false);
+      if (app.pb.scope === "standard" && isTeam) return false;
+      if (app.pb.scope === "team" && !isTeam) return false;
+      if (app.pb.cat !== "all" && p.category !== app.pb.cat) return false;
+      if (q) {
+        const hay = `${p.teamCallName} ${p.traditionalName} ${p.category} ${p.overallDescription || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function getPbPlay() {
+    const list = getFilteredPbPlays();
+    return list.find(p => p.id === app.pb.activeId) || list[0] || app.pb.plays[0] || null;
+  }
 
   function renderPbStrip() {
-    $("pbCardStrip").innerHTML = app.pb.plays.map(p => `
+    const list = getFilteredPbPlays();
+    if (list.length && !list.some(p => p.id === app.pb.activeId)) app.pb.activeId = list[0].id;
+    if (!list.length) {
+      $("pbCardStrip").innerHTML = `<div style="padding:14px;color:var(--muted);font-weight:700;">No plays match this filter yet. Try switching to All or Standard, or save a custom play from Coach!</div>`;
+      return;
+    }
+    $("pbCardStrip").innerHTML = list.map(p => {
+      const isTeam = Boolean(p.isCoachCustom || p.isStandard === false);
+      return `
       <button type="button" data-pb="${esc(p.id)}" class="pb-card ${p.id === app.pb.activeId ? "active" : ""}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
-          <span class="hud-pill primary" style="height:26px;font-size:12px;padding:0 10px;">${esc(p.teamCallName)}</span>
-          <span style="font-size:12px;font-weight:800;color:var(--muted);">${esc(p.category)}</span>
+          <span class="hud-pill ${isTeam ? "gold" : "primary"}" style="height:26px;font-size:12px;padding:0 10px;">${esc(p.teamCallName)}</span>
+          <span style="font-size:11px;font-weight:800;color:var(--muted);">${isTeam ? "TEAM" : esc(p.category)}</span>
         </div>
         <div style="font-size:15px;font-weight:900;line-height:1.25;">${esc(p.traditionalName)}</div>
-      </button>
-    `).join("");
+      </button>`;
+    }).join("");
     $("pbCardStrip").querySelectorAll("[data-pb]").forEach(b => b.addEventListener("click", () => {
       stopPbAnim();
       app.pb.activeId = b.getAttribute("data-pb");
@@ -893,6 +919,51 @@
       renderPbStrip(); renderPbActive();
     }));
   }
+
+  document.querySelectorAll(".pb-scope-btn").forEach(b => b.addEventListener("click", () => {
+    app.pb.scope = b.getAttribute("data-pb-scope");
+    document.querySelectorAll(".pb-scope-btn").forEach(x => x.classList.toggle("active", x === b));
+    renderPbStrip(); renderPbActive();
+  }));
+  $("pbCatFilter")?.addEventListener("change", (e) => { app.pb.cat = e.target.value; renderPbStrip(); renderPbActive(); });
+  $("pbSearchInput")?.addEventListener("input", (e) => { app.pb.search = e.target.value; renderPbStrip(); renderPbActive(); });
+  $("pbClearSpotBtn")?.addEventListener("click", () => { app.pb.highlightId = null; updatePbSpotlight(); renderPbCanvas(); });
+
+  function updatePbSpotlight() {
+    const banner = $("pbSpotlightBanner");
+    const play = getPbPlay();
+    if (!banner || !play || !app.pb.highlightId) {
+      banner?.classList.add("hidden");
+      return;
+    }
+    const allPos = [...(play.positionBreakdown?.offense || []), ...(play.positionBreakdown?.defense || [])];
+    const info = allPos.find(x => x.id === app.pb.highlightId);
+    $("pbSpotTitle").textContent = info ? info.label : `Cap ${app.pb.highlightId}`;
+    $("pbSpotBody").innerHTML = info
+      ? `<div><strong>What to do:</strong> ${esc(info.assignment)}</div><div style="margin-top:4px;"><strong>Positioning:</strong> ${esc(info.positioning)}</div><div style="margin-top:4px;color:var(--primary);"><strong>Key Technique:</strong> ${esc(info.technique)}</div>`
+      : `<div>Hold spacing, keep hips high, and stay ready for the next pass or defensive rotation in <strong>${esc(play.traditionalName)}</strong>.</div>`;
+    banner.classList.remove("hidden");
+  }
+
+  // Click any cap directly on the Playbook pool to spotlight that player!
+  $("pbCanvas")?.addEventListener("click", (e) => {
+    const play = getPbPlay();
+    if (!play || !play.steps?.length) return;
+    const st = play.steps[Math.min(app.pb.stepIdx, play.steps.length - 1)];
+    const r = $("pbCanvas").getBoundingClientRect();
+    const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const allCaps = [...(st.offense || []), ...(st.defense || []), { id: "GK", x: 50, y: 8.5 }];
+    const hit = allCaps.find(p => Math.hypot(padX + (p.x / 100) * pw - sx, padY + (p.y / 68) * ph - sy) <= 24);
+    if (hit) {
+      app.pb.highlightId = app.pb.highlightId === hit.id ? null : hit.id;
+      if (hit.id.startsWith("X") || hit.id === "GK") app.pb.side = "defense";
+      else app.pb.side = "offense";
+      updatePbSpotlight();
+      renderPbPositions();
+      renderPbCanvas();
+    }
+  });
 
   function renderPbCanvas(frame = null) {
     const c = $("pbCanvas"), play = getPbPlay();
@@ -919,14 +990,19 @@
 
     const drawC = (id, num, x, y, fill, stroke, txt) => {
       const cx = geom.toX(x), cy = geom.toY(y);
-      if (app.pb.highlightId === id) {
-        ctx.beginPath(); ctx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 3.5; ctx.stroke();
+      const hasSpot = Boolean(app.pb.highlightId);
+      const isSpot = app.pb.highlightId === id;
+      ctx.save();
+      if (hasSpot && !isSpot) ctx.globalAlpha = 0.38;
+      if (isSpot) {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 4; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
       ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 2.4; ctx.stroke();
       ctx.fillStyle = txt; ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(num, cx, cy);
+      ctx.restore();
     };
     drawC("GK", "GK", 50, 8.5, pal.gkFill, pal.gkStroke, "#fff");
     def.forEach(p => drawC(p.id, p.num, p.x, p.y, pal.defFill, pal.defStroke, pal.defText));
@@ -976,7 +1052,7 @@
       <button type="button" data-ppos="${esc(p.id)}" class="btn-3d sm ${p.id === app.pb.highlightId ? "primary" : "ghost"}">${esc(p.label)}</button>
     `).join("");
     $("pbPosChips").querySelectorAll("[data-ppos]").forEach(b => b.addEventListener("click", () => {
-      app.pb.highlightId = b.getAttribute("data-ppos"); renderPbPositions(); renderPbCanvas();
+      app.pb.highlightId = b.getAttribute("data-ppos"); updatePbSpotlight(); renderPbPositions(); renderPbCanvas();
     }));
     const sel = list.find(x => x.id === app.pb.highlightId) || list[0];
     $("pbPosDetail").innerHTML = `
@@ -1939,12 +2015,162 @@
     } catch (err) { toast(err.message); }
   });
 
+  // Coach Searchable Animated Template Picker
+  function renderWbTemplates() {
+    const listEl = $("wbTplList");
+    if (!listEl) return;
+    const q = ($("wbTplSearch")?.value || "").trim().toLowerCase();
+    const flt = $("wbTplFilter")?.value || "all";
+    const plays = (app.pb.plays || []).filter(p => {
+      if (flt === "offense" && p.side === "defense") return false;
+      if (flt === "defense" && p.side !== "defense") return false;
+      if (!["all", "offense", "defense"].includes(flt) && p.category !== flt) return false;
+      if (q && !`${p.teamCallName} ${p.traditionalName} ${p.category} ${p.overallDescription || ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    listEl.innerHTML = plays.map(p => `
+      <button type="button" data-wbtpl="${esc(p.id)}" class="pb-card" style="width:100%;flex:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <span class="hud-pill ${p.side === "defense" ? "gold" : "primary"}" style="height:24px;font-size:11px;padding:0 8px;">${esc(p.side === "defense" ? "DEFENSE" : "OFFENSE")}</span>
+          <span style="font-size:11px;font-weight:800;color:var(--muted);">${esc(p.category)}</span>
+        </div>
+        <div style="font-size:14px;font-weight:900;line-height:1.25;">${esc(p.traditionalName)}</div>
+      </button>
+    `).join("") || `<div style="color:var(--muted);padding:12px;">No templates match that search.</div>`;
+
+    listEl.querySelectorAll("[data-wbtpl]").forEach(btn => btn.addEventListener("click", () => {
+      const play = (app.pb.plays || []).find(x => x.id === btn.getAttribute("data-wbtpl"));
+      if (!play || !play.steps?.length) return;
+      pushWbHistory();
+      const s0 = play.steps[0];
+      app.wb.offense = (s0.offense || []).map(p => ({ ...p }));
+      app.wb.defense = (s0.defense || []).map(p => ({ ...p }));
+      app.wb.ballHolder = s0.ballHolder || app.wb.offense[0]?.id || "O1";
+      // Convert multi-step playbook frames into editable Whiteboard actions!
+      const acts = [];
+      for (let i = 1; i < play.steps.length; i++) {
+        const prev = play.steps[i - 1], cur = play.steps[i];
+        (cur.offense || []).forEach(p => {
+          const old = (prev.offense || []).find(x => x.id === p.id);
+          if (old && Math.hypot(p.x - old.x, p.y - old.y) >= 2.5) {
+            acts.push({ id: `tpl-m-${i}-${p.id}`, beat: i, kind: "move", actorId: p.id, points: [{ x: old.x, y: old.y }, { x: p.x, y: p.y }] });
+          }
+        });
+        (cur.defense || []).forEach(p => {
+          const old = (prev.defense || []).find(x => x.id === p.id);
+          if (old && Math.hypot(p.x - old.x, p.y - old.y) >= 2.5) {
+            acts.push({ id: `tpl-d-${i}-${p.id}`, beat: i, kind: "move", actorId: p.id, points: [{ x: old.x, y: old.y }, { x: p.x, y: p.y }] });
+          }
+        });
+        if (cur.passFrom && cur.passTo) {
+          const a = (cur.offense || []).find(x => x.id === cur.passFrom) || (prev.offense || []).find(x => x.id === cur.passFrom);
+          const b = [...(cur.offense || []), ...(cur.defense || [])].find(x => x.id === cur.passTo);
+          if (a && b) acts.push({ id: `tpl-p-${i}`, beat: i, kind: "pass", actorId: cur.passFrom, toId: cur.passTo, passType: "dry", points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] });
+        }
+        if (cur.shotTo) {
+          const sh = (cur.offense || []).find(x => x.id === cur.ballHolder);
+          if (sh) acts.push({ id: `tpl-s-${i}`, beat: i + 1, kind: "shot", actorId: sh.id, toId: "GOAL", passType: "shot", points: [{ x: sh.x, y: sh.y }, { x: cur.shotTo.x, y: cur.shotTo.y }] });
+        }
+      }
+      app.wb.actions = acts;
+      app.wb.stepCount = Math.max(3, ...acts.map(a => a.beat || 1));
+      app.wb.beat = 1;
+      $("wbTitleInput").value = play.traditionalName;
+      $("wbTemplateModal").classList.add("hidden");
+      renderWbSteps();
+      renderWbCanvas();
+      toast(`Loaded template "${play.traditionalName}" — tweak anything or Animate!`);
+    }));
+  }
+
+  $("wbOpenTemplateBtn")?.addEventListener("click", async () => {
+    if (!app.pb.loaded) await initPlaybook(true);
+    renderWbTemplates();
+    $("wbTemplateModal").classList.remove("hidden");
+  });
+  $("wbCloseTemplateBtn")?.addEventListener("click", () => $("wbTemplateModal").classList.add("hidden"));
+  $("wbTplSearch")?.addEventListener("input", renderWbTemplates);
+  $("wbTplFilter")?.addEventListener("change", renderWbTemplates);
+
+  // AI Step-by-Step Reasoning Review Modal before Saving to Team Playbook
+  let wbPendingExplain = null;
   $("wbSavePbBtn").addEventListener("click", async () => {
     const title = $("wbTitleInput").value.trim() || "Coach Play";
-    const call = prompt("Team Call Name (e.g. 'California', 'Blue-2'):", title.split(":")[0]) || "Team Call";
-    const steps = [{ title: "Step 1: Setup", description: "Starting formation.", ballHolder: app.wb.ballHolder, offense: app.wb.offense, defense: app.wb.defense }];
-    const r = await fetch("/api/playbook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ traditionalName: title, teamCallName: call.trim(), category: $("wbPresetSelect").value === "4-2" ? "6-on-5" : "half-court", steps }) });
-    if (r.ok) { const j = await r.json(); app.pb.loaded = false; app.pb.activeId = j.play.id; switchView("playbook"); toast(`Saved "${call}" to Playbook!`); }
+    const formation = $("wbPresetSelect").value;
+    try {
+      const explained = await runGemini({
+        title: "Generating Step-by-Step Reasoning",
+        sub: "Writing tactical cues for each step & position...",
+        eta: "Est. ~4–10s",
+        targetView: "coach",
+        fn: async () => {
+          const r = await fetch("/api/coach/explain-play", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title, formation, offense: app.wb.offense, defense: app.wb.defense, actions: app.wb.actions })
+          });
+          return r.json();
+        }
+      });
+      wbPendingExplain = explained;
+      $("wbExCallInput").value = title.split(":")[0].trim();
+      $("wbExCatInput").value = formation === "4-2" || formation === "3-3-manup" ? "6-on-5" : formation === "counter" ? "counterattack" : "half-court";
+      $("wbExOverview").value = explained.overview || "";
+      $("wbExWhen").value = explained.whenToUse || "";
+      $("wbExBest").value = explained.bestAgainst || "";
+      const exSteps = explained.steps || [{ stepNum: 1, title: "Step 1: Setup", description: "Establish spacing." }];
+      $("wbExStepsWrap").innerHTML = exSteps.map((s, i) => `
+        <div style="padding:10px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+          <input data-ex-st-title="${i}" type="text" value="${esc(s.title || `Step ${i + 1}`)}" style="width:100%;padding:6px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);font-size:14px;font-weight:900;" />
+          <textarea data-ex-st-desc="${i}" rows="2" style="width:100%;padding:8px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);font-size:13px;">${esc(s.description || "")}</textarea>
+        </div>
+      `).join("");
+      $("wbExplainModal").classList.remove("hidden");
+    } catch (err) {
+      toast(err.message || "Could not generate steps.");
+    }
+  });
+
+  $("wbCloseExplainBtn")?.addEventListener("click", () => $("wbExplainModal").classList.add("hidden"));
+  $("wbConfirmSavePbBtn")?.addEventListener("click", async () => {
+    const title = $("wbTitleInput").value.trim() || "Coach Play";
+    const call = $("wbExCallInput").value.trim() || "Team Call";
+    const category = $("wbExCatInput").value || "half-court";
+    const overview = $("wbExOverview").value.trim();
+    const whenToUse = $("wbExWhen").value.trim();
+    const bestAgainst = $("wbExBest").value.trim();
+    const stepTitles = [...document.querySelectorAll("[data-ex-st-title]")].map(el => el.value.trim());
+    const stepDescs = [...document.querySelectorAll("[data-ex-st-desc]")].map(el => el.value.trim());
+    const steps = stepTitles.map((t, i) => ({
+      title: t || `Step ${i + 1}`,
+      description: stepDescs[i] || "",
+      ballHolder: app.wb.ballHolder,
+      offense: app.wb.offense,
+      defense: app.wb.defense
+    }));
+    const r = await fetch("/api/playbook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        traditionalName: title,
+        teamCallName: call,
+        category,
+        overallDescription: overview,
+        whenToUse,
+        bestAgainst,
+        steps,
+        positionBreakdown: wbPendingExplain?.positionBreakdown || { offense: [], defense: [] }
+      })
+    });
+    if (r.ok) {
+      const j = await r.json();
+      $("wbExplainModal").classList.add("hidden");
+      app.pb.loaded = false;
+      app.pb.scope = "all";
+      app.pb.activeId = j.play.id;
+      switchView("playbook");
+      toast(`Published "${call}" with AI step-by-step guide to Team Playbook!`);
+    }
   });
 
   $("wbPublishBtn").addEventListener("click", async () => {

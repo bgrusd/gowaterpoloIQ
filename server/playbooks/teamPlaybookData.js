@@ -294,6 +294,597 @@ export const INITIAL_PLAYBOOK_PLAYS = [
         { id: "X5", label: "X5 (Back Wing Defender)", positioning: "Protecting strong-side wing.", assignment: "Communicate which wing you own so GK knows where the shot is coming from.", technique: "Sprint back on your stomach, then turn hips up at 5m." }
       ]
     }
+  },
+  // ---------- ADDITIONAL 14 STANDARD WATER POLO PLAYBOOK TEMPLATES (20 TOTAL) ----------
+  {
+    id: "pb-free-pass-2spot",
+    isStandard: true,
+    traditionalName: "Free Pass from the 2-Spot: Quick Pick & Slip",
+    teamCallName: "Free-2 Pick",
+    category: "Free Pass / Timeout",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "After drawing an ordinary foul outside 6m at the 2-spot, #2 immediately picks up the ball while #1 sets a tight inside pick on X2 or slips backdoor. Forces a split-second switch error for a clean 6m direct shot or wet backdoor dump.",
+    whenToUse: "Anytime #2 draws an ordinary foul at 6–7m with 5–12 seconds on the shot clock and X2 drops a hand or turns their head.",
+    bestAgainst: "Aggressive pressing defenses that lunge on the whistle or fail to communicate switches on quick free passes.",
+    steps: [
+      {
+        title: "Step 1: Foul Drawn at 6.5m — Immediate Put-In-Play",
+        description: "#2 draws the ordinary foul outside 6m, pops hips up immediately, and puts the ball in play with a quick hand-drop while #1 starts a sharp inside cut.",
+        ballHolder: "O2",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
+      },
+      {
+        title: "Step 2: #1 Slips Inside Water Behind X1",
+        description: "#2 elevates as if shooting the direct 6m free throw, freezing X2 and X1. #1 explodes across X1's face into open inside water at 3m.",
+        ballHolder: "O2",
+        offense: [{id:"O1",num:"1",x:27,y:17},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:54,y:17}],
+        defense: [{id:"X1",num:"X1",x:23,y:23},{id:"X2",num:"X2",x:31,y:34},{id:"X3",num:"X3",x:49,y:39},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:53,y:13.5}]
+      },
+      {
+        title: "Step 3: Wet Lead Pass to #1 for Near-Post Finish",
+        description: "#2 drops a soft wet pass 1m ahead of #1 into open inside water. #1 gathers on the swim and finishes quick near-post before X6 can slide over.",
+        ballHolder: "O1",
+        passFrom: "O2",
+        passTo: "O1",
+        shotTo: { x: 45, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:30,y:37},{id:"O3",num:"3",x:49,y:43},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:57,y:17}],
+        defense: [{id:"X1",num:"X1",x:26,y:20},{id:"X2",num:"X2",x:32,y:33},{id:"X3",num:"X3",x:49,y:38},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:55,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O2", label: "#2 Free-Pass Taker", positioning: "6.5m left flat.", assignment: "Sell the direct 6m shot to freeze X2, then lead #1 with a wet pass into inside water.", technique: "Keep ball behind ear on a high eggbeater so both direct shot and wet dump look identical." },
+        { id: "O1", label: "#1 Wing Slipper", positioning: "2m left wing -> slashing to 3m left post.", assignment: "Time your cut on the whistle so you gain inside water while X1 stares at the ball.", technique: "Three explosive freestyle strokes with head up for the wet lead." },
+        { id: "O6", label: "#6 Center", positioning: "2m center -> clearing slightly right.", assignment: "Pull X6 two meters right so the left post lane is wide open for #1.", technique: "Seal X6 on your right hip to prevent help." }
+      ],
+      defense: [
+        { id: "X2", label: "X2 (Foul Committer)", positioning: "35u left flat.", assignment: "Immediately get hands up (no second foul!) and zone-block the direct 6m shot.", technique: "Keep hips high and call 'WATCH THE DRIVE!' to X1." },
+        { id: "X1", label: "X1 (Wing Defender)", positioning: "Inside water on #1.", assignment: "Never ball-watch on a free pass — keep hand on #1's hip to deny inside water.", technique: "Turn hips early and ride #1 toward the corner." }
+      ]
+    }
+  },
+  {
+    id: "pb-timeout-goalie-free-pass",
+    isStandard: true,
+    traditionalName: "Free Pass After Timeout by the Goalie (7-on-6 Release)",
+    teamCallName: "Goalie Special",
+    category: "Free Pass / Timeout",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "Classic post-timeout special play when the offense starts with a free pass from the goalkeeper (or half-court restart with GK pushing up). Creates a surprise overload or immediate long-ball release to a sprinting wing before the defense locks matchups.",
+    whenToUse: "After a timeout with 8–20 seconds left in a quarter or trailing by 1 late in the 4th quarter.",
+    bestAgainst: "Defenses that settle too slowly after a timeout or lose track of the weak-side sprinter on the whistle.",
+    steps: [
+      {
+        title: "Step 1: Post-Timeout Stack & Goalie Free Pass Setup",
+        description: "Offense stacks #1 and #2 tight on the left side while #5 hides wide right. Goalie/restart passer (#3 at mid-pool) holds the ball on the whistle.",
+        ballHolder: "O3",
+        offense: [{id:"O1",num:"1",x:24,y:28},{id:"O2",num:"2",x:30,y:34},{id:"O3",num:"3",x:50,y:54},{id:"O4",num:"4",x:70,y:38},{id:"O5",num:"5",x:86,y:32},{id:"O6",num:"6",x:46,y:19}],
+        defense: [{id:"X1",num:"X1",x:28,y:25},{id:"X2",num:"X2",x:34,y:31},{id:"X3",num:"X3",x:50,y:44},{id:"X4",num:"X4",x:68,y:34},{id:"X5",num:"X5",x:80,y:27},{id:"X6",num:"X6",x:48,y:15}]
+      },
+      {
+        title: "Step 2: Double Cross-Pick & Weak-Side Release",
+        description: "#4 sets a legal pick for #5 curling into the right post while #1 and #2 clear hard left, pulling X1/X2 away from the cage.",
+        ballHolder: "O3",
+        offense: [{id:"O1",num:"1",x:15,y:18},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:49},{id:"O4",num:"4",x:74,y:36},{id:"O5",num:"5",x:67,y:18},{id:"O6",num:"6",x:44,y:18}],
+        defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:33,y:33},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:72,y:32},{id:"X5",num:"X5",x:76,y:24},{id:"X6",num:"X6",x:47,y:15}]
+      },
+      {
+        title: "Step 3: Long Pinpoint Lob to #5 Inside Water",
+        description: "The restart passer fires a high-arc dry/wet lead pass over X4/X5 right onto #5's open inside hand for a 1-on-0 catch-and-finish.",
+        ballHolder: "O5",
+        passFrom: "O3",
+        passTo: "O5",
+        shotTo: { x: 54, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:15,y:18},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:74,y:35},{id:"O5",num:"5",x:63,y:15},{id:"O6",num:"6",x:44,y:18}],
+        defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:33,y:33},{id:"X3",num:"X3",x:50,y:39},{id:"X4",num:"X4",x:71,y:30},{id:"X5",num:"X5",x:71,y:20},{id:"X6",num:"X6",x:50,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O3", label: "GK / Restart Passer", positioning: "Mid-pool restart line.", assignment: "Read X5's trail on the pick — fire the instant #5 clears #4's shoulder.", technique: "High-release wrist flick with soft touch so #5 catches in stride." },
+        { id: "O5", label: "#5 Weak-Side Cutter", positioning: "Wide right -> curling hard to right post.", assignment: "Rub tight off #4's hip to lose X5 and show a high target hand at 3m.", technique: "Sell a step outward before exploding inside." },
+        { id: "O4", label: "#4 Pick Setter", positioning: "Right flat 5.5m.", assignment: "Hold stationary water to screen X5 cleanly without committing an offensive foul.", technique: "Keep hands visible above water so referees never call a moving pick." }
+      ],
+      defense: [
+        { id: "X4", label: "X4 (Flat Defender)", positioning: "Right flat.", assignment: "Call 'SWITCH!' loudly the instant #5 curls off #4.", technique: "Drop hips immediately to take #5's inside lane." },
+        { id: "X5", label: "X5 (Wing Defender)", positioning: "Trailing #5.", assignment: "Communicate the switch and bump out onto #4 so nobody is left unguarded.", technique: "Never chase blindly around the outside of a post-timeout pick." }
+      ]
+    }
+  },
+  {
+    id: "pb-42-16-skip-post",
+    isStandard: true,
+    traditionalName: "4-2 Man-Up: 1-to-6 Skip & Far-Post Dump",
+    teamCallName: "Ocean Skip",
+    category: "6-on-5",
+    side: "offense",
+    formation: "4-2",
+    overallDescription: "In USA 4-2 man-up, #1 (Left Wing) attacks the goal line to pull the entire defense left, then fires a skip pass to #6 (Right Wing) who immediately feeds #3 (Right Post) or shoots.",
+    whenToUse: "When the 5-on-6 defense shifts aggressively toward the ball-side wing on 6-on-5.",
+    bestAgainst: "Over-shifting wing-press 5-on-6 units.",
+    steps: [
+      {
+        title: "Step 1: #1 Walks In on Left Wing",
+        description: "#1 walks in toward the left post with hips high, forcing X1 and X5 to collapse left.",
+        ballHolder: "O1",
+        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:16}],
+        defense: [{id:"X1",num:"X1",x:23,y:17},{id:"X2",num:"X2",x:38,y:28},{id:"X3",num:"X3",x:58,y:28},{id:"X4",num:"X4",x:74,y:19},{id:"X5",num:"X5",x:44,y:15}]
+      },
+      {
+        title: "Step 2: Cross-Pool Skip (#1 → #6)",
+        description: "#1 zips a flat skip pass across to #6 on the right wing while X4 is pinched inside.",
+        ballHolder: "O6",
+        passFrom: "O1",
+        passTo: "O6",
+        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:14},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:82,y:15}],
+        defense: [{id:"X1",num:"X1",x:24,y:17},{id:"X2",num:"X2",x:40,y:28},{id:"X3",num:"X3",x:62,y:27},{id:"X4",num:"X4",x:75,y:17},{id:"X5",num:"X5",x:52,y:15}]
+      },
+      {
+        title: "Step 3: #6 Pumps X4 & Lobs to #3 Post",
+        description: "As X4 lunges out at #6, #6 fakes the near-post shot and lobs softly over X4 to #3 on the right post for a point-blank tip-in.",
+        ballHolder: "O3",
+        passFrom: "O6",
+        passTo: "O3",
+        shotTo: { x: 54, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:61,y:13.5},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:80,y:15}],
+        defense: [{id:"X1",num:"X1",x:25,y:17},{id:"X2",num:"X2",x:42,y:28},{id:"X3",num:"X3",x:64,y:26},{id:"X4",num:"X4",x:76,y:16},{id:"X5",num:"X5",x:55,y:15}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Wing", positioning: "2m left wing.", assignment: "Walk in to freeze X1 & GK, then fire a flat skip to #6.", technique: "Keep ball dry and high so you can skip on one motion." },
+        { id: "O6", label: "#6 Right Wing", positioning: "2m right wing.", assignment: "Catch ready to shoot; if X4 closes out hard, lob cleanly to #3.", technique: "Eyes on near corner before floating the pass to #3." },
+        { id: "O3", label: "#3 Far Right Post", positioning: "2m right post.", assignment: "Hold X5 on your back and finish one-touch.", technique: "Two-hand guide shot — never pull the ball under." }
+      ],
+      defense: [
+        { id: "X4", label: "X4 (Right Wing Def)", positioning: "Right wing lane.", assignment: "Close out under control with LEFT arm up so #6 cannot both shoot and lob.", technique: "Stop 1m short of #6 instead of flying past." }
+      ]
+    }
+  },
+  {
+    id: "pb-42-near-post-lob",
+    isStandard: true,
+    traditionalName: "4-2 Man-Up: Near-Post Pop & Over-the-Top Lob",
+    teamCallName: "Pop-2",
+    category: "6-on-5",
+    side: "offense",
+    formation: "4-2",
+    overallDescription: "When the defense presses #4 and fronts #2 hard, #1 steps out from the wing to open a high-angle lob right over X1's head to #2 popping to the near post.",
+    whenToUse: "Against fronting 5-on-6 defenses that deny flat entry passes to the 2-post.",
+    bestAgainst: "High-fronting bottom defenders.",
+    steps: [
+      {
+        title: "Step 1: #4 Feeds #1 on the Wing",
+        description: "#4 swings to #1 while X1 steps up to press #1 and X5 fronts #2.",
+        ballHolder: "O1",
+        passFrom: "O4",
+        passTo: "O1",
+        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:17}],
+        defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:36,y:28},{id:"X3",num:"X3",x:61,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:44,y:17}]
+      },
+      {
+        title: "Step 2: #2 Spins Off X5's Hip for the Lob",
+        description: "#2 seals X5 high and pops 1m toward the goal line; #1 lofts a touch lob over X1/X5 into #2's hand.",
+        ballHolder: "O2",
+        passFrom: "O1",
+        passTo: "O2",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:16,y:17},{id:"O2",num:"2",x:40,y:13},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:17}],
+        defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:38,y:27},{id:"X3",num:"X3",x:61,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:44,y:18}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Wing", positioning: "2m left wing.", assignment: "Wait for #2 to seal X5 high, then loft a soft lob onto #2's far shoulder.", technique: "High elbow release with backspin." },
+        { id: "O2", label: "#2 Left Post", positioning: "2m left post.", assignment: "Step up into X5's chest, then seal and spin toward the cage.", technique: "Keep one hand free to redirect the lob." }
+      ],
+      defense: [
+        { id: "X5", label: "X5 (Center Bottom)", positioning: "Fronting #2.", assignment: "Never let #2 get behind you on the goal-line side — keep one hip on the goal line.", technique: "Use peripheral vision to track #1's release." }
+      ]
+    }
+  },
+  {
+    id: "pb-42-post-cross",
+    isStandard: true,
+    traditionalName: "4-2 Man-Up: 2-Post Cross (X-Play)",
+    teamCallName: "X-Cross",
+    category: "6-on-5",
+    side: "offense",
+    formation: "4-2",
+    overallDescription: "Both 2m posts (#2 and #3) cross simultaneously in front of the cage, creating a natural rub on X5 and opening an instant pocket pass from #4 or #5.",
+    whenToUse: "Mid-clock 6-on-5 when static 4-2 passing isn't moving the bottom defender.",
+    bestAgainst: "Man-oriented or sticky bottom-post defenders.",
+    steps: [
+      {
+        title: "Step 1: #4 Holds Top — Posts Initiate Cross",
+        description: "#4 holds at 5m while #2 and #3 swim across each other at 2.5m.",
+        ballHolder: "O4",
+        offense: [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:44,y:16},{id:"O3",num:"3",x:56,y:14},{id:"O4",num:"4",x:34,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:16}],
+        defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:62,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:50,y:16}]
+      },
+      {
+        title: "Step 2: #3 Emerges Open on Left Post (#4 → #3)",
+        description: "X5 gets caught in the traffic as #3 pops out on the left post; #4 fires a crisp wet pass for the finish.",
+        ballHolder: "O3",
+        passFrom: "O4",
+        passTo: "O3",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:61,y:15},{id:"O3",num:"3",x:39,y:14},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:86,y:16}],
+        defense: [{id:"X1",num:"X1",x:24,y:18},{id:"X2",num:"X2",x:39,y:27},{id:"X3",num:"X3",x:62,y:28},{id:"X4",num:"X4",x:77,y:18},{id:"X5",num:"X5",x:54,y:16}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O3", label: "#3 Crossing Post", positioning: "Right post -> crossing to Left post.", assignment: "Cut underneath #2 cleanly and pop hips up at the left post.", technique: "Show target hand as soon as you clear midline." },
+        { id: "O4", label: "#4 Left Flat", positioning: "5m left flat.", assignment: "Time your pass to hit #3 the instant they clear X5.", technique: "Keep ball dry until the lane opens." }
+      ],
+      defense: [
+        { id: "X5", label: "X5 (Bottom Center)", positioning: "2m midline.", assignment: "Stay square at midline and hand off the cross instead of chasing one post.", technique: "Communicate loudly with X1 and X4." }
+      ]
+    }
+  },
+  {
+    id: "pb-6m-direct-dump",
+    isStandard: true,
+    traditionalName: "6m Direct Foul: Fake-Shot & Dump to 2m",
+    teamCallName: "Foul-Dump",
+    category: "Free Pass / Timeout",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "When #3 draws a foul right outside 6m, everyone expects a direct shot. #3 loads up on a high eggbeater, draws X3 and X6's eyes, and snaps a quick wet entry to #6 Center.",
+    whenToUse: "Ordinary foul at 6–6.5m when #6 has inside position on X6.",
+    bestAgainst: "Defenses that freeze and put two hands up expecting a direct 6m blast.",
+    steps: [
+      {
+        title: "Step 1: Foul at 6m — #3 Loads Direct Shot",
+        description: "#3 puts the ball in play immediately and raises the ball high as if firing a direct 6m shot.",
+        ballHolder: "O3",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:32,y:35},{id:"X3",num:"X3",x:50,y:37},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
+      },
+      {
+        title: "Step 2: Wet Dump to #6 Center for Sweep Shot",
+        description: "While X3 jumps straight up to block the 6m shot, #3 drops a crisp wet pass onto #6's right hand for a quick turn-and-shoot.",
+        ballHolder: "O6",
+        passFrom: "O3",
+        passTo: "O6",
+        shotTo: { x: 47, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:42},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:49,y:16.5}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:33,y:34},{id:"X3",num:"X3",x:50,y:36},{id:"X4",num:"X4",x:67,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:52,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O3", label: "#3 Point", positioning: "6m center.", assignment: "Sell the direct shot with eyes on the top corner, then snap a wet pass to #6's free shoulder.", technique: "Drop wrist cleanly without telegraphing." },
+        { id: "O6", label: "#6 Center", positioning: "2m center.", assignment: "Seal X6 on your hip the second the foul whistle blows.", technique: "Keep hips horizontal and finish with a quick backhand or sweep." }
+      ],
+      defense: [
+        { id: "X6", label: "X6 (Center Defender)", positioning: "Behind #6.", assignment: "Never relax on a 6m foul — stay heavy on #6's hip to deny the quick dump.", technique: "Keep one hand ready to poke the wet entry." }
+      ]
+    }
+  },
+  {
+    id: "pb-corner-throw-buzzer",
+    isStandard: true,
+    traditionalName: "Corner Throw: Quick-Hitter / Buzzer Beater",
+    teamCallName: "Corner Flash",
+    category: "Free Pass / Timeout",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "On a 2m corner throw with low clock, #1 puts the ball in play immediately while #4 flashes hard into the high slot for an instant catch-and-shoot.",
+    whenToUse: "2m corner throw with 2–5 seconds left on the shot clock or quarter clock.",
+    bestAgainst: "Defenses that get caught watching the corner thrower.",
+    steps: [
+      {
+        title: "Step 1: #1 Sets at 2m Corner — #4 Times Flash",
+        description: "#1 holds at the 2m corner while #4 fakes low and flashes hard toward the 5m slot.",
+        ballHolder: "O1",
+        offense: [{id:"O1",num:"1",x:12,y:15},{id:"O2",num:"2",x:26,y:36},{id:"O3",num:"3",x:48,y:44},{id:"O4",num:"4",x:68,y:32},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:48,y:17}],
+        defense: [{id:"X1",num:"X1",x:19,y:17},{id:"X2",num:"X2",x:30,y:32},{id:"X3",num:"X3",x:48,y:38},{id:"X4",num:"X4",x:68,y:27},{id:"X5",num:"X5",x:78,y:19},{id:"X6",num:"X6",x:48,y:14}]
+      },
+      {
+        title: "Step 2: Crisp Dry Pass to #4 for One-Timer",
+        description: "#1 hits #4 in stride at 5.5m; #4 fires an instant one-touch skip shot before X4 recovers.",
+        ballHolder: "O4",
+        passFrom: "O1",
+        passTo: "O4",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:12,y:15},{id:"O2",num:"2",x:26,y:36},{id:"O3",num:"3",x:48,y:44},{id:"O4",num:"4",x:58,y:36},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:48,y:17}],
+        defense: [{id:"X1",num:"X1",x:19,y:17},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:49,y:38},{id:"X4",num:"X4",x:64,y:28},{id:"X5",num:"X5",x:78,y:19},{id:"X6",num:"X6",x:48,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Corner Thrower", positioning: "2m left corner.", assignment: "Put the ball in play fast and lead #4 dry into their shooting hand.", technique: "Quick release without stepping offside." },
+        { id: "O4", label: "#4 Flash Shooter", positioning: "Right flat -> flashing into slot.", assignment: "Pop hips high on the catch and release immediately.", technique: "Catch with shooting hand already loaded." }
+      ],
+      defense: [
+        { id: "X4", label: "X4 (Flat Defender)", positioning: "Tracking #4.", assignment: "Stay attached to #4's hip on the flash and get your zone-block arm up.", technique: "Never turn your head away from your cutter on a corner throw." }
+      ]
+    }
+  },
+  {
+    id: "pb-hc-wing-drive",
+    isStandard: true,
+    traditionalName: "6-on-6 Offense: Inside-Water Wing Drive",
+    teamCallName: "Jet Drive",
+    category: "half-court",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "Classic front-court drive play: #2 passes to #3 while #1 wins inside water against a high-pressing X1 and drives straight to the left post for a wet pass or exclusion.",
+    whenToUse: "Whenever X1 overplays the passing lane on the wing.",
+    bestAgainst: "Tight man-to-man press defenses.",
+    steps: [
+      {
+        title: "Step 1: #2 Swings to #3 — #1 Sets Up Press",
+        description: "#2 passes up to #3 at the point while #1 takes one step out to bait X1 high.",
+        ballHolder: "O3",
+        passFrom: "O2",
+        passTo: "O3",
+        offense: [{id:"O1",num:"1",x:15,y:24},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:22},{id:"O6",num:"6",x:54,y:17}],
+        defense: [{id:"X1",num:"X1",x:19,y:26},{id:"X2",num:"X2",x:32,y:36},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:68,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:54,y:13.5}]
+      },
+      {
+        title: "Step 2: #1 Explodes Inside Water & Finishes",
+        description: "#1 hooks inside water past X1 toward the left post; #3 delivers a soft wet lead pass for an easy finish or 5m/exclusion.",
+        ballHolder: "O1",
+        passFrom: "O3",
+        passTo: "O1",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:24,y:36},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:22},{id:"O6",num:"6",x:58,y:17}],
+        defense: [{id:"X1",num:"X1",x:28,y:19},{id:"X2",num:"X2",x:30,y:34},{id:"X3",num:"X3",x:49,y:39},{id:"X4",num:"X4",x:68,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:57,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Wing Driver", positioning: "Left wing -> slashing to left post.", assignment: "Gain inside water on X1 and sprint hard to 2.5m.", technique: "Keep hips on top of the water and never slow down before the catch." },
+        { id: "O3", label: "#3 Point Passer", positioning: "Point 6m.", assignment: "Lead #1 with a wet pass 1m ahead of their inside hand.", technique: "High-hip release with eyes scanning the left post." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Wing Defender)", positioning: "Pressing #1.", assignment: "Stay on the goal-side hip — never let #1 cross your face into inside water.", technique: "Flip onto stomach immediately if beaten and avoid pulling back (exclusion)." }
+      ]
+    }
+  },
+  {
+    id: "pb-hc-center-kickout",
+    isStandard: true,
+    traditionalName: "6-on-6 Offense: 3-to-6 Center Entry & Kick-Out",
+    teamCallName: "Inside-Out",
+    category: "half-court",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "Feeding #6 Center collapses the defense into a double-team. #6 immediately kicks the ball back out to the unguarded perimeter shooter (#4) for a clean 5m walk-in shot.",
+    whenToUse: "Against crash-happy defenses that automatically double #6 on every entry.",
+    bestAgainst: "Aggressive M-drop and crash-to-set teams.",
+    steps: [
+      {
+        title: "Step 1: Wet Entry from #3 to #6 Center",
+        description: "#3 delivers a clean wet pass into #6 Center, immediately triggering X4 to crash down onto #6.",
+        ballHolder: "O6",
+        passFrom: "O3",
+        passTo: "O6",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:33,y:34},{id:"X3",num:"X3",x:50,y:39},{id:"X4",num:"X4",x:60,y:25},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
+      },
+      {
+        title: "Step 2: Quick Kick-Out (#6 → #4) for Open 5m Shot",
+        description: "#6 feels X4 crashing from the right flat and pops a crisp kick-out pass to #4 for a wide-open perimeter finish.",
+        ballHolder: "O4",
+        passFrom: "O6",
+        passTo: "O4",
+        shotTo: { x: 54, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:68,y:34},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:34,y:34},{id:"X3",num:"X3",x:50,y:38},{id:"X4",num:"X4",x:62,y:26},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O6", label: "#6 Center", positioning: "2m center.", assignment: "Protect the ball on the crash, read which flat defender dropped, and kick out fast.", technique: "Keep ball dry away from the crasher's reaching hand." },
+        { id: "O4", label: "#4 Right Flat", positioning: "Right flat -> stepping into 5m.", assignment: "Step 1m closer with hips up as soon as X4 crashes so you can shoot on the catch.", technique: "One-step elevation into a high-corner finish." }
+      ],
+      defense: [
+        { id: "X4", label: "X4 (Crash Defender)", positioning: "Dropping off #4.", assignment: "If #6 keeps control, sprint back out immediately with arms high to contest #4.", technique: "Two explosive strokes back out into a zone block." }
+      ]
+    }
+  },
+  {
+    id: "pb-hc-pick-roll-2",
+    isStandard: true,
+    traditionalName: "6-on-6 Offense: Pick-and-Roll at the 2-Spot",
+    teamCallName: "2-Roll",
+    category: "half-court",
+    side: "offense",
+    formation: "3-3",
+    overallDescription: "#3 sets a high perimeter pick on X2, freeing #2 to walk into the middle for a high-percentage 5m shot or dump to #3 rolling inside.",
+    whenToUse: "Against tight press teams that struggle with perimeter switches.",
+    bestAgainst: "Strict man-to-man press defenses.",
+    steps: [
+      {
+        title: "Step 1: #3 Sets Pick for #2 Ball-Carrier",
+        description: "#2 dribbles toward the middle as #3 holds stationary water on X2's inside hip.",
+        ballHolder: "O2",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:34,y:40},{id:"O3",num:"3",x:44,y:38},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:54,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:37,y:36},{id:"X3",num:"X3",x:48,y:36},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:54,y:13.5}]
+      },
+      {
+        title: "Step 2: #2 Walks Into Open Slot & Fires",
+        description: "X2 gets caught on the pick; #2 walks cleanly into the 5m slot and shoots before X3 can recover.",
+        ballHolder: "O2",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:45,y:34},{id:"O3",num:"3",x:39,y:28},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:56,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:38,y:34},{id:"X3",num:"X3",x:49,y:34},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:55,y:13.5}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O2", label: "#2 Ball-Carrier", positioning: "Left flat -> driving middle.", assignment: "Brush shoulder-to-shoulder off #3's pick and elevate immediately.", technique: "Keep head up to read whether X3 switches." },
+        { id: "O3", label: "#3 Screener", positioning: "Point -> rolling to 3m.", assignment: "Hold legal stationary water, then roll inside if X3 jumps #2.", technique: "Keep hands above water on contact." }
+      ],
+      defense: [
+        { id: "X3", label: "X3 (Help Defender)", positioning: "Point.", assignment: "Call 'SWITCH!' early and step directly into #2's shooting lane.", technique: "Stay balanced so you can block #2's shot." }
+      ]
+    }
+  },
+  {
+    id: "pb-hc-double-post",
+    isStandard: true,
+    traditionalName: "6-on-6 Offense: Double-Post Split Offense",
+    teamCallName: "Twin Towers",
+    category: "half-court",
+    side: "offense",
+    formation: "4-2",
+    overallDescription: "Bringing a second attacker into 2m creates a 4-2 double-post look in 6-on-6, neutralizing a single 2m drop and forcing the defense to cover two inside sealers at once.",
+    whenToUse: "When the opponent's 3-drop or M-drop is shutting down your single 2m center.",
+    bestAgainst: "Heavy single-center drop defenses.",
+    steps: [
+      {
+        title: "Step 1: #1 Drives In to Form Double Post",
+        description: "#1 slides into the left post alongside #6 on the right post, stretching X6 and forcing a second defender deep.",
+        ballHolder: "O4",
+        offense: [{id:"O1",num:"1",x:38,y:17},{id:"O2",num:"2",x:18,y:25},{id:"O3",num:"3",x:36,y:40},{id:"O4",num:"4",x:64,y:40},{id:"O5",num:"5",x:82,y:25},{id:"O6",num:"6",x:62,y:17}],
+        defense: [{id:"X1",num:"X1",x:39,y:14},{id:"X2",num:"X2",x:23,y:24},{id:"X3",num:"X3",x:38,y:34},{id:"X4",num:"X4",x:62,y:34},{id:"X5",num:"X5",x:77,y:24},{id:"X6",num:"X6",x:61,y:14}]
+      },
+      {
+        title: "Step 2: Wet Feed to Weak-Side Post (#4 → #1)",
+        description: "#4 looks right at #6, then snaps a crisp wet entry to #1 sealing X1 on the left post.",
+        ballHolder: "O1",
+        passFrom: "O4",
+        passTo: "O1",
+        shotTo: { x: 46, y: 6.5 },
+        offense: [{id:"O1",num:"1",x:40,y:16},{id:"O2",num:"2",x:18,y:25},{id:"O3",num:"3",x:36,y:39},{id:"O4",num:"4",x:64,y:39},{id:"O5",num:"5",x:82,y:25},{id:"O6",num:"6",x:62,y:17}],
+        defense: [{id:"X1",num:"X1",x:42,y:14},{id:"X2",num:"X2",x:24,y:24},{id:"X3",num:"X3",x:39,y:32},{id:"X4",num:"X4",x:62,y:33},{id:"X5",num:"X5",x:77,y:24},{id:"X6",num:"X6",x:61,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Post", positioning: "Left post 2.5m.", assignment: "Seal X1 on your inside hip and demand the wet pass.", technique: "Keep wide eggbeater base and high target hand." },
+        { id: "O4", label: "#4 Right Flat", positioning: "Right flat 5m.", assignment: "Read which post has cleaner inside water and feed immediately.", technique: "Look off the help defender before passing." }
+      ],
+      defense: [
+        { id: "X3", label: "X3 (Top Help)", positioning: "Left perimeter.", assignment: "Drop into the seam between #3 and #1 to deter the cross-entry.", technique: "Keep hips angled to see both posts." }
+      ]
+    }
+  },
+  {
+    id: "pb-counter-2on1-outlet",
+    isStandard: true,
+    traditionalName: "Counterattack: 2-on-1 Goalie Outlet Finish",
+    teamCallName: "Rocket 2-1",
+    category: "counterattack",
+    side: "offense",
+    formation: "counter",
+    overallDescription: "Fast 2-on-1 transition launched off a goalkeeper save. Wide lane spacing forces the lone defender to commit to one attacker, creating an automatic dump-and-score.",
+    whenToUse: "Immediately after a goalkeeper block or perimeter steal.",
+    bestAgainst: "Slow-recovering offenses caught deep at 2m.",
+    steps: [
+      {
+        title: "Step 1: Goalie Outlets to #2 Sprinting Left Lane",
+        description: "#2 sprints wide left while #4 sprints wide right, stretching the lone defender X3 across the middle.",
+        ballHolder: "O2",
+        offense: [{id:"O2",num:"2",x:28,y:44},{id:"O4",num:"4",x:72,y:42}],
+        defense: [{id:"X3",num:"X3",x:46,y:34}]
+      },
+      {
+        title: "Step 2: Draw X3 & Zip Across to #4 for the Finish",
+        description: "#2 attacks straight at the left post to commit X3, then snaps a crisp dry pass across to #4 for a 1-on-0 finish.",
+        ballHolder: "O4",
+        passFrom: "O2",
+        passTo: "O4",
+        shotTo: { x: 54, y: 6.5 },
+        offense: [{id:"O2",num:"2",x:34,y:26},{id:"O4",num:"4",x:64,y:22}],
+        defense: [{id:"X3",num:"X3",x:40,y:24}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O2", label: "#2 Left Carrier", positioning: "Left lane attacking 4m.", assignment: "Force X3 to commit fully before releasing the pass to #4.", technique: "Pick up the ball cleanly at 5m with eyes on X3." },
+        { id: "O4", label: "#4 Weak-Side Finisher", positioning: "Right lane cutting at 45°.", assignment: "Stay wide until 5m, then angle toward the right post for a one-touch finish.", technique: "Keep hips high on the catch — don't sink!" }
+      ],
+      defense: [
+        { id: "X3", label: "X3 (Lone Back Defender)", positioning: "Center 5m.", assignment: "Fake at #2 to slow the drive, then stay in the passing lane to force a tough angle.", technique: "Never foul from behind in a 2-on-1 (penalty!)." }
+      ]
+    }
+  },
+  {
+    id: "pb-def-24-slough",
+    isStandard: true,
+    traditionalName: "Team Defense: 2-4 Slough & Crash on 2m",
+    teamCallName: "2-4 Wall",
+    category: "defense",
+    side: "defense",
+    formation: "3-3",
+    overallDescription: "Both flat defenders (X2 and X4) drop deep into the 2m passing lanes to shut down a dominant center, forming a synchronized team zone-block wall on perimeter shots.",
+    whenToUse: "Against teams with an elite 2m center and average perimeter shooting.",
+    bestAgainst: "Center-heavy half-court offenses.",
+    steps: [
+      {
+        title: "Step 1: X2 & X4 Slough Deep Into 2m Lanes",
+        description: "As #3 holds the ball at the point, X2 and X4 drop back to 3m to surround #6 Center and take away every wet entry.",
+        ballHolder: "O3",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:42,y:23},{id:"X3",num:"X3",x:50,y:37},{id:"X4",num:"X4",x:58,y:23},{id:"X5",num:"X5",x:79,y:20},{id:"X6",num:"X6",x:50,y:13.5}]
+      },
+      {
+        title: "Step 2: Ball Swings to #2 — X2 Explodes Out to Zone Block",
+        description: "When #3 swings to #2, X2 explodes out with 2 hard strokes and locks their RIGHT arm straight up to seal the near corner while GK takes far corner.",
+        ballHolder: "O2",
+        passFrom: "O3",
+        passTo: "O2",
+        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:29,y:37},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:35,y:30},{id:"X3",num:"X3",x:48,y:36},{id:"X4",num:"X4",x:58,y:22},{id:"X5",num:"X5",x:79,y:20},{id:"X6",num:"X6",x:50,y:13.5}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O2", label: "#2 Left Flat", positioning: "Left flat 5m.", assignment: "Walk in aggressively to punish X2's drop and shoot high corner.", technique: "Elevate before X2 can set their hips." }
+      ],
+      defense: [
+        { id: "X2", label: "X2 (Left Flat Dropper)", positioning: "3m lane -> closing out to #2.", assignment: "Deny #6 entry, then explode out on the pass flight and lock your RIGHT arm up.", technique: "Never lunge sideways — pop straight up at 12 o'clock." },
+        { id: "X4", label: "X4 (Right Flat Dropper)", positioning: "3m weak-side lane.", assignment: "Hold the 2m help while X2 recovers out to the ball.", technique: "Keep hips angled 45° to see both #6 and #4." }
+      ]
+    }
+  },
+  {
+    id: "pb-def-press-12-steal",
+    isStandard: true,
+    traditionalName: "Team Defense: Press & Steal on the 1–2 Lane",
+    teamCallName: "Trap 1-2",
+    category: "defense",
+    side: "defense",
+    formation: "3-3",
+    overallDescription: "High-energy full press that forces the ball onto the left wing (#1) and anticipates the bail-out pass back up to #2 for an instant transition steal.",
+    whenToUse: "When trailing late or facing a team that gets rattled by tight perimeter pressure.",
+    bestAgainst: "Teams with slow ball-handlers on the wings.",
+    steps: [
+      {
+        title: "Step 1: Full Press Pins #1 on the Left Wing",
+        description: "X1 presses tight on #1's strong shoulder while X2 sits right in the passing lane between #1 and #2.",
+        ballHolder: "O1",
+        offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:18,y:22},{id:"X2",num:"X2",x:25,y:33},{id:"X3",num:"X3",x:48,y:42},{id:"X4",num:"X4",x:70,y:36},{id:"X5",num:"X5",x:81,y:21},{id:"X6",num:"X6",x:50,y:14}]
+      },
+      {
+        title: "Step 2: X2 Jumps the Bail-Out Pass & Launches Counter",
+        description: "As #1 tries to lob back out to #2 under pressure, X2 explodes into the lane, steals the pass, and sprints the other way.",
+        ballHolder: "X2",
+        passFrom: "O1",
+        passTo: "X2",
+        offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:29,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:50,y:17}],
+        defense: [{id:"X1",num:"X1",x:18,y:22},{id:"X2",num:"X2",x:23,y:31},{id:"X3",num:"X3",x:48,y:43},{id:"X4",num:"X4",x:70,y:37},{id:"X5",num:"X5",x:81,y:21},{id:"X6",num:"X6",x:50,y:14}]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Pressed Wing", positioning: "Left wing.", assignment: "Create space with a quick leg-drive away from X1 before passing — never throw soft passes up the line.", technique: "Keep ball protected on outside hip." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Ball Presser)", positioning: "Chest-to-chest on #1.", assignment: "Take away the easy entry to #6 and force #1 to pick up the ball.", technique: "Active hips — no reaching fouls." },
+        { id: "X2", label: "X2 (Lane Hawk)", positioning: "Shaded between #1 and #2.", assignment: "Read #1's eyes and explode through the pass the instant they wind up.", technique: "Push off hard with hips already turned up-pool." }
+      ]
+    }
   }
 ];
 
