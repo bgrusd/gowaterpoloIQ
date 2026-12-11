@@ -580,64 +580,78 @@ Return STRICT JSON (no markdown fences):
 }
 `.trim();
 
-  const { data, provider } = await callGeminiGenerateContent({
-    apiKey,
-    model,
-    projectId: options.projectId,
-    payload: {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" } },
-            { text: prompt }
-          ]
+  let rawText = "";
+  let provider = "gemini-api";
+  try {
+    const res = await callGeminiGenerateContent({
+      apiKey,
+      model,
+      projectId: options.projectId,
+      payload: {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" } },
+              { text: prompt }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 16384
         }
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        maxOutputTokens: 16384
       }
+    });
+    provider = res.provider || provider;
+    rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+      .replace(/```json|```/g, "")
+      .trim();
+    if (!rawText) throw new Error(`Gemini (${model}) returned an empty tactical timeline.`);
+
+    const parsed = JSON.parse(rawText);
+    const keyframes = (parsed.keyframes || [])
+      .map(kf => {
+        const offense = sanitizePlayerList(kf.offense, "O");
+        const defense = sanitizePlayerList(kf.defense, "X");
+        if (!offense || !defense) return null;
+        return {
+          tSec: Math.max(0, Number(kf.tSec || 0)),
+          formation: String(kf.formation || "Half-Court"),
+          defenseScheme: String(kf.defenseScheme || "Press / Zone"),
+          ballHolder: String(kf.ballHolder || offense[0].id),
+          callout: String(kf.callout || ""),
+          offense,
+          defense
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.tSec - b.tSec);
+
+    if (!keyframes.length) {
+      throw new Error(`Gemini (${model}) did not return valid tactical keyframes for "${video.title}".`);
     }
-  });
 
-  const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
-    .replace(/```json|```/g, "")
-    .trim();
-  if (!rawText) throw new Error(`Gemini (${model}) returned an empty tactical timeline.`);
-
-  const parsed = JSON.parse(rawText);
-  const keyframes = (parsed.keyframes || [])
-    .map(kf => {
-      const offense = sanitizePlayerList(kf.offense, "O");
-      const defense = sanitizePlayerList(kf.defense, "X");
-      if (!offense || !defense) return null;
+    return {
+      videoId: video.videoId,
+      youtubeUrl: video.youtubeUrl,
+      title: video.title,
+      aiMode: "live-gemini",
+      aiProvider: provider,
+      modelUsed: model,
+      keyframes
+    };
+  } catch (err) {
+    if (options.allowDemo) {
+      const demo = buildDemoTacticalTimeline(video);
       return {
-        tSec: Math.max(0, Number(kf.tSec || 0)),
-        formation: String(kf.formation || "Half-Court"),
-        defenseScheme: String(kf.defenseScheme || "Press / Zone"),
-        ballHolder: String(kf.ballHolder || offense[0].id),
-        callout: String(kf.callout || ""),
-        offense,
-        defense
+        ...demo,
+        liveError: err.message,
+        note: `Live Gemini video timeline failed (${err.message}). Showing demo key-play breakdown so you can still scrub & test.`
       };
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.tSec - b.tSec);
-
-  if (!keyframes.length) {
-    throw new Error(`Gemini (${model}) did not return valid tactical keyframes for "${video.title}".`);
+    }
+    throw err;
   }
-
-  return {
-    videoId: video.videoId,
-    youtubeUrl: video.youtubeUrl,
-    title: video.title,
-    aiMode: "live-gemini",
-    aiProvider: provider,
-    modelUsed: model,
-    keyframes
-  };
 }
 
 /**

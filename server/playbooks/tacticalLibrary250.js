@@ -25,9 +25,35 @@ const OFF_LABELS_33 = {
   O4: "#4 Right Flat", O5: "#5 Right Wing", O6: "#6 Center"
 };
 const OFF_LABELS_42 = {
-  O1: "#1 Left Wing", O2: "#2 Left Flat", O3: "#3 Right Flat",
-  O4: "#4 Right Wing", O5: "#5 Left Post", O6: "#6 Right Post"
+  O1: "#1 Left Wing", O2: "#2 Left Post", O3: "#3 Right Post",
+  O4: "#4 Left Flat", O5: "#5 Right Flat", O6: "#6 Right Wing"
 };
+// Standard USA Water Polo 4-2 Man-Up numbering remap:
+// 1 = Left Wing, 2 = Left Post (near 1), 3 = Right Post (far), 4 = Left Flat, 5 = Right Flat, 6 = Right Wing
+const US_42_REMAP = { O1: "O1", O5: "O2", O6: "O3", O2: "O4", O3: "O5", O4: "O6" };
+function remap42TextNums(str) {
+  if (!str) return str;
+  return String(str)
+    .replace(/#2\b/g, "__US4__").replace(/#3\b/g, "__US5__").replace(/#4\b/g, "__US6__")
+    .replace(/#5\b/g, "__US2__").replace(/#6\b/g, "__US3__")
+    .replace(/__US2__/g, "#2").replace(/__US3__/g, "#3")
+    .replace(/__US4__/g, "#4").replace(/__US5__/g, "#5").replace(/__US6__/g, "#6");
+}
+function remap42Players(list) {
+  return (list || []).map(p => {
+    const nid = US_42_REMAP[p.id] || p.id;
+    return { ...p, id: nid, num: nid.startsWith("O") ? nid.slice(1) : p.num };
+  }).sort((a, b) => Number(a.num) - Number(b.num));
+}
+function remap42Events(events) {
+  return (events || []).map(ev => {
+    const c = { ...ev };
+    if (c.holder && US_42_REMAP[c.holder]) c.holder = US_42_REMAP[c.holder];
+    if (c.from && US_42_REMAP[c.from]) c.from = US_42_REMAP[c.from];
+    if (c.to && US_42_REMAP[c.to]) c.to = US_42_REMAP[c.to];
+    return c;
+  });
+}
 const DEF_LABELS = {
   X1: "X1 (Left Wing Def)", X2: "X2 (Left Flat Def)", X3: "X3 (Point / Middle Def)",
   X4: "X4 (Right Flat Def)", X5: "X5 (Right Wing / Bottom Def)", X6: "X6 (2m Center Def)",
@@ -389,7 +415,7 @@ const PLAY_FAMILIES = [
     reveal: {
       offenseEnd: [{id:"O1",num:"1",x:24,y:20},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:49,y:17}],
       defenseEnd: [{id:"X1",num:"X1",x:33,y:20},{id:"X2",num:"X2",x:30,y:32},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}],
-      ballEvents: [{t:0,holder:"O4"},{t:0.12,from:"O4",to:"O3",duration:0.22},{t:0.38,from:"O3",to:"O1",duration:0.26},{t:0.68,from:"O1",toPoint:{x:46,y:6.5},duration:0.24,isShot:true}],
+      ballEvents: [{t:0,holder:"O4",pump:true},{t:0.22,from:"O4",to:"O1",duration:0.34},{t:0.66,from:"O1",toPoint:{x:46,y:6.5},duration:0.24,isShot:true}],
       highlightZone: {x:21,y:20,r:9.5,label:"Abandoned Wing"}
     }
   },
@@ -1553,6 +1579,45 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   const coachingNote = mirrored ? swapTextDirections(fam.coachingNote) : fam.coachingNote;
   const freezeSec = Number((ctxMeta.freezeBase + ((seqNum * 7) % 180)).toFixed(1));
 
+  let finalBuildup = buildup;
+  let finalReveal = reveal;
+  let finalCarrier = ballCarrierAtFreeze;
+  let finalCorrect = correctTargetId;
+  let finalContext = context;
+  let finalDefOpts = defenseOptions;
+  let finalWrongReasons = wrongReasons;
+  let finalWhy = whyExplanation;
+  let finalSummary = actualPlaySummary;
+  let finalNote = coachingNote;
+
+  // Apply Standard USA Water Polo 4-2 Man-Up numbering (1=Left Wing, 2=Left Post, 3=Right Post, 4=Left Flat, 5=Right Flat, 6=Right Wing)
+  if (fam.formation === "4-2") {
+    finalBuildup = {
+      ...buildup,
+      offenseStart: remap42Players(buildup.offenseStart),
+      offenseFreeze: remap42Players(buildup.offenseFreeze),
+      ballEvents: remap42Events(buildup.ballEvents)
+    };
+    finalReveal = {
+      ...reveal,
+      offenseEnd: remap42Players(reveal.offenseEnd),
+      ballEvents: remap42Events(reveal.ballEvents)
+    };
+    finalCarrier = US_42_REMAP[ballCarrierAtFreeze] || ballCarrierAtFreeze;
+    finalCorrect = US_42_REMAP[correctTargetId] || correctTargetId;
+    finalContext = remap42TextNums(context);
+    finalDefOpts = defenseOptions.map(o => ({ ...o, label: remap42TextNums(o.label) }));
+    const remappedWr = {};
+    for (const [k, v] of Object.entries(wrongReasons || {})) {
+      remappedWr[US_42_REMAP[k] || k] = remap42TextNums(v);
+    }
+    finalWrongReasons = remappedWr;
+    finalWhy = remap42TextNums(whyExplanation);
+    finalSummary = remap42TextNums(actualPlaySummary);
+    finalNote = remap42TextNums(coachingNote);
+  }
+  const finalTargetOptions = buildTargetOptions(fam.formation, fam.side, finalBuildup.offenseFreeze, finalBuildup.defenseFreeze, finalCarrier);
+
   return {
     id,
     status: "published",
@@ -1565,24 +1630,24 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
     source: `${ctxMeta.label} — Tactical Playbook`,
     shotClockStart,
     shotClockFreeze,
-    ballCarrierAtFreeze,
+    ballCarrierAtFreeze: finalCarrier,
     youtubeVideoId: ctxMeta.videoId,
     youtubeUrl: `https://www.youtube.com/watch?v=${ctxMeta.videoId}`,
     filmFreezeSec: freezeSec,
     revealEndSec: Number((freezeSec + 3.0).toFixed(1)),
-    context,
+    context: finalContext,
     question: fam.question,
-    correctTargetId,
-    targetOptions,
-    wrongReasons,
+    correctTargetId: finalCorrect,
+    targetOptions: finalTargetOptions,
+    wrongReasons: finalWrongReasons,
     correctDefenseId: fam.correctDefenseId,
-    defenseOptions,
-    keywords: [fam.category, fam.side, fam.formation, correctTargetId.toLowerCase()],
-    whyExplanation,
-    actualPlaySummary,
-    coachingNote,
-    buildup,
-    reveal
+    defenseOptions: finalDefOpts,
+    keywords: [fam.category, fam.side, fam.formation, finalCorrect.toLowerCase()],
+    whyExplanation: finalWhy,
+    actualPlaySummary: finalSummary,
+    coachingNote: finalNote,
+    buildup: finalBuildup,
+    reveal: finalReveal
   };
 }
 

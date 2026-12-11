@@ -16,19 +16,19 @@ const DB_FILE = path.join(DATA_DIR, "store.json");
 
 export const TACTICAL_2D_TEMPLATES = {
   "6on5-weak-post": {
-    ballCarrierAtFreeze: "O3",
+    ballCarrierAtFreeze: "O5",
     buildup: {
       duration: 2.8,
-      offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:32,y:36},{id:"O3",num:"3",x:66,y:37},{id:"O4",num:"4",x:86,y:16},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:61,y:15}],
-      offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:35},{id:"O3",num:"3",x:65,y:34},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:37,y:14},{id:"O6",num:"6",x:62,y:15}],
+      offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:61,y:15},{id:"O4",num:"4",x:32,y:36},{id:"O5",num:"5",x:66,y:37},{id:"O6",num:"6",x:86,y:16}],
+      offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:37,y:14},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:35},{id:"O5",num:"5",x:65,y:34},{id:"O6",num:"6",x:86,y:15}],
       defenseStart: [{id:"X1",num:"X1",x:22,y:19},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:60,y:27},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:46,y:16}],
       defenseFreeze: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:43,y:29},{id:"X3",num:"X3",x:64,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:59,y:15}],
-      ballEvents: [{t:0,holder:"O2"},{t:0.45,from:"O2",to:"O3",duration:0.35},{t:0.85,holder:"O3"}]
+      ballEvents: [{t:0,holder:"O4"},{t:0.45,from:"O4",to:"O5",duration:0.35},{t:0.85,holder:"O5"}]
     },
     reveal: {
-      offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:34,y:34},{id:"O3",num:"3",x:64,y:33},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:39,y:13},{id:"O6",num:"6",x:63,y:15}],
+      offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:13},{id:"O3",num:"3",x:63,y:15},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:64,y:33},{id:"O6",num:"6",x:86,y:15}],
       defenseEnd: [{id:"X1",num:"X1",x:33,y:18},{id:"X2",num:"X2",x:46,y:22},{id:"X3",num:"X3",x:64,y:30},{id:"X4",num:"X4",x:75,y:18},{id:"X5",num:"X5",x:48,y:15}],
-      ballEvents: [{t:0,holder:"O3",pump:true},{t:0.28,from:"O3",to:"O5",duration:0.28},{t:0.68,from:"O5",toPoint:{x:46,y:6.5},duration:0.22,isShot:true}],
+      ballEvents: [{t:0,holder:"O5",pump:true},{t:0.28,from:"O5",to:"O2",duration:0.28},{t:0.68,from:"O2",toPoint:{x:46,y:6.5},duration:0.22,isShot:true}],
       highlightZone: {x:38,y:14,r:9,label:"Open Weak Post"}
     }
   },

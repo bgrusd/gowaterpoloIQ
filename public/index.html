@@ -1511,37 +1511,38 @@
   const DEFAULT_DRILLS = [
     {
       id: "wp-6on5-weak-post", title: "4-2 Man-Up: Weak-Side Post Split", category: "6-on-5", pillar: "6-on-5 Powerplay",
+      formation: "4-2",
       source: "Olympic 6-on-5 Film", shotClockStart: 17, shotClockFreeze: 14,
-      context: "4-2 powerplay. Ball swings from 2-spot to 3-spot (right flat). Watch how weak-side bottom defender (X5) shifts as the ball crosses midline.",
+      context: "4-2 powerplay (USA numbering: 1-2-3 on 2m, 4-5-6 on perimeter). Ball swings from #4 (left flat) to #5 (right flat). Watch how weak-side bottom defender (X5) shifts as the ball crosses midline.",
       question: "Where is the open pass, and what is the defense giving up?",
-      ballCarrierAtFreeze: "O3", correctTargetId: "O5",
+      ballCarrierAtFreeze: "O5", correctTargetId: "O2",
       targetOptions: [
-        { id: "O5", label: "Left Post (#5) — Cross-cage post feed" },
-        { id: "O6", label: "Right Post (#6) — Strong-side post" },
-        { id: "O4", label: "Right Wing (#4) — Dump to 2m wing" },
-        { id: "O3", label: "Right Flat (#3) — Outside shot" }
+        { id: "O2", label: "Left Post (#2) — Cross-cage post feed" },
+        { id: "O3", label: "Right Post (#3) — Strong-side post" },
+        { id: "O6", label: "Right Wing (#6) — Dump to 2m wing" },
+        { id: "O5", label: "Right Flat (#5) — Outside shot" }
       ],
       correctDefenseId: "weak_post",
       defenseOptions: [
-        { id: "weak_post", label: "Weak-side 2m post — X5 shifted early to front strong post (#6)" },
-        { id: "near_wing", label: "Strong-side wing — X4 dropped too deep" },
+        { id: "weak_post", label: "Weak-side 2m post (#2) — X5 shifted early to front strong post (#3)" },
+        { id: "near_wing", label: "Strong-side wing (#6) — X4 dropped too deep" },
         { id: "high_middle", label: "Uncontested 5m lane — X3 failed to close out" }
       ],
-      keywords: ["weak", "post", "5", "cross", "shift", "x5"],
-      actualPlaySummary: "#3 pumps high to pin the keeper near-post, then fires a crisp pass across to #5 on the weak-side 2m post for an instant bar-in finish.",
-      coachingNote: "On 4-2 man-up, always read the weak-side bottom defender (X5) as the ball crosses midline.",
+      keywords: ["weak", "post", "2", "cross", "shift", "x5"],
+      actualPlaySummary: "#5 pumps high to pin the keeper near-post, then fires a crisp pass across to #2 on the weak-side 2m post for an instant bar-in finish.",
+      coachingNote: "On 4-2 man-up (USA numbering: 1-2-3 on 2m, 4-5-6 on top/wings), read the weak-side bottom defender (X5) as the ball crosses midline.",
       buildup: {
         duration: 2.8,
-        offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:32,y:36},{id:"O3",num:"3",x:66,y:37},{id:"O4",num:"4",x:86,y:16},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:61,y:15}],
-        offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:35},{id:"O3",num:"3",x:65,y:34},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:37,y:14},{id:"O6",num:"6",x:62,y:15}],
+        offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:61,y:15},{id:"O4",num:"4",x:32,y:36},{id:"O5",num:"5",x:66,y:37},{id:"O6",num:"6",x:86,y:16}],
+        offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:37,y:14},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:35},{id:"O5",num:"5",x:65,y:34},{id:"O6",num:"6",x:86,y:15}],
         defenseStart: [{id:"X1",num:"X1",x:22,y:19},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:60,y:27},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:46,y:16}],
         defenseFreeze: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:43,y:29},{id:"X3",num:"X3",x:64,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:59,y:15}],
-        ballEvents: [{t:0,holder:"O2"},{t:0.45,from:"O2",to:"O3",duration:0.35},{t:0.85,holder:"O3"}]
+        ballEvents: [{t:0,holder:"O4"},{t:0.45,from:"O4",to:"O5",duration:0.35},{t:0.85,holder:"O5"}]
       },
       reveal: {
-        offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:34,y:34},{id:"O3",num:"3",x:64,y:33},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:39,y:13},{id:"O6",num:"6",x:63,y:15}],
+        offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:13},{id:"O3",num:"3",x:63,y:15},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:64,y:33},{id:"O6",num:"6",x:86,y:15}],
         defenseEnd: [{id:"X1",num:"X1",x:33,y:18},{id:"X2",num:"X2",x:46,y:22},{id:"X3",num:"X3",x:64,y:30},{id:"X4",num:"X4",x:75,y:18},{id:"X5",num:"X5",x:48,y:15}],
-        ballEvents: [{t:0,holder:"O3",pump:true},{t:0.28,from:"O3",to:"O5",duration:0.28},{t:0.68,from:"O5",toPoint:{x:46,y:6.5},duration:0.22,isShot:true}],
+        ballEvents: [{t:0,holder:"O5",pump:true},{t:0.28,from:"O5",to:"O2",duration:0.28},{t:0.68,from:"O2",toPoint:{x:46,y:6.5},duration:0.22,isShot:true}],
         highlightZone: {x:38,y:14,r:9,label:"Open Weak Post"}
       }
     },
@@ -1636,8 +1637,8 @@
         { id: "middle_drive", label: "Point open — X3 dropped into M-zone" }
       ],
       keywords: ["crash", "slough", "1", "left wing", "weak", "swing", "x1"],
-      actualPlaySummary: "#4 snaps a rapid reversal through #3 to #1 on the left wing, who walks in untouched before X1 can swim back out.",
-      coachingNote: "Punish wing crashes with rapid horizontal ball movement across the perimeter to the abandoned side.",
+      actualPlaySummary: "#4 snaps a direct cross-cage skip pass to #1 on the abandoned left wing, who walks in untouched before X1 can swim back out.",
+      coachingNote: "Punish wing crashes with a direct skip pass across to the abandoned side.",
       buildup: {
         duration: 2.8,
         offenseStart: [{id:"O1",num:"1",x:16,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:50,y:18}],
@@ -1649,7 +1650,7 @@
       reveal: {
         offenseEnd: [{id:"O1",num:"1",x:24,y:20},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:49,y:17}],
         defenseEnd: [{id:"X1",num:"X1",x:31,y:20},{id:"X2",num:"X2",x:30,y:32},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}],
-        ballEvents: [{t:0,holder:"O4"},{t:0.12,from:"O4",to:"O3",duration:0.22},{t:0.38,from:"O3",to:"O1",duration:0.26},{t:0.68,from:"O1",toPoint:{x:46,y:6.5},duration:0.24,isShot:true}],
+        ballEvents: [{t:0,holder:"O4",pump:true},{t:0.22,from:"O4",to:"O1",duration:0.34},{t:0.66,from:"O1",toPoint:{x:46,y:6.5},duration:0.24,isShot:true}],
         highlightZone: {x:21,y:20,r:9.5,label:"Abandoned 1-Spot"}
       }
     },
@@ -1763,37 +1764,38 @@
     },
     {
       id: "wp-6on5-pocket-kick", title: "6-on-5 Late Clock: Kick-Out to 5m Flat Shooter", category: "6-on-5", pillar: "6-on-5 Powerplay",
+      formation: "4-2",
       source: "Olympic Late-Exclusion Read", shotClockStart: 9, shotClockFreeze: 6,
-      context: "6 seconds left on exclusion in 4-2 man-up. Ball reaches Right Wing (#4). Bottom defenders front posts hard and X2 sinks low.",
+      context: "6 seconds left on exclusion in 4-2 man-up (USA numbering: 1-2-3 on 2m, 4-5-6 on perimeter). Ball reaches Right Wing (#6). Bottom defenders front posts hard and X2 sinks low.",
       question: "Where is the open pass, and what is the defense giving up?",
-      ballCarrierAtFreeze: "O4", correctTargetId: "O2",
+      ballCarrierAtFreeze: "O6", correctTargetId: "O4",
       targetOptions: [
-        { id: "O2", label: "Left Flat (#2) — Prime 5.5m shooting pocket" },
-        { id: "O6", label: "Right Post (#6) — Fronted by X5" },
+        { id: "O4", label: "Left Flat (#4) — Prime 5.5m shooting pocket" },
+        { id: "O3", label: "Right Post (#3) — Fronted by X5" },
         { id: "O1", label: "Left Wing (#1) — Low-angle corner" },
-        { id: "O4", label: "Right Wing (#4) — Tight-angle shot" }
+        { id: "O6", label: "Right Wing (#6) — Tight-angle shot" }
       ],
       correctDefenseId: "flat_pocket",
       defenseOptions: [
-        { id: "flat_pocket", label: "High-percentage 5m Left Flat shooter (#2) — X2 sank low to help on posts" },
-        { id: "strong_post", label: "Right post (#6) open — defenders ignored 2m" },
+        { id: "flat_pocket", label: "High-percentage 5m Left Flat shooter (#4) — X2 sank low to help on posts" },
+        { id: "strong_post", label: "Right post (#3) open — defenders ignored 2m" },
         { id: "wing_drive", label: "Right wing wide open — X4 retreated" }
       ],
-      keywords: ["flat", "2", "5m", "shooter", "pocket", "x2", "sank"],
-      actualPlaySummary: "#4 snaps out to #3 → one-touch to #2 in the 5.5m pocket for an uncontested laser top-corner.",
-      coachingNote: "Late in an exclusion, defenders sink toward 2m posts, exposing the prime 5m flat shooter.",
+      keywords: ["flat", "4", "5m", "shooter", "pocket", "x2", "sank"],
+      actualPlaySummary: "#6 snaps a direct cross-pass straight to #4 stepping into the 5.5m shooting pocket for an uncontested laser top-corner.",
+      coachingNote: "Late in an exclusion, defenders sink toward 2m posts, exposing the prime 5m flat shooter (#4) for a direct kick-out.",
       buildup: {
         duration: 2.6,
-        offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:66,y:36},{id:"O4",num:"4",x:86,y:16},{id:"O5",num:"5",x:39,y:15},{id:"O6",num:"6",x:61,y:15}],
-        offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:34,y:33},{id:"O3",num:"3",x:65,y:36},{id:"O4",num:"4",x:85,y:16},{id:"O5",num:"5",x:39,y:15},{id:"O6",num:"6",x:61,y:15}],
+        offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:15},{id:"O3",num:"3",x:61,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:16}],
+        offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:15},{id:"O3",num:"3",x:61,y:15},{id:"O4",num:"4",x:34,y:33},{id:"O5",num:"5",x:65,y:36},{id:"O6",num:"6",x:85,y:16}],
         defenseStart: [{id:"X1",num:"X1",x:26,y:19},{id:"X2",num:"X2",x:38,y:28},{id:"X3",num:"X3",x:61,y:28},{id:"X4",num:"X4",x:76,y:18},{id:"X5",num:"X5",x:56,y:16}],
         defenseFreeze: [{id:"X1",num:"X1",x:33,y:17},{id:"X2",num:"X2",x:45,y:22},{id:"X3",num:"X3",x:67,y:27},{id:"X4",num:"X4",x:78,y:17},{id:"X5",num:"X5",x:60,y:17}],
-        ballEvents: [{t:0,holder:"O3"},{t:0.45,from:"O3",to:"O4",duration:0.30},{t:0.80,holder:"O4"}]
+        ballEvents: [{t:0,holder:"O5"},{t:0.45,from:"O5",to:"O6",duration:0.30},{t:0.80,holder:"O6"}]
       },
       reveal: {
-        offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:35,y:31},{id:"O3",num:"3",x:65,y:35},{id:"O4",num:"4",x:85,y:16},{id:"O5",num:"5",x:39,y:15},{id:"O6",num:"6",x:61,y:15}],
+        offenseEnd: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:15},{id:"O3",num:"3",x:61,y:15},{id:"O4",num:"4",x:35,y:31},{id:"O5",num:"5",x:65,y:35},{id:"O6",num:"6",x:85,y:16}],
         defenseEnd: [{id:"X1",num:"X1",x:33,y:18},{id:"X2",num:"X2",x:40,y:26},{id:"X3",num:"X3",x:63,y:27},{id:"X4",num:"X4",x:76,y:18},{id:"X5",num:"X5",x:58,y:17}],
-        ballEvents: [{t:0,holder:"O4"},{t:0.12,from:"O4",to:"O3",duration:0.20},{t:0.35,from:"O3",to:"O2",duration:0.24},{t:0.65,from:"O2",toPoint:{x:55,y:6.5},duration:0.24,isShot:true}],
+        ballEvents: [{t:0,holder:"O6",pump:true},{t:0.20,from:"O6",to:"O4",duration:0.32},{t:0.62,from:"O4",toPoint:{x:55,y:6.5},duration:0.24,isShot:true}],
         highlightZone: {x:34,y:32,r:9.5,label:"5m Shooting Pocket"}
       }
     },
@@ -5352,14 +5354,15 @@
   function loadStudioPreset(type) {
     stopWhiteboardPreview();
     if (type === "4-2") {
-      wb.offense = [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:66,y:36},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:62,y:15}];
+      // Standard USA Water Polo 4-2 Man-Up numbering: 1=Left Wing, 2=Left Post, 3=Right Post, 4=Left Flat, 5=Right Flat, 6=Right Wing
+      wb.offense = [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:15}];
       wb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:39,y:30},{id:"X3",num:"X3",x:63,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:47,y:16}];
-      wb.initialBallHolder = "O2";
+      wb.initialBallHolder = "O4";
       wb.actions = [
-        { id: "a1", beat: 1, kind: "pass", actorId: "O2", toId: "O3", passType: "dry", points: [{x:33,y:36},{x:66,y:36}] },
+        { id: "a1", beat: 1, kind: "pass", actorId: "O4", toId: "O5", passType: "dry", points: [{x:33,y:36},{x:66,y:36}] },
         { id: "a2", beat: 1, kind: "move", actorId: "X5", points: [{x:47,y:16},{x:59,y:15}] },
-        { id: "a3", beat: 2, kind: "pass", actorId: "O3", toId: "O5", passType: "skip", points: [{x:66,y:36},{x:38,y:15}] },
-        { id: "a4", beat: 3, kind: "shot", actorId: "O5", toId: "GOAL", passType: "shot", points: [{x:38,y:15},{x:47,y:6.5}] }
+        { id: "a3", beat: 2, kind: "pass", actorId: "O5", toId: "O2", passType: "skip", points: [{x:66,y:36},{x:38,y:15}] },
+        { id: "a4", beat: 3, kind: "shot", actorId: "O2", toId: "GOAL", passType: "shot", points: [{x:38,y:15},{x:47,y:6.5}] }
       ];
     } else if (type === "3-3-manup") {
       wb.offense = [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:71,y:36},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:49,y:16}];
@@ -5984,17 +5987,17 @@
     btn.disabled = true;
     btn.textContent = "Slicing play into Athlete Drills...";
     try {
-      if (!authToken || getCurrentUser()?.profile?.role !== "admin") {
+      if (!backendSessionToken || getCurrentUser()?.profile?.role !== "admin") {
         const demoRes = await fetch("/api/auth/demo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ role: "admin" })
         }).then(r => r.json());
-        if (demoRes.token) authToken = demoRes.token;
+        if (demoRes.token) backendSessionToken = demoRes.token;
       }
       const res = await fetch("/api/coach/slice-play", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${authToken}` },
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${backendSessionToken}` },
         body: JSON.stringify({
           playTitle: document.getElementById("studioTitle").value.trim() || "Coach Play",
           side: document.getElementById("wbPlaySide").value,
@@ -6316,11 +6319,11 @@
       u.iqRating = 1240;
       saveGlobalStore();
     }
-    if (authToken) {
+    if (backendSessionToken) {
       try {
         await fetch("/api/progress/reset", {
           method: "POST",
-          headers: { "Authorization": `Bearer ${authToken}` }
+          headers: { "Authorization": `Bearer ${backendSessionToken}` }
         });
       } catch (_) {}
     }
@@ -6980,23 +6983,27 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 20 })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not build tactical timeline");
+      const rawText = await res.text();
+      let data = {};
+      try { data = JSON.parse(rawText); } catch (_) { data = { error: rawText.slice(0, 200) || `HTTP ${res.status}` }; }
+      if (!res.ok) throw new Error(`[HTTP ${res.status}] ${data.error || "Could not build tactical timeline"}`);
 
       gvState.timeline = data;
       gvState.currentTimeSec = data.keyframes?.[0]?.tSec || 0;
       document.getElementById("gvVideoTitle").textContent = data.title || "YouTube Water Polo Match";
-      badge.textContent = data.aiMode === "live-gemini" ? `LIVE GEMINI (${data.modelUsed})` : "DEMO RADAR (Add Gemini Key for Live AI)";
+      badge.textContent = data.aiMode === "live-gemini"
+        ? `LIVE GEMINI (${data.modelUsed})`
+        : (data.liveError ? "DEMO FALLBACK" : "DEMO RADAR");
       banner.textContent = data.aiMode === "live-gemini"
-        ? `Synced ${data.keyframes.length} real tactical keyframes from "${data.title}". Press Play or click any moment below!`
-        : `${data.note || "Showing demo tactical radar."} Press Play or click any moment below to see side-by-side sync in action.`;
+        ? `Synced ${data.keyframes.length} AI key-play snapshots from "${data.title}". Press Play or click any moment below!`
+        : (data.note || "Showing demo key-play timeline. Press Play or click any moment below.");
 
       mountGameViewYouTube(data.videoId);
       renderGameViewKeyframes();
       renderGameViewCanvasAt(gvState.currentTimeSec);
     } catch (err) {
       badge.textContent = "Error";
-      banner.textContent = `Error: ${err.message}`;
+      banner.textContent = `Tactical View failed: ${err?.message || String(err)}. Check that the YouTube video is public and the local server is running.`;
     }
   }
 
@@ -7013,18 +7020,20 @@
     if (!url) return showToast("Paste a YouTube water polo URL first.");
     const banner = document.getElementById("gvStatusBanner");
     banner.classList.remove("hidden");
-    banner.textContent = "Extracting Pause-and-Predict IQ plays & custom 2D schematics with Gemini AI...";
+    banner.textContent = "Extracting Pause-and-Predict IQ plays & custom 2D schematics with Gemini AI (using server .env key)...";
     try {
       const res = await fetch("/api/ai/youtube-to-drills", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(authToken ? { "Authorization": `Bearer ${authToken}` } : {})
+          ...(backendSessionToken ? { "Authorization": `Bearer ${backendSessionToken}` } : {})
         },
         body: JSON.stringify({ youtubeUrl: url, side: "both", maxDrills: 8 })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Extraction failed");
+      const rawText = await res.text();
+      let data = {};
+      try { data = JSON.parse(rawText); } catch (_) { data = { error: rawText.slice(0, 200) || `HTTP ${res.status}` }; }
+      if (!res.ok) throw new Error(`[HTTP ${res.status}] ${data.error || "Extraction failed"}`);
       if (Array.isArray(data.drills) && data.drills.length) {
         await refreshServerDrills();
         state.userChoseLayout = false;
@@ -7032,10 +7041,12 @@
         setStageLayout("side", false);
         loadDrillIntoArena(data.drills[0].id);
         showToast(`Extracted ${data.drills.length} synced plays from "${data.video?.title || "YouTube"}"!`);
+      } else {
+        banner.textContent = "Gemini returned 0 plays for this clip. Try a public full-game or highlights YouTube URL.";
       }
     } catch (err) {
-      banner.textContent = `Extraction requires a GEMINI_API_KEY: ${err.message}`;
-      showToast(err.message);
+      banner.textContent = `Extract IQ Plays failed: ${err?.message || String(err)}`;
+      showToast(err?.message || "Extraction failed");
     }
   });
 
