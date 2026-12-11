@@ -121,7 +121,7 @@
       badge: "LIVE IQ DEMO · READ 1 OF 2",
       clock: "SHOT CLOCK :11",
       title: "6-on-5 Powerplay (4-2): Tap the open teammate!",
-      sub: "Ball is at Left Flat (#4). X5 just slid to double-team the left post (#2) — tap any white cap to deliver the pass.",
+      sub: "Ball is at Left Flat (#4). X5 just slid to double-team the left post (#2). Tap any white cap to deliver the pass.",
       carrier: "O4",
       correct: "O3",
       partial: ["O5"],
@@ -149,7 +149,7 @@
       ],
       winMsg: "+100 XP · ELITE READ! X5 over-shifted onto #2, leaving Right Post (#3) wide open on the back door for a quick catch-and-finish.",
       partialMsg: "+35 XP · SAFE SWING! Swinging to #5 keeps possession moving, but #3 was already open on the weak post right now.",
-      wrongMsg: "Defended lane! X5 crashed toward the left side — look across the cage to the weak post (#3) left unguarded."
+      wrongMsg: "Defended lane! X5 crashed toward the left side. Look across the cage to the weak post (#3) left unguarded."
     },
     {
       badge: "LIVE IQ DEMO · READ 2 OF 2",
@@ -183,7 +183,7 @@
         { id: "X5", num: "X5", x: 80, y: 21 },
         { id: "X6", num: "X6", x: 50, y: 13.5 }
       ],
-      winMsg: "+100 XP · LOCKED IN! X1 abandoned Left Wing (#1) to crash 2m — a crisp cross-pool skip gives #1 a wide-open walk-in shot.",
+      winMsg: "+100 XP · LOCKED IN! X1 abandoned Left Wing (#1) to crash 2m. A crisp cross-pool skip gives #1 a wide-open walk-in shot.",
       partialMsg: "+35 XP · SMART RELAY! Swinging through Point (#3) works, though the direct skip to Left Wing (#1) beats X1's recovery.",
       wrongMsg: "Too much traffic there! X1 left Left Wing (#1) completely unmarked on the weak side when crashing into center."
     }
@@ -317,7 +317,7 @@
       demoAnswered = true;
       if (isWin) demoXP += 100;
       else if (isPartial) demoXP += 35;
-      $("demoXp").textContent = demoXP > 0 ? `DEMO SCORE: ${demoXP} XP — KEEP GOING!` : "TRY ANOTHER CAP OR HIT NEXT READ";
+      $("demoXp").textContent = demoXP > 0 ? `DEMO SCORE: ${demoXP} XP. KEEP GOING!` : "TRY ANOTHER CAP OR HIT NEXT READ";
     }
   }
 
@@ -363,7 +363,7 @@
         },
         {
           title: "Grease-Pen Timeout Board + AI Whiteboard",
-          desc: "Sketch plays live on your iPad during a timeout, then let AI convert the sketch — or a voice/text prompt — into a multi-step animated play with your roster cap numbers.",
+          desc: "Sketch plays live on your iPad during a timeout, then let AI convert the sketch or a voice/text prompt into a multi-step animated play with your roster cap numbers.",
           icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`
         },
         {
