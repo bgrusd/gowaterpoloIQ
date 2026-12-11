@@ -547,7 +547,18 @@ function buildVerified2DFromPlayMeta(kf) {
   const carrier = String(kf.ballHolder || "O3").toUpperCase();
 
   let offense, defense;
-  if (/6-on-5|man-up|power play|4-2/.test(form) && !/3-3/.test(form)) {
+  if (/penalty|5m|5-meter/.test(form)) {
+    // 5m Penalty Shot: shooter at 5m line, all other players cleared outside 5m
+    offense = [
+      { id: "O3", num: "3", x: 50, y: 34 },
+      { id: "O1", num: "1", x: 18, y: 42 }, { id: "O2", num: "2", x: 32, y: 46 },
+      { id: "O4", num: "4", x: 68, y: 46 }, { id: "O5", num: "5", x: 82, y: 42 }
+    ];
+    defense = [
+      { id: "X1", num: "X1", x: 22, y: 38 }, { id: "X2", num: "X2", x: 34, y: 41 },
+      { id: "X4", num: "X4", x: 66, y: 41 }, { id: "X5", num: "X5", x: 78, y: 38 }
+    ];
+  } else if (/6-on-5|man-up|power play|4-2/.test(form) && !/3-3/.test(form)) {
     offense = [
       { id: "O1", num: "1", x: 14, y: 15 }, { id: "O2", num: "2", x: 38, y: 15 },
       { id: "O3", num: "3", x: 62, y: 15 }, { id: "O4", num: "4", x: 33, y: 36 },
@@ -640,11 +651,13 @@ export async function extractTacticalGameTimeline(video, options = {}) {
 You are an Olympic water polo video analyst logging EVERY key play in "${video.title}".
 SCOPE: ${focusInstructions}
 
-Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video).
+Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video; NEVER exceed the actual video end time).
 PRIORITIZE:
-1. EVERY goal scored in this clip (name the scorer & team if heard/visible!)
+1. EVERY goal scored in this clip (distinguish 5m Penalty Shots from live-play goals!)
 2. EVERY 6-on-5 man-up / power play (both goals AND stops)
 3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
+
+ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. If the camera angle is wide or unclear, use "Half-Court Defense" instead of guessing.
 
 Return STRICT COMPACT JSON (no markdown fences):
 {
@@ -652,11 +665,11 @@ Return STRICT COMPACT JSON (no markdown fences):
     {
       "tSec": 287,
       "quarter": "${quarterTag || "Q1"}",
-      "outcome": "Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
-      "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | 7-on-6",
-      "defenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
+      "outcome": "Goal | 5m Penalty Goal | 5m Penalty Save | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
+      "formation": "6-on-6 Half-Court | 5m Penalty Shot | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | 7-on-6",
+      "defenseScheme": "Half-Court Defense | Penalty (1vGK) | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
       "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-      "callout": "1 concise tactical sentence naming players/teams and what happened."
+      "callout": "1 concise tactical sentence naming players/teams if visible and what happened."
     }
   ]
 }
@@ -720,13 +733,23 @@ Return STRICT COMPACT JSON (no markdown fences):
   try {
     let allFrames = [];
     if (depth === "full") {
-      // 4 parallel 20-minute clipped windows at fps:0.25 -> ~50-60 plays in ~40-55s total!
-      const windows = [
-        { label: "0-20m", quarterTag: "Q1", count: 15, startOffset: "0s", endOffset: "1200s", focusInstructions: "Log plays from 0:00 to 20:00 (typically Q1 and start of Q2). Tag each play's actual quarter (Q1 or Q2)." },
-        { label: "20-40m", quarterTag: "Q2", count: 15, startOffset: "1200s", endOffset: "2400s", focusInstructions: "Log plays from 20:00 to 40:00 (typically Q2 and start of Q3). Report absolute tSec (>= 1200). Tag actual quarter (Q2 or Q3)." },
-        { label: "40-60m", quarterTag: "Q3", count: 15, startOffset: "2400s", endOffset: "3600s", focusInstructions: "Log plays from 40:00 to 60:00 (typically Q3 and Q4). Report absolute tSec (>= 2400). Tag actual quarter (Q3 or Q4)." },
-        { label: "60-80m", quarterTag: "Q4", count: 15, startOffset: "3600s", endOffset: "4800s", focusInstructions: "Log plays from 60:00 to end of broadcast (Q4 / finish / OT). Report absolute tSec (>= 3600). Tag actual quarter (Q4)." }
-      ];
+      // Dynamically chunk based on actual video durationSec so we never overshoot the video end!
+      const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 4800;
+      const numChunks = totalDur <= 1500 ? 2 : totalDur <= 3400 ? 3 : 4;
+      const chunkLen = Math.ceil(totalDur / numChunks);
+      const qTags = ["Q1", "Q2", "Q3", "Q4"];
+      const windows = Array.from({ length: numChunks }, (_, i) => {
+        const s = i * chunkLen;
+        const e = Math.min(totalDur, (i + 1) * chunkLen);
+        return {
+          label: `${Math.floor(s / 60)}-${Math.floor(e / 60)}m`,
+          quarterTag: qTags[Math.min(i, 3)],
+          count: 16,
+          startOffset: `${s}s`,
+          endOffset: `${e}s`,
+          focusInstructions: `Log plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Tag actual quarter (Q1-Q4).`
+        };
+      });
       const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));
       for (const s of settled) {
         if (s.status === "fulfilled" && s.value?.frames?.length) {
@@ -746,8 +769,12 @@ Return STRICT COMPACT JSON (no markdown fences):
       allFrames = single.frames;
     }
 
-    // Sort chronologically & deduplicate timestamps within 4 seconds
-    allFrames.sort((a, b) => a.tSec - b.tSec);
+    // Sort chronologically, clamp to real video duration, & deduplicate within 4 seconds
+    const maxAllowedSec = Number(video.durationSec) > 30 ? Number(video.durationSec) - 1 : Infinity;
+    allFrames = allFrames
+      .filter(kf => kf.tSec <= maxAllowedSec + 15)
+      .map(kf => ({ ...kf, tSec: Math.min(kf.tSec, maxAllowedSec) }))
+      .sort((a, b) => a.tSec - b.tSec);
     const keyframes = [];
     for (const kf of allFrames) {
       const prev = keyframes[keyframes.length - 1];

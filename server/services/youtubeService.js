@@ -311,18 +311,32 @@ export async function resolveYouTubeUrl(url) {
   }
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
+  let durationSec = 0;
+  try {
+    const pageRes = await fetch(canonicalUrl, {
+      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" }
+    });
+    if (pageRes.ok) {
+      const html = await pageRes.text();
+      const lm = html.match(/"lengthSeconds":"(\d+)"/);
+      if (lm) durationSec = Number(lm[1]) || 0;
+    }
+  } catch (_) {}
+
   try {
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`;
     const res = await fetch(oembedUrl);
     if (res.ok) {
       const data = await res.json();
+      const mins = Math.floor(durationSec / 60), secs = String(durationSec % 60).padStart(2, "0");
       return {
         videoId,
         youtubeUrl: canonicalUrl,
         title: data.title || `YouTube Water Polo Video (${videoId})`,
         channelTitle: data.author_name || "YouTube",
         thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-        duration: "Auto-detected",
+        duration: durationSec ? `${mins}:${secs}` : "Auto-detected",
+        durationSec,
         publishedAt: new Date().toISOString().slice(0, 10),
         isDemoCatalog: false
       };
@@ -335,7 +349,8 @@ export async function resolveYouTubeUrl(url) {
     title: `YouTube Match Clip (${videoId})`,
     channelTitle: "YouTube",
     thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-    duration: "Unknown",
+    duration: durationSec ? `${Math.floor(durationSec / 60)}:${String(durationSec % 60).padStart(2, "0")}` : "Unknown",
+    durationSec,
     publishedAt: new Date().toISOString().slice(0, 10),
     isDemoCatalog: false
   };
