@@ -497,6 +497,14 @@
           <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Add Step</button>
         </div>
 
+        <!-- Roster-Linked Whiteboard Bar (Smart Non-Overlapping Name Tags) -->
+        <div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Roster Tags:</span>
+          <button id="wbRosterToggleBtn" type="button" class="btn-3d sm ghost">Roster Overlay: OFF</button>
+          <button id="wbAutoFillLineupBtn" type="button" class="btn-3d sm ghost">Auto-Fill Starting 6</button>
+          <span id="wbRosterSummary" style="font-size:12px;color:var(--muted);font-weight:700;">Assign roster players to spots 1–6 (auto-dodges overlaps during animation)</span>
+        </div>
+
         <!-- Pool-Deck 48px Touch Dock -->
         <div class="wb-dock">
           <div class="seg-control">
@@ -541,6 +549,18 @@
             <input id="newTeamInput" type="text" placeholder="New squad name..." style="min-height:44px;padding:8px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
             <button id="addTeamBtn" type="button" class="btn-3d sm primary">+ Squad</button>
           </div>
+        </div>
+
+        <!-- Team Join Code Share Card (Auto-Populates Roster When Players Join!) -->
+        <div id="teamJoinBanner" class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-color:var(--primary);">
+          <div>
+            <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.7px;">Player Auto-Roster Join Code</div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:2px;">
+              <strong id="teamJoinCodeVal" style="font-size:22px;letter-spacing:1.5px;">LJU-14N</strong>
+              <span style="font-size:13px;color:var(--muted);font-weight:700;">Share with players — they auto-populate your roster!</span>
+            </div>
+          </div>
+          <button id="copyTeamJoinBtn" type="button" class="btn-3d sm primary">Copy Invite Link</button>
         </div>
 
         <div class="card" style="display:flex;flex-direction:column;gap:12px;">
@@ -602,23 +622,60 @@
     </div>
   </div>
 
-  <!-- ==================== 1-TAP ROLE WELCOME MODAL ==================== -->
+  <!-- ==================== ROLE-SPECIFIC ONBOARDING MODAL ==================== -->
   <div id="welcomeModal" class="modal-backdrop hidden">
-    <div class="modal-card" style="display:flex;flex-direction:column;gap:16px;text-align:center;">
-      <img src="/icon.jpg" alt="goWaterPolo IQ" style="width:68px;height:68px;border-radius:20px;margin:0 auto;border:2px solid var(--border);" />
-      <div>
+    <div class="modal-card" style="display:flex;flex-direction:column;gap:14px;max-width:460px;width:100%;">
+      <img src="/icon.jpg" alt="goWaterPolo IQ" style="width:64px;height:64px;border-radius:18px;margin:0 auto;border:2px solid var(--border);" />
+      <div style="text-align:center;">
         <h2 style="margin:0;font-size:24px;font-weight:900;">goWaterPolo IQ</h2>
-        <p style="margin:4px 0 0;font-size:15px;color:var(--muted);font-weight:700;">Pick your mode to jump in.</p>
+        <p style="margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:700;">Choose your role to personalize your pool experience.</p>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-        <button id="welcomePlayerBtn" type="button" class="btn-3d primary" style="flex-direction:column;min-height:92px;">
-          <span style="font-size:18px;">Player</span>
-          <span style="font-size:12px;opacity:0.85;">Play &amp; Rank Up</span>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button id="welcomePlayerBtn" type="button" class="btn-3d primary" style="flex-direction:column;min-height:76px;">
+          <span style="font-size:17px;">Player</span>
+          <span style="font-size:11px;opacity:0.85;">Join Team &amp; Train</span>
         </button>
-        <button id="welcomeCoachBtn" type="button" class="btn-3d ghost" style="flex-direction:column;min-height:92px;">
-          <span style="font-size:18px;">Coach</span>
-          <span style="font-size:12px;color:var(--muted);">Draw &amp; Manage</span>
+        <button id="welcomeCoachBtn" type="button" class="btn-3d ghost" style="flex-direction:column;min-height:76px;">
+          <span style="font-size:17px;">Coach</span>
+          <span style="font-size:11px;color:var(--muted);">Create Team &amp; Draw</span>
         </button>
+      </div>
+
+      <!-- Player Role-Specific Setup -->
+      <div id="onboardPlayerForm" class="hidden" style="display:flex;flex-direction:column;gap:8px;text-align:left;">
+        <input id="obPlayerJoinCode" type="text" placeholder="Team Join Code (e.g. LJU-14N)" style="width:100%;min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;text-transform:uppercase;" />
+        <div id="obJoinStatus" style="font-size:12px;font-weight:800;color:var(--primary);"></div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+          <input id="obPlayerName" type="text" placeholder="Your Name" style="min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+          <input id="obPlayerCap" type="text" placeholder="Cap #" style="min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <select id="obPlayerPos" style="min-height:42px;padding:6px 10px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;font-weight:800;">
+            <option value="Attacker / Driver">Attacker / Driver</option>
+            <option value="2m Center">2m Center (Set)</option>
+            <option value="2m Defender">2m Defender</option>
+            <option value="Left-Handed Attacker">Left-Handed Attacker</option>
+            <option value="Goalkeeper">Goalkeeper</option>
+          </select>
+          <select id="obPlayerHand" style="min-height:42px;padding:6px 10px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;font-weight:800;">
+            <option value="right">Right-Handed</option>
+            <option value="left">Left-Handed</option>
+          </select>
+        </div>
+        <button id="obSubmitPlayerBtn" type="button" class="btn-3d primary">Join Team &amp; Start Training</button>
+        <button id="obSkipPlayerBtn" type="button" style="background:none;border:none;color:var(--muted);font-size:12px;font-weight:800;cursor:pointer;">Continue as Guest Player</button>
+      </div>
+
+      <!-- Coach Role-Specific Setup -->
+      <div id="onboardCoachForm" class="hidden" style="display:flex;flex-direction:column;gap:8px;text-align:left;">
+        <input id="obCoachName" type="text" placeholder="Coach Name" style="width:100%;min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <input id="obCoachClub" type="text" placeholder="Club / School (e.g. LJU)" style="min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+          <input id="obCoachTeam" type="text" placeholder="Team (e.g. 14U Navy)" style="min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        </div>
+        <input id="obCoachInvite" type="text" value="GWP-COACH-2026" placeholder="Coach Beta Invite Code" style="width:100%;min-height:42px;padding:8px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;text-transform:uppercase;" />
+        <button id="obSubmitCoachBtn" type="button" class="btn-3d primary">Create Team &amp; Get Join Code</button>
+        <button id="obSkipCoachBtn" type="button" style="background:none;border:none;color:var(--muted);font-size:12px;font-weight:800;cursor:pointer;">Skip to Coach Deck</button>
       </div>
     </div>
   </div>

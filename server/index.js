@@ -577,11 +577,121 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { ok: true, user: db.sanitizeUser(sess.user) });
       }
 
+      // ---------- ROLE-BASED ONBOARDING & TEAM JOIN CODES (GATEKEEPING + AUTO-ROSTER) ----------
+      function makeJoinCode(teamName) {
+        const prefix = String(teamName || "GWP").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "GWP";
+        const suffix = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3).padEnd(3, "7");
+        return `${prefix}-${suffix}`;
+      }
+
+      const VALID_COACH_INVITE_CODES = new Set([
+        "GWP-COACH-2026",
+        "GWP-BETA",
+        "GOWATERPOLO",
+        String(process.env.COACH_INVITE_CODE || "").trim().toUpperCase()
+      ].filter(Boolean));
+
+      const joinLookupMatch = p.match(/^\/api\/teams\/join\/([^/]+)$/);
+      if (req.method === "GET" && joinLookupMatch) {
+        const code = decodeURIComponent(joinLookupMatch[1]).trim().toUpperCase();
+        const team = (db.data.teams || []).find(t => String(t.joinCode || "").toUpperCase() === code);
+        if (!team) return sendJson(res, 404, { error: `No team found with Join Code "${code}". Ask your coach for their 6-character code.` });
+        return sendJson(res, 200, {
+          team: { id: team.id, name: team.name, club: team.club || "goWaterPolo Club", level: team.level, joinCode: team.joinCode, playerCount: (team.players || []).length }
+        });
+      }
+
+      if (req.method === "POST" && p === "/api/auth/onboard") {
+        const body = await readJsonBody(req);
+        const role = body.role === "coach" ? "coach" : "player";
+        const name = String(body.name || "").trim();
+        if (!name) return sendJson(res, 400, { error: "Please enter your name." });
+        if (!Array.isArray(db.data.teams)) db.data.teams = [];
+
+        if (role === "coach") {
+          const inviteCode = String(body.inviteCode || "").trim().toUpperCase();
+          if (inviteCode && !VALID_COACH_INVITE_CODES.has(inviteCode)) {
+            return sendJson(res, 403, { error: `Invalid Coach Beta Code ("${inviteCode}"). Use GWP-COACH-2026 during beta.` });
+          }
+          const teamName = String(body.teamName || `${name.split(" ")[0]}'s Squad`).trim();
+          const club = String(body.club || "goWaterPolo Club").trim();
+          const level = String(body.ageGroup || body.level || "14U / Club").trim();
+          const joinCode = makeJoinCode(teamName);
+          const team = {
+            id: `team-${Date.now()}`,
+            name: teamName,
+            club,
+            level,
+            joinCode,
+            coachName: name,
+            coachUid: `coach-${Date.now()}`,
+            players: []
+          };
+          db.data.teams.unshift(team);
+          db.save();
+          return sendJson(res, 201, {
+            ok: true,
+            role: "coach",
+            profile: { name, role: "coach", club, teamId: team.id, teamName: team.name, joinCode },
+            team,
+            shareUrl: `https://iq.gowaterpolo.com/?join=${encodeURIComponent(joinCode)}`
+          });
+        } else {
+          // Player Onboarding -> validates Team Join Code & auto-populates Coach Roster!
+          const joinCode = String(body.joinCode || "").trim().toUpperCase();
+          let team = joinCode
+            ? db.data.teams.find(t => String(t.joinCode || "").toUpperCase() === joinCode)
+            : db.data.teams[0];
+          if (joinCode && !team) {
+            return sendJson(res, 404, { error: `Team code "${joinCode}" not found. Double-check with your coach.` });
+          }
+          const capNum = String(body.capNum || body.cap || "").trim() || String((team?.players?.length || 0) + 2);
+          const position = String(body.position || "Attacker / Driver").trim();
+          const handedness = body.handedness === "left" ? "left" : "right";
+          const playerObj = {
+            id: `pl-${Date.now()}`,
+            name,
+            capNum,
+            cap: capNum,
+            position,
+            handedness,
+            ageGroup: String(body.ageGroup || team?.level || "14U").trim(),
+            iqRating: 1240,
+            accuracy: null,
+            avgRtMs: 0,
+            totalAttempts: 0,
+            focusArea: "6-on-6 Front Court",
+            joinedAt: Date.now()
+          };
+          if (team) {
+            if (!Array.isArray(team.players)) team.players = [];
+            team.players.push(playerObj);
+            db.save();
+          }
+          return sendJson(res, 201, {
+            ok: true,
+            role: "player",
+            profile: { ...playerObj, role: "player", teamId: team?.id || null, teamName: team?.name || "Solo Athlete", joinCode: team?.joinCode || "" },
+            team: team ? { id: team.id, name: team.name, joinCode: team.joinCode } : null
+          });
+        }
+      }
+
       // ---------- COACH TEAMS & ROSTER MANAGEMENT ----------
       if (req.method === "GET" && p === "/api/coach/teams") {
         if (!Array.isArray(db.data.teams)) db.data.teams = [];
+        let dirty = false;
+        db.data.teams.forEach((team, idx) => {
+          if (!team.joinCode) {
+            team.joinCode = idx === 0 ? "LJU-14N" : makeJoinCode(team.name);
+            dirty = true;
+          }
+        });
+        if (dirty) db.save();
         const enriched = db.data.teams.map(team => ({
           ...team,
+          joinCode: team.joinCode,
+          shareUrl: `https://iq.gowaterpolo.com/?join=${encodeURIComponent(team.joinCode)}`,
           players: (team.players || []).map(pl => {
             const liveUser = db.data.users[pl.id];
             if (!liveUser) return pl;
@@ -621,10 +731,14 @@ export function createAppServer({ dbPath } = {}) {
         const name = String(body.name || "").trim();
         if (!name) return sendJson(res, 400, { error: "Team name is required." });
         if (!Array.isArray(db.data.teams)) db.data.teams = [];
+        const joinCode = makeJoinCode(name);
         const team = {
           id: `team-${Date.now()}`,
           name,
-          level: String(body.level || "Club / High School").trim(),
+          club: String(body.club || "goWaterPolo Club").trim(),
+          level: String(body.level || body.ageGroup || "Club / High School").trim(),
+          joinCode,
+          shareUrl: `https://iq.gowaterpolo.com/?join=${encodeURIComponent(joinCode)}`,
           coachUid: "coach_admin",
           players: []
         };

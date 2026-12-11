@@ -1,0 +1,24 @@
+# Cloudflare Workers + Static Assets config for https://iq.gowaterpolo.com
+# When ready on your Mac:
+#   1. npx wrangler login
+#   2. npx wrangler secret put GEMINI_API_KEY
+#   3. npx wrangler secret put FIREBASE_API_KEY
+#   4. npx wrangler deploy
+
+name = "gowaterpoloiq"
+main = "worker/index.js"
+compatibility_date = "2026-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[routes]]
+pattern = "iq.gowaterpolo.com"
+custom_domain = true
+
+[vars]
+FIREBASE_PROJECT_ID = "gwp-iq"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+COACH_INVITE_CODE = "GWP-COACH-2026"

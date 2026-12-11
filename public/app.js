@@ -1761,6 +1761,7 @@
       ctx.restore();
     });
 
+    const allCaps = [...off, ...def];
     const drawCap = (p, isOff) => {
       const cx = geom.toX(p.x), cy = geom.toY(p.y);
       const sel = app.wb.selectedId === p.id;
@@ -1776,6 +1777,41 @@
       ctx.fillStyle = isOff ? pal.offText : pal.defText;
       ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(p.num, cx, cy);
+
+      // Smart Non-Overlapping Roster Tag (dynamically repelled from nearest neighbor & walls!)
+      if (isOff && app.wb.showRoster && app.wb.rosterMap?.[p.id]) {
+        const rp = app.wb.rosterMap[p.id];
+        const tag = `#${rp.capNum || rp.cap || "?"} ${String(rp.name || "").split(" ")[0]}`;
+        let rx = 0, ry = 0;
+        allCaps.forEach(other => {
+          if (other.id === p.id) return;
+          const dx = p.x - other.x, dy = p.y - other.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0.1 && dist < 24) {
+            const wt = (24 - dist) / 24;
+            rx += (dx / dist) * wt;
+            ry += (dy / dist) * wt;
+          }
+        });
+        if (p.y < 19) ry += 1.2;
+        if (p.y > 46) ry -= 1.2;
+        const placeBelow = ry >= 0;
+        const tx = Math.max(46, Math.min(w - 46, cx + (Math.abs(rx) > 0.6 ? Math.sign(rx) * 14 : 0)));
+        const ty = placeBelow ? cy + capR + 13 : cy - capR - 13;
+        ctx.save();
+        ctx.font = "800 11px Nunito, sans-serif";
+        const tw = ctx.measureText(tag).width + 12;
+        ctx.fillStyle = "rgba(8, 18, 35, 0.88)";
+        ctx.strokeStyle = "#00d4ff";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(tx - tw / 2, ty - 9, tw, 18, 9);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(tag, tx, ty + 0.5);
+        ctx.restore();
+      }
     };
     ctx.beginPath(); ctx.arc(geom.toX(50), geom.toY(8.5), capR * 0.9, 0, Math.PI * 2);
     ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
@@ -2349,17 +2385,77 @@
       $("teamTabsWrap").innerHTML = app.teams.list.map(t => `<button type="button" data-tm="${esc(t.id)}" class="btn-3d sm ${t.id === app.teams.activeId ? "primary" : "ghost"}">${esc(t.name)} (${(t.players || []).length})</button>`).join("");
       $("teamTabsWrap").querySelectorAll("[data-tm]").forEach(b => b.addEventListener("click", () => { app.teams.activeId = b.getAttribute("data-tm"); loadTeams(); }));
       const cur = app.teams.list.find(t => t.id === app.teams.activeId);
+      if (cur && $("teamJoinCodeVal")) {
+        $("teamJoinCodeVal").textContent = cur.joinCode || "LJU-14N";
+        $("copyTeamJoinBtn").onclick = () => {
+          const link = cur.shareUrl || `https://iq.gowaterpolo.com/?join=${cur.joinCode}`;
+          navigator.clipboard?.writeText(link).catch(() => {});
+          toast(`Copied Join Link (${cur.joinCode})!`);
+        };
+      }
       $("teamPlayersList").innerHTML = (cur?.players || []).map(p => `
         <div style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
           <div>
             <div style="font-size:16px;font-weight:900;">#${esc(p.capNum)} ${esc(p.name)}</div>
-            <div style="font-size:13px;color:var(--muted);">${esc(p.position)} · IQ ${p.iqRating || 1240}</div>
+            <div style="font-size:13px;color:var(--muted);">${esc(p.position)}${p.handedness === "left" ? " · Lefty" : ""} · IQ ${p.iqRating || 1240}</div>
           </div>
           <div style="text-align:right;font-size:14px;font-weight:800;color:var(--primary);">${p.accuracy != null ? p.accuracy + "%" : "—"}</div>
         </div>
       `).join("");
     } catch (_) {}
   }
+
+  // Roster-Linked Whiteboard Controls (Smart Non-Overlapping Name Tags + Auto-Fill Starting 6)
+  app.wb.showRoster = false;
+  app.wb.rosterMap = {};
+  function autoFillWbRoster() {
+    const curTeam = (app.teams.list || []).find(t => t.id === app.teams.activeId) || app.teams.list?.[0];
+    const pls = (curTeam?.players || []).filter(p => !/goal/i.test(p.position || ""));
+    if (!pls.length) return toast("Add players to My Teams first (or share your Join Code)!");
+    const map = {};
+    const used = new Set();
+    const pick = (pred) => {
+      const found = pls.find(p => !used.has(p.id) && pred(p));
+      if (found) used.add(found.id);
+      return found;
+    };
+    const center = pick(p => /center|set|2m/i.test(p.position || ""));
+    if (center) map.O6 = center;
+    const lefty = pick(p => p.handedness === "left" || /left/i.test(p.position || ""));
+    if (lefty) map.O4 = lefty;
+    ["O1", "O2", "O3", "O4", "O5", "O6"].forEach(spot => {
+      if (!map[spot]) {
+        const next = pick(() => true);
+        if (next) map[spot] = next;
+      }
+    });
+    app.wb.rosterMap = map;
+    app.wb.showRoster = true;
+    if ($("wbRosterToggleBtn")) {
+      $("wbRosterToggleBtn").textContent = "Roster Overlay: ON";
+      $("wbRosterToggleBtn").className = "btn-3d sm primary";
+    }
+    if ($("wbRosterSummary")) {
+      $("wbRosterSummary").textContent = `Showing ${Object.keys(map).length} players from ${curTeam.name} (auto-dodges overlaps!)`;
+    }
+    renderWbCanvas();
+  }
+  $("wbRosterToggleBtn")?.addEventListener("click", async () => {
+    if (!app.teams.list?.length) await loadTeams();
+    if (!app.wb.showRoster && !Object.keys(app.wb.rosterMap || {}).length) {
+      autoFillWbRoster();
+      return;
+    }
+    app.wb.showRoster = !app.wb.showRoster;
+    $("wbRosterToggleBtn").textContent = `Roster Overlay: ${app.wb.showRoster ? "ON" : "OFF"}`;
+    $("wbRosterToggleBtn").className = app.wb.showRoster ? "btn-3d sm primary" : "btn-3d sm ghost";
+    renderWbCanvas();
+  });
+  $("wbAutoFillLineupBtn")?.addEventListener("click", async () => {
+    if (!app.teams.list?.length) await loadTeams();
+    autoFillWbRoster();
+    toast("Auto-filled Starting 6 by position & handedness!");
+  });
   $("addTeamBtn").addEventListener("click", async () => {
     const name = $("newTeamInput").value.trim(); if (!name) return;
     await fetch("/api/coach/teams", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
@@ -2451,17 +2547,81 @@
   $("tourNext").addEventListener("click", () => { if (tour.idx < tour.steps.length - 1) { tour.idx++; renderTour(); } else closeTour(); });
 
   $("welcomePlayerBtn").addEventListener("click", () => {
+    $("onboardPlayerForm")?.classList.remove("hidden");
+    $("onboardCoachForm")?.classList.add("hidden");
+    $("welcomePlayerBtn").className = "btn-3d primary";
+    $("welcomeCoachBtn").className = "btn-3d ghost";
+  });
+  $("welcomeCoachBtn").addEventListener("click", () => {
+    $("onboardCoachForm")?.classList.remove("hidden");
+    $("onboardPlayerForm")?.classList.add("hidden");
+    $("welcomeCoachBtn").className = "btn-3d primary";
+    $("welcomePlayerBtn").className = "btn-3d ghost";
+  });
+  $("obPlayerJoinCode")?.addEventListener("input", async (e) => {
+    const code = e.target.value.trim().toUpperCase();
+    if (code.length < 5) { $("obJoinStatus").textContent = ""; return; }
+    try {
+      const r = await fetch(`/api/teams/join/${encodeURIComponent(code)}`);
+      const j = await r.json();
+      $("obJoinStatus").textContent = r.ok ? `Joining: ${j.team.name} (${j.team.playerCount} players)` : j.error;
+    } catch (_) {}
+  });
+  $("obSubmitPlayerBtn")?.addEventListener("click", async () => {
+    const name = $("obPlayerName").value.trim() || "Athlete";
+    const joinCode = $("obPlayerJoinCode").value.trim().toUpperCase();
+    const capNum = $("obPlayerCap").value.trim();
+    const position = $("obPlayerPos").value;
+    const handedness = $("obPlayerHand").value;
+    const r = await fetch("/api/auth/onboard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "player", name, joinCode, capNum, position, handedness })
+    });
+    const j = await r.json();
+    if (!r.ok) return toast(j.error || "Check your Team Join Code");
     try { localStorage.setItem(KEYS.onboard, "player"); } catch (_) {}
     $("welcomeModal").classList.add("hidden");
     switchView("play");
-    setTimeout(() => startTour("play", true), 250);
+    toast(`Welcome #${j.profile.capNum} ${name} — added to ${j.team?.name || "Play Arena"}!`);
   });
-  $("welcomeCoachBtn").addEventListener("click", () => {
+  $("obSkipPlayerBtn")?.addEventListener("click", () => {
+    try { localStorage.setItem(KEYS.onboard, "player"); } catch (_) {}
+    $("welcomeModal").classList.add("hidden");
+    switchView("play");
+  });
+  $("obSubmitCoachBtn")?.addEventListener("click", async () => {
+    const name = $("obCoachName").value.trim() || "Coach";
+    const club = $("obCoachClub").value.trim();
+    const teamName = $("obCoachTeam").value.trim() || "Varsity Squad";
+    const inviteCode = $("obCoachInvite").value.trim();
+    const r = await fetch("/api/auth/onboard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "coach", name, club, teamName, inviteCode })
+    });
+    const j = await r.json();
+    if (!r.ok) return toast(j.error || "Invalid Coach Invite Code");
+    try { localStorage.setItem(KEYS.onboard, "coach"); } catch (_) {}
+    $("welcomeModal").classList.add("hidden");
+    app.teams.activeId = j.team?.id;
+    switchView("coach");
+    toast(`Created "${teamName}"! Share Join Code: ${j.team?.joinCode}`);
+  });
+  $("obSkipCoachBtn")?.addEventListener("click", () => {
     try { localStorage.setItem(KEYS.onboard, "coach"); } catch (_) {}
     $("welcomeModal").classList.add("hidden");
     switchView("coach");
-    setTimeout(() => startTour("coach", true), 250);
   });
+  const urlJoinCode = new URLSearchParams(window.location.search).get("join");
+  if (urlJoinCode) {
+    $("welcomeModal").classList.remove("hidden");
+    $("welcomePlayerBtn").click();
+    if ($("obPlayerJoinCode")) {
+      $("obPlayerJoinCode").value = urlJoinCode.toUpperCase();
+      $("obPlayerJoinCode").dispatchEvent(new Event("input"));
+    }
+  }
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
