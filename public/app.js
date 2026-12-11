@@ -1573,6 +1573,37 @@
 
   $("filmPlaySearch")?.addEventListener("input", renderFilmMomentChips);
 
+  // 1-Click Pass-2 HD Deep-Analyze Play (12s @ fps:1.5 + bounding boxes + cap colors + 2D homography!)
+  $("filmHdTrackBtn")?.addEventListener("click", async () => {
+    const data = app.film.timeline;
+    const kf = data?.keyframes?.[app.film.activeIdx];
+    if (!kf) return toast("Analyze a video first.");
+    try {
+      const res = await runGemini({
+        title: "HD Tracking Play (Pass 2)",
+        sub: "Inspecting 12s clip at 1.5 fps + bounding boxes & 2D homography...",
+        eta: "Est. ~8–15s",
+        targetView: "film",
+        fn: async () => {
+          const r = await fetch("/api/ai/deep-analyze-play", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ youtubeUrl: data.youtubeUrl, tSec: kf.tSec, keyframeIdx: app.film.activeIdx })
+          });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j.play;
+        }
+      });
+      data.keyframes[app.film.activeIdx] = { ...kf, ...res };
+      renderFilmMomentChips();
+      renderFilmBoard();
+      toast(`HD Verified: ${res.formation} · ${res.defenseScheme}${res.homographyUsed ? " (2D Homography Mapped!)" : ""}`);
+    } catch (err) {
+      toast(err.message || "HD tracking failed.");
+    }
+  });
+
   // 1-Click: Save active extracted film play as Coach's own private Team Playbook copy!
   $("filmSaveToPbBtn")?.addEventListener("click", async () => {
     const data = app.film.timeline;
