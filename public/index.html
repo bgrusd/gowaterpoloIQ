@@ -489,7 +489,7 @@
 
             <!-- Right: Compact View Toggle + Live Reaction Stopwatch -->
             <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-xs">
-              <div class="inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
+              <div id="stageLayoutToggleWrap" class="hidden inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
                 <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">2D Pool</button>
                 <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Split</button>
                 <button id="layoutOverlayBtn" type="button" data-stage-layout="film" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Film</button>
@@ -586,6 +586,28 @@
                   <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
                 </div>
                 <canvas id="poolCanvas" class="pool-canvas cursor-pointer"></canvas>
+
+                <!-- SEQUENTIAL QUESTION POPUP ANCHORED AT BOTTOM OF POOL (STEP 1 -> STEP 2) -->
+                <div id="poolQuestionOverlay" class="hidden absolute bottom-2 left-2 right-2 z-20 rounded-xl border border-[var(--primary)]/50 bg-[var(--card)]/92 backdrop-blur-md shadow-2xl p-2.5 sm:p-3 space-y-2 max-h-[58%] overflow-y-auto custom-scroll">
+                  <!-- Step 1 ONLY (shown when frozen, disappears immediately when cap/goal is clicked!) -->
+                  <div id="step1Wrap" class="hidden space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <label id="step1QuestionLabel" class="font-bold text-[var(--foreground)] truncate">1. Tap open cap on the pool (or Goal Cage to shoot)</label>
+                      <span id="canvasPickBadge" class="text-[11px] font-mono text-[var(--primary)] shrink-0">Tap pool</span>
+                    </div>
+                    <div id="targetOptionsGrid" class="grid grid-cols-3 sm:grid-cols-4 gap-1.5"></div>
+                  </div>
+
+                  <!-- Step 2 ONLY (replaces Step 1 right at the bottom of the pool!) -->
+                  <div id="step2Wrap" class="hidden space-y-2">
+                    <div id="step1PickedBar" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[var(--background)]/90 border border-[var(--border)] text-[11px]">
+                      <span class="truncate"><span class="text-[var(--muted-foreground)]">Picked:</span> <strong id="step1PickedLabel" class="text-[var(--primary)]">—</strong></span>
+                      <button id="step1ChangePickBtn" type="button" class="font-semibold text-[var(--muted-foreground)] hover:text-[var(--primary)] shrink-0">Change</button>
+                    </div>
+                    <label id="step2QuestionLabel" class="text-xs font-bold block text-[var(--foreground)]">2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to lock &amp; reveal)</span></label>
+                    <div id="defenseOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -667,25 +689,6 @@
                 <button type="button" data-srs="4" class="srs-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium">Easy</button>
               </div>
             </div>
-          </div>
-
-          <!-- Step 1 ONLY (shown when frozen, hides as soon as you pick a player!) -->
-          <div id="step1Wrap" class="hidden space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <label id="step1QuestionLabel" class="font-bold text-sm">1. Tap the open player cap <span class="text-[var(--muted-foreground)] font-normal text-xs">(stops RT clock)</span></label>
-              <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Tap on pool or below</span>
-            </div>
-            <div id="targetOptionsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
-          </div>
-
-          <!-- Compact Picked Bar + Step 2 ONLY (replaces Step 1 cleanly right after cap click!) -->
-          <div id="step2Wrap" class="hidden space-y-2.5">
-            <div id="step1PickedBar" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
-              <span class="truncate"><span class="text-[var(--muted-foreground)]">Your pick:</span> <strong id="step1PickedLabel" class="text-[var(--primary)]">—</strong></span>
-              <button id="step1ChangePickBtn" type="button" class="text-[11px] font-semibold text-[var(--muted-foreground)] hover:text-[var(--primary)] shrink-0">Change</button>
-            </div>
-            <label id="step2QuestionLabel" class="text-sm font-bold block">2. Why? <span class="text-[var(--muted-foreground)] font-normal text-xs">(tap to lock &amp; reveal)</span></label>
-            <div id="defenseOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
           </div>
 
           <details id="rationaleDetailsWrap" class="hidden text-xs text-[var(--muted-foreground)] pt-1">
@@ -4288,6 +4291,7 @@
   function updateTrainStepVisibility() {
     const idleCta = document.getElementById("trainIdleCta");
     const bigBtn = document.getElementById("bigPlayCtaBtn");
+    const overlay = document.getElementById("poolQuestionOverlay");
     const s1 = document.getElementById("step1Wrap");
     const s2 = document.getElementById("step2Wrap");
     const rat = document.getElementById("rationaleDetailsWrap");
@@ -4301,9 +4305,9 @@
     if (bigBtn) {
       bigBtn.classList.toggle("hidden", state.phase === "buildup");
     }
-    // Step 1 shows ONLY while frozen & before a cap is picked (Step 2 stays hidden so you can't read Why? to cheat!)
+    // Floating bottom-of-pool popup shows ONLY while frozen (Step 1 -> Step 2 sequentially!)
+    if (overlay) overlay.classList.toggle("hidden", !isOccluded);
     s1.classList.toggle("hidden", !(isOccluded && !hasCapPick));
-    // Step 2 replaces Step 1 cleanly right after a cap is picked!
     s2.classList.toggle("hidden", !(isOccluded && hasCapPick));
     if (rat) rat.classList.toggle("hidden", !(isOccluded && hasCapPick));
   }
@@ -4762,9 +4766,13 @@
     document.getElementById("canvasPickBadge").textContent = "Waiting...";
     document.getElementById("coachFeedbackCard").classList.add("hidden");
 
-    if (!state.userChoseLayout) {
-      const hasRealSyncedVideo = Boolean(state.filmUrl || d.aiMode === "live-gemini");
-      setStageLayout(hasRealSyncedVideo ? "side" : "pool", false);
+    const hasRealSyncedVideo = Boolean(state.filmUrl || d.aiMode === "live-gemini" || String(d.aiMode || "").startsWith("cached-"));
+    const toggleWrap = document.getElementById("stageLayoutToggleWrap");
+    if (toggleWrap) toggleWrap.classList.toggle("hidden", !hasRealSyncedVideo);
+    if (!hasRealSyncedVideo) {
+      setStageLayout("pool", false);
+    } else if (!state.userChoseLayout) {
+      setStageLayout("side", false);
     }
     mountYouTubePlayerForCurrentDrill();
     updateTrainCompletionBadges();
