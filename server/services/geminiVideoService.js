@@ -30,10 +30,10 @@ function buildIngestionPrompt(videoTitle, options) {
     : "";
 
   const sideInstruction = side === "offense"
-    ? `Extract ALL ${count} drills from the OFFENSIVE decision-making perspective ("side": "offense") — reading open passes, skip lanes, 6-on-5 finishes, M-drop walk-ins, center entries, backdoor drives, and counterattack overloads.`
+    ? `Extract ALL ${count} drills from the OFFENSIVE decision-making perspective ("side": "offense") — prioritizing normal 6-on-6 front-court possessions (escaping heavy press to find an open outlet/V-cut, reading M-drops & wing crashes, wet center entries, backdoor/cross drives, 2m kick-outs), transition counters, AND 6-on-5 powerplays.`
     : side === "defense"
-      ? `Extract ALL ${count} drills from the DEFENSIVE decision-making perspective ("side": "defense") — 5-on-6 man-down rotations, M-drop & 2m center help timing, weak-side crash & recovery, field-block/goalie lane protection, press switches, and counterattack transition defense.`
-      : `Extract a BALANCED MIX of approximately HALF OFFENSE ("side": "offense") and HALF DEFENSE ("side": "defense") drills across the ${count} total plays — covering BOTH offensive reads (6-on-5 powerplay, M-drop punishment, center entries, drives, counters) AND defensive IQ reads (5-on-6 man-down rotations, 2m center fronting/drop help, crash timing, shot-blocking/goalie reads, transition defense).`;
+      ? `Extract ALL ${count} drills from the DEFENSIVE decision-making perspective ("side": "defense") — prioritizing 6-on-6 front-court defense (press traps, M-drop & 2m center help timing, fronting with back-side lob help, drive switches, goalie reads), transition defense, AND 5-on-6 man-down rotations.`
+      : `Extract a BALANCED MIX of approximately HALF OFFENSE ("side": "offense") and HALF DEFENSE ("side": "defense") drills across the ${count} total plays — covering normal 6-on-6 front-court offense & defense (heavy press escapes where a pressed ball carrier must find the open teammate, M-drops, crashes, center seals, drives, press traps, defensive switches), transition counters, AND 6-on-5 / 5-on-6 special teams (do NOT limit plays to 6-on-5).`;
 
   return `
 You are an Olympic and NCAA Division I water polo video analyst building comprehensive, full-game "Pause-and-Predict" (Temporal Occlusion) IQ training drills from match film.
@@ -65,22 +65,49 @@ Return STRICT JSON (no markdown fences) with this exact structure:
   "drills": [
     {
       "side": "offense | defense",
-      "title": "Short tactical title",
+      "blindTitle": "Spoiler-free match title & possession label (e.g. '6-on-5 Possession @ 1:12' — NEVER give away the answer or pass!)",
+      "title": "Short tactical title revealed ONLY after the athlete answers",
       "category": "6-on-5 | 5-on-6 | half-court | transition",
       "pillar": "Matching offensive or defensive situation pillar",
       "filmFreezeSec": 42.5,
+      "clipStartSec": 37.5,
       "revealEndSec": 45.5,
       "shotClockFreeze": 13,
-      "context": "1-2 sentences setting up the possession before pause.",
+      "context": "1-2 spoiler-free sentences setting up formation & ball location before pause (DO NOT reveal what defender dropped or who is open).",
       "question": "Core tactical Pause-and-Predict question.",
       "templateKey": "6on5-skip-wing",
+      "ballCarrierAtFreeze": "O1",
+      "offenseFreeze": [
+        { "id": "O1", "num": "1", "x": 15, "y": 17 },
+        { "id": "O2", "num": "2", "x": 29, "y": 35 },
+        { "id": "O3", "num": "3", "x": 50, "y": 43 },
+        { "id": "O4", "num": "4", "x": 71, "y": 35 },
+        { "id": "O5", "num": "5", "x": 84, "y": 16 },
+        { "id": "O6", "num": "6", "x": 49, "y": 16 }
+      ],
+      "defenseFreeze": [
+        { "id": "X1", "num": "X1", "x": 21, "y": 18 },
+        { "id": "X2", "num": "X2", "x": 31, "y": 29 },
+        { "id": "X3", "num": "X3", "x": 44, "y": 20 },
+        { "id": "X4", "num": "X4", "x": 64, "y": 30 },
+        { "id": "X5", "num": "X5", "x": 54, "y": 16 }
+      ],
       "correctTargetId": "O5",
       "targetOptions": [
-        { "id": "O5", "label": "Right Wing (#5) — Cross-cage skip pass" },
-        { "id": "O6", "label": "Center Post (#6) — Crowded post" },
-        { "id": "O2", "label": "Left Flat (#2) — Perimeter reset" },
-        { "id": "O1", "label": "Left Wing (#1) — Tight-angle near shot" }
+        { "id": "O1", "label": "#1 Left Wing" },
+        { "id": "O2", "label": "#2 Left Flat" },
+        { "id": "O3", "label": "#3 Point" },
+        { "id": "O4", "label": "#4 Right Flat" },
+        { "id": "O5", "label": "#5 Right Wing" },
+        { "id": "O6", "label": "#6 Center" }
       ],
+      "wrongReasons": {
+        "O1": "Specific tactical reason why passing/shooting to O1 fails here.",
+        "O2": "Specific tactical reason why passing to O2 fails here.",
+        "O3": "Specific tactical reason why passing to O3 fails here.",
+        "O4": "Specific tactical reason why passing to O4 fails here.",
+        "O6": "Specific tactical reason why passing to O6 fails here."
+      },
       "correctDefenseId": "read_1",
       "defenseOptions": [
         { "id": "read_1", "label": "Exact defensive breakdown surrendered (offense) OR offensive threat to neutralize (defense)" },
@@ -88,6 +115,7 @@ Return STRICT JSON (no markdown fences) with this exact structure:
         { "id": "read_3", "label": "Plausible distractor read" }
       ],
       "keywords": ["skip", "weak", "wing", "rotation"],
+      "whyExplanation": "2-3 sentence detailed coaching explanation of WHY the right play works and what defensive cue reveals it.",
       "actualPlaySummary": "What actually happened in the 3.0-second reveal.",
       "coachingNote": "Transferable IQ takeaway."
     }
@@ -249,62 +277,89 @@ export function resolveGeminiApiKey(explicitKey = "") {
  *   3. Project-scoped Vertex AI global endpoint if projectId is configured
  */
 async function callGeminiGenerateContent({ apiKey, model, payload, projectId = "" }) {
-  const encodedModel = encodeURIComponent(model);
+  const modelsToTry = [model, "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.5-flash-lite"]
+    .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
   const resolvedProject = String(projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || "").trim();
 
-  const targets = [
-    {
-      provider: "ai-studio",
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
-    },
-    {
-      provider: "vertex-express",
-      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
-    }
-  ];
-
-  if (resolvedProject) {
-    targets.push({
-      provider: "vertex-project",
-      url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
-    });
-  }
-
   const errors = [];
-  for (let i = 0; i < targets.length; i++) {
-    const target = targets[i];
-    let res;
-    try {
-      res = await fetch(target.url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify(payload)
+  for (const currentModel of modelsToTry) {
+    const encodedModel = encodeURIComponent(currentModel);
+    const targets = [
+      {
+        provider: "ai-studio",
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
+      },
+      {
+        provider: "vertex-express",
+        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
+      }
+    ];
+    if (resolvedProject) {
+      targets.push({
+        provider: "vertex-project",
+        url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
       });
-    } catch (netErr) {
-      errors.push(`${target.provider}: ${netErr.message}`);
-      continue;
     }
 
-    if (res.ok) {
-      const data = await res.json();
-      return { data, provider: target.provider };
-    }
+    let overloaded = false;
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      let res;
+      try {
+        res = await fetch(target.url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify(payload)
+        });
+      } catch (netErr) {
+        errors.push(`${currentModel}/${target.provider}: ${netErr.message}`);
+        continue;
+      }
 
-    const errBody = await res.text();
-    errors.push(`${target.provider} HTTP ${res.status}: ${errBody.slice(0, 220)}`);
+      if (res.ok) {
+        const data = await res.json();
+        return { data, provider: target.provider, resolvedModel: currentModel };
+      }
 
-    // Only retry alternate surface on auth/key-routing errors (400 key invalid/blocked, 401, 403, 404 model path)
-    const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
-      (res.status === 400 && /API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|API key not valid/i.test(errBody));
-    if (!retryable) {
-      throw new Error(`Gemini API (${model} via ${target.provider}) HTTP ${res.status}: ${errBody.slice(0, 300)}`);
+      const errBody = await res.text();
+      errors.push(`${currentModel}/${target.provider} HTTP ${res.status}: ${errBody.slice(0, 180)}`);
+
+      if (res.status === 503 || res.status === 429) {
+        overloaded = true;
+        break; // try next fallback model immediately
+      }
+
+      const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
+        (res.status === 400 && /API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|API key not valid/i.test(errBody));
+      if (!retryable) {
+        throw new Error(`Gemini API (${currentModel} via ${target.provider}) HTTP ${res.status}: ${errBody.slice(0, 300)}`);
+      }
     }
+    if (!overloaded) break;
   }
 
   throw new Error(`Gemini API (${model}) failed across surfaces — ${errors.join(" | ")}`);
+}
+
+function sanitizePlayerList(list, prefix) {
+  if (!Array.isArray(list) || list.length < 3) return null;
+  const cleaned = list
+    .filter(p => p && typeof p === "object" && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+    .slice(0, 6)
+    .map((p, i) => {
+      const id = String(p.id || `${prefix}${i + 1}`);
+      const num = String(p.num || (prefix === "O" ? id.replace(/^O/i, "") : id));
+      return {
+        id,
+        num,
+        x: Math.max(8, Math.min(92, Number(p.x))),
+        y: Math.max(11, Math.min(60, Number(p.y)))
+      };
+    });
+  return cleaned.length >= 3 ? cleaned : null;
 }
 
 export async function analyzeYouTubeVideoToDrills(video, options = {}) {
@@ -373,8 +428,16 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
       : options.side === "defense"
         ? "defense"
         : (inferredDefense ? "defense" : "offense");
+    const freezeSec = Number(d.filmFreezeSec || 15);
+    const customOff = sanitizePlayerList(d.offenseFreeze, "O");
+    const customDef = sanitizePlayerList(d.defenseFreeze, "X");
+    const customCoords = (customOff && customDef) ? {
+      customOffenseFreeze: customOff,
+      customDefenseFreeze: customDef
+    } : {};
     return {
       ...d,
+      ...customCoords,
       side,
       id: `gem-${video.videoId}-${Date.now()}-${idx}`,
       source: `${video.channelTitle || "YouTube"} (${model} · LIVE)`,
@@ -382,8 +445,9 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
       youtubeUrl: video.youtubeUrl,
       youtubeTitle: video.title,
       thumbnail: video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`,
-      filmFreezeSec: Number(d.filmFreezeSec || 15),
-      revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 15) + 3.0)),
+      clipStartSec: Math.max(0, Number(d.clipStartSec ?? (freezeSec - 5.0))),
+      filmFreezeSec: freezeSec,
+      revealEndSec: Number(d.revealEndSec || (freezeSec + 3.5)),
       aiMode: "live-gemini",
       aiProvider: provider,
       modelUsed: model
@@ -420,4 +484,236 @@ export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedT
   });
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
   return text ? { engine: targetModel, provider, text } : null;
+}
+
+/**
+ * Generates a continuous chronological Tactical Game View timeline (timestamped 2D keyframes)
+ * for a YouTube water polo video so the user can watch the live YouTube video side-by-side
+ * with a continuously-interpolated 2D tactical radar synced to `ytPlayer.getCurrentTime()`.
+ */
+function buildDemoTacticalTimeline(video) {
+  const frames = [
+    {
+      tSec: 0, formation: "6-on-6 Half-Court", defenseScheme: "Full Press", ballHolder: "O3",
+      callout: "Possession setup — offense spreads into 3-3 perimeter against tight full press.",
+      offense: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:48},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:18}],
+      defense: [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:31,y:36},{id:"X3",num:"X3",x:50,y:43},{id:"X4",num:"X4",x:69,y:36},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:14}]
+    },
+    {
+      tSec: 8, formation: "6-on-6 Half-Court", defenseScheme: "Deep M-Drop", ballHolder: "O4",
+      callout: "Ball swings to Right Flat (#4) — X3 drops hips to 4.5m in an M-Drop to protect 2m center.",
+      offense: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      defense: [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:26},{id:"X4",num:"X4",x:70,y:34},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}]
+    },
+    {
+      tSec: 16, formation: "6-on-6 Half-Court", defenseScheme: "1-Spot Wing Crash", ballHolder: "O3",
+      callout: "X1 crashes inside onto #6 at 2m — watch Left Wing (#1) opening up on the weak side.",
+      offense: [{id:"O1",num:"1",x:17,y:19},{id:"O2",num:"2",x:29,y:37},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:49,y:17}],
+      defense: [{id:"X1",num:"X1",x:43,y:18},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:38},{id:"X4",num:"X4",x:70,y:35},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}]
+    },
+    {
+      tSec: 25, formation: "6-on-5 Powerplay (4-2)", defenseScheme: "5-Man Box Shift", ballHolder: "O3",
+      callout: "Exclusion drawn! Offense shifts into 4-2 Man-Up — ball swings to Right Flat (#3), X5 slides to strong post.",
+      offense: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:35},{id:"O3",num:"3",x:65,y:34},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:37,y:14},{id:"O6",num:"6",x:62,y:15}],
+      defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:43,y:29},{id:"X3",num:"X3",x:64,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:59,y:15}]
+    },
+    {
+      tSec: 34, formation: "6-on-5 Powerplay (3-3)", defenseScheme: "Weak-Side Pinch", ballHolder: "O1",
+      callout: "3-3 umbrella man-up — ball hits Left Wing (#1) while X5 pinches onto #6, opening the cross-cage skip to #5.",
+      offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:50,y:42},{id:"O4",num:"4",x:71,y:35},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:48,y:16}],
+      defense: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:31,y:29},{id:"X3",num:"X3",x:44,y:20},{id:"X4",num:"X4",x:64,y:30},{id:"X5",num:"X5",x:54,y:16}]
+    },
+    {
+      tSec: 45, formation: "Transition 3-on-2 Counter", defenseScheme: "2-Back Recovery", ballHolder: "O3",
+      callout: "Turnover & counterattack! #3 leads 3-on-2 down the middle — X3 steps to ball, X5 shades right, #1 sprints open left.",
+      offense: [{id:"O1",num:"1",x:26,y:27},{id:"O2",num:"2",x:42,y:49},{id:"O3",num:"3",x:50,y:34},{id:"O5",num:"5",x:74,y:26}],
+      defense: [{id:"X3",num:"X3",x:50,y:28},{id:"X5",num:"X5",x:67,y:23},{id:"X2",num:"X2",x:39,y:46}]
+    }
+  ];
+  return {
+    videoId: video.videoId,
+    youtubeUrl: video.youtubeUrl,
+    title: video.title,
+    aiMode: "demo-preview",
+    modelUsed: "demo-preview",
+    note: "Preview tactical radar (add GEMINI_API_KEY to extract real timestamped keyframes directly from this YouTube video).",
+    keyframes: frames
+  };
+}
+
+export async function extractTacticalGameTimeline(video, options = {}) {
+  const apiKey = resolveGeminiApiKey(options.apiKey);
+  const model = options.model || DEFAULT_GEMINI_MODEL;
+
+  if (!apiKey) {
+    if (options.allowDemo) return buildDemoTacticalTimeline(video);
+    throw new Error("GEMINI_API_KEY is not configured. Add your Gemini API key in Settings or .env to extract a live Tactical Game View from YouTube.");
+  }
+
+  const isRealYouTubeId = video.videoId && /^[a-zA-Z0-9_-]{11}$/.test(video.videoId);
+  if (!isRealYouTubeId) {
+    throw new Error(`Invalid YouTube video ID ("${video.videoId}").`);
+  }
+
+  const maxFrames = Math.max(8, Math.min(40, Number(options.maxKeyframes) || 20));
+  const prompt = `
+You are an Olympic water polo video analyst building a LIVE synchronized 2D Tactical View of this YouTube water polo match ("${video.title}").
+
+Watch the video and output ${maxFrames} chronological tactical keyframes spread across the active gameplay (sorted by ascending "tSec" in seconds).
+For EACH keyframe, map the attacking team (O1-O6) and defending team (X1-X6, or X1-X5 on 6-on-5) onto our standard half-court 2D pool coordinate system:
+- x: 10 (left pool edge) to 90 (right pool edge), goal center at x=50
+- y: 12 (2m goal line) to 55 (mid-pool / perimeter)
+
+Return STRICT JSON (no markdown fences):
+{
+  "keyframes": [
+    {
+      "tSec": 18.0,
+      "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2",
+      "defenseScheme": "Full Press | Deep M-Drop | 1-Spot Crash | 5-Man Box | Transition Recovery",
+      "ballHolder": "O3",
+      "callout": "1 concise tactical sentence describing what is happening at this exact second.",
+      "offense": [{ "id": "O1", "num": "1", "x": 16, "y": 20 }, ...],
+      "defense": [{ "id": "X1", "num": "X1", "x": 20, "y": 22 }, ...]
+    }
+  ]
+}
+`.trim();
+
+  const { data, provider } = await callGeminiGenerateContent({
+    apiKey,
+    model,
+    projectId: options.projectId,
+    payload: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" } },
+            { text: prompt }
+          ]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 16384
+      }
+    }
+  });
+
+  const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+    .replace(/```json|```/g, "")
+    .trim();
+  if (!rawText) throw new Error(`Gemini (${model}) returned an empty tactical timeline.`);
+
+  const parsed = JSON.parse(rawText);
+  const keyframes = (parsed.keyframes || [])
+    .map(kf => {
+      const offense = sanitizePlayerList(kf.offense, "O");
+      const defense = sanitizePlayerList(kf.defense, "X");
+      if (!offense || !defense) return null;
+      return {
+        tSec: Math.max(0, Number(kf.tSec || 0)),
+        formation: String(kf.formation || "Half-Court"),
+        defenseScheme: String(kf.defenseScheme || "Press / Zone"),
+        ballHolder: String(kf.ballHolder || offense[0].id),
+        callout: String(kf.callout || ""),
+        offense,
+        defense
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.tSec - b.tSec);
+
+  if (!keyframes.length) {
+    throw new Error(`Gemini (${model}) did not return valid tactical keyframes for "${video.title}".`);
+  }
+
+  return {
+    videoId: video.videoId,
+    youtubeUrl: video.youtubeUrl,
+    title: video.title,
+    aiMode: "live-gemini",
+    aiProvider: provider,
+    modelUsed: model,
+    keyframes
+  };
+}
+
+/**
+ * Reviews a Coach Whiteboard play (drawn player paths, Beat sequence, pass types:
+ * dry/wet-set/skip/lob/shot) using Gemini and returns tactical suggestions & pause recommendations.
+ */
+export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId, play }) {
+  const key = resolveGeminiApiKey(apiKey);
+  const targetModel = model || DEFAULT_GEMINI_MODEL;
+
+  const summary = {
+    title: play.title || "Coach Play",
+    side: play.side || "offense",
+    category: play.category || "half-court",
+    actions: (play.actions || []).map(a => ({
+      beat: a.beat,
+      kind: a.kind, // "move" | "pass" | "shot"
+      actorId: a.actorId,
+      toId: a.toId || null,
+      passType: a.passType || null,
+      from: a.points?.[0] || null,
+      to: a.points?.[a.points.length - 1] || null
+    })),
+    offenseCount: (play.offense || []).length,
+    defenseCount: (play.defense || []).length
+  };
+
+  if (!key) {
+    return {
+      aiMode: "local-coach",
+      modelUsed: "Tactical Rules Engine",
+      strengths: [
+        `Structured ${summary.actions.length}-action ${summary.category} sequence with clear Beat timing.`
+      ],
+      suggestions: [
+        "Make sure weak-side perimeter players hold wide spacing (at least 4m from 2m center) so defenders cannot easily crash and recover.",
+        "Use a wet entry pass into 2m set when defenders are pressing tight, or a flat skip pass when the weak-side defender pinches inside."
+      ],
+      recommendedPauses: [
+        "Pause right before the primary pass or shot beat so athletes have to read the defensive rotation before seeing the reveal."
+      ]
+    };
+  }
+
+  const prompt = `
+You are an Olympic & NCAA Division I water polo head coach reviewing a play a coach just drew on a tactical tablet whiteboard.
+
+Play JSON (pool coords: x=10..90 left-to-right, goal at x=50, y=6; y=16 is 2m line, y=30 is 5m line, y=36 is 6m line):
+${JSON.stringify(summary)}
+
+Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences):
+{
+  "strengths": ["1-2 concrete tactical strengths of this play"],
+  "suggestions": ["2-3 specific, actionable water polo coaching suggestions (spacing, timing between beats, pass type like wet-entry vs lob vs skip, or defensive counter-risks)"],
+  "recommendedPauses": ["1-2 exact Beat numbers where this play should be paused to quiz athletes in Pause-and-Predict, and why"]
+}
+`.trim();
+
+  const { data, provider } = await callGeminiGenerateContent({
+    apiKey: key,
+    model: targetModel,
+    projectId,
+    payload: {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 }
+    }
+  });
+
+  const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json|```/g, "").trim();
+  const parsed = JSON.parse(raw);
+  return {
+    aiMode: "live-gemini",
+    provider,
+    modelUsed: targetModel,
+    strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
+    suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+    recommendedPauses: Array.isArray(parsed.recommendedPauses) ? parsed.recommendedPauses : []
+  };
 }

@@ -19,6 +19,8 @@ import {
   DEFAULT_GEMINI_MODEL,
   resolveGeminiApiKey,
   analyzeYouTubeVideoToDrills,
+  extractTacticalGameTimeline,
+  reviewWhiteboardPlayWithGemini,
   gradeRationaleWithGemini
 } from "./services/geminiVideoService.js";
 import {
@@ -557,6 +559,302 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { srs: sess.user.srs });
       }
 
+      // ---------- RESET ATHLETE STATS & PROGRESS ----------
+      if (req.method === "POST" && p === "/api/progress/reset") {
+        const sess = requireAuth(req, res);
+        if (!sess) return;
+        sess.user.attempts = [];
+        sess.user.watchedClips = {};
+        sess.user.srs = {};
+        sess.user.iqRating = 1240;
+        db.save();
+        if (sess.firebaseIdToken) {
+          await pushUserDocumentToFirestore(sess.user, sess.firebaseIdToken, getActiveFirebaseCfg());
+        }
+        return sendJson(res, 200, { ok: true, user: db.sanitizeUser(sess.user) });
+      }
+
+      // ---------- COACH TEAMS & ROSTER MANAGEMENT ----------
+      if (req.method === "GET" && p === "/api/coach/teams") {
+        if (!Array.isArray(db.data.teams)) db.data.teams = [];
+        const enriched = db.data.teams.map(team => ({
+          ...team,
+          players: (team.players || []).map(pl => {
+            const liveUser = db.data.users[pl.id];
+            if (!liveUser) return pl;
+            const atts = liveUser.attempts || [];
+            const avgRtMs = atts.length ? Math.round(atts.reduce((s, a) => s + a.reactionMs, 0) / atts.length) : (pl.avgRtMs || 0);
+            const accuracy = atts.length ? Math.round((atts.filter(a => a.correct).length / atts.length) * 100) : pl.accuracy;
+            // Compute weakest category from live attempts if available
+            let focusArea = pl.focusArea || "6-on-6 Front Court";
+            if (atts.length >= 2) {
+              const byCat = {};
+              atts.forEach(a => {
+                const c = a.category || "6-on-6";
+                if (!byCat[c]) byCat[c] = { ok: 0, n: 0 };
+                byCat[c].n += 1;
+                if (a.correct) byCat[c].ok += 1;
+              });
+              const weakest = Object.entries(byCat).sort((a, b) => (a[1].ok / a[1].n) - (b[1].ok / b[1].n))[0];
+              if (weakest) focusArea = weakest[0];
+            }
+            return {
+              ...pl,
+              name: liveUser.name || pl.name,
+              position: liveUser.position || pl.position,
+              iqRating: liveUser.iqRating || pl.iqRating || 1240,
+              totalAttempts: atts.length,
+              avgRtMs,
+              accuracy,
+              focusArea
+            };
+          })
+        }));
+        return sendJson(res, 200, { teams: enriched });
+      }
+
+      if (req.method === "POST" && p === "/api/coach/teams") {
+        const body = await readJsonBody(req);
+        const name = String(body.name || "").trim();
+        if (!name) return sendJson(res, 400, { error: "Team name is required." });
+        if (!Array.isArray(db.data.teams)) db.data.teams = [];
+        const team = {
+          id: `team-${Date.now()}`,
+          name,
+          level: String(body.level || "Club / High School").trim(),
+          coachUid: "coach_admin",
+          players: []
+        };
+        db.data.teams.push(team);
+        db.save();
+        return sendJson(res, 201, { team });
+      }
+
+      const teamAddPlayerMatch = p.match(/^\/api\/coach\/teams\/([^/]+)\/players$/);
+      if (req.method === "POST" && teamAddPlayerMatch) {
+        const teamId = decodeURIComponent(teamAddPlayerMatch[1]);
+        const team = (db.data.teams || []).find(t => t.id === teamId);
+        if (!team) return sendJson(res, 404, { error: "Team not found." });
+        const body = await readJsonBody(req);
+        const name = String(body.name || "").trim();
+        if (!name) return sendJson(res, 400, { error: "Player name is required." });
+        const player = {
+          id: `pl-${Date.now()}`,
+          name,
+          capNum: String(body.capNum || "").trim() || String((team.players?.length || 0) + 2),
+          position: String(body.position || "Driver / Perimeter").trim(),
+          iqRating: 1240,
+          accuracy: null,
+          avgRtMs: 0,
+          totalAttempts: 0,
+          focusArea: "6-on-6 Front Court"
+        };
+        if (!Array.isArray(team.players)) team.players = [];
+        team.players.push(player);
+        db.save();
+        return sendJson(res, 201, { player, team });
+      }
+
+      const teamDelPlayerMatch = p.match(/^\/api\/coach\/teams\/([^/]+)\/players\/([^/]+)$/);
+      if (req.method === "DELETE" && teamDelPlayerMatch) {
+        const teamId = decodeURIComponent(teamDelPlayerMatch[1]);
+        const playerId = decodeURIComponent(teamDelPlayerMatch[2]);
+        const team = (db.data.teams || []).find(t => t.id === teamId);
+        if (!team) return sendJson(res, 404, { error: "Team not found." });
+        team.players = (team.players || []).filter(pl => pl.id !== playerId);
+        db.save();
+        return sendJson(res, 200, { ok: true, team });
+      }
+
+      // ---------- COACH WHITEBOARD: GEMINI AI PLAY REVIEW & SUGGESTIONS ----------
+      if (req.method === "POST" && p === "/api/coach/review-play") {
+        const body = await readJsonBody(req);
+        try {
+          const review = await reviewWhiteboardPlayWithGemini({
+            apiKey: getActiveGeminiKey(),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
+            play: body
+          });
+          return sendJson(res, 200, review);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // ---------- COACH WHITEBOARD: SLICE FULL MULTI-STEP PLAY INTO MULTIPLE PAUSE-AND-PREDICT DRILLS ----------
+      if (req.method === "POST" && p === "/api/coach/slice-play") {
+        const sess = requireAdmin(req, res);
+        if (!sess) return;
+        const body = await readJsonBody(req);
+        const frames = Array.isArray(body.frames) ? body.frames : [];
+        if (frames.length < 2) {
+          return sendJson(res, 400, { error: "Add at least 2 steps (frames) to your play before slicing into drills." });
+        }
+
+        const playTitle = String(body.playTitle || "Coach Play").trim();
+        const side = body.side === "defense" ? "defense" : "offense";
+        const category = String(body.category || "half-court");
+        const shotClockBase = Math.max(4, Math.min(30, Number(body.shotClockStart) || 18));
+        const publish = body.publish !== false;
+
+        // Determine pause points: manual coach toggles OR automatic detection on every pass / shot / rotation!
+        const manualIndices = frames
+          .map((f, idx) => (f.pauseForQuiz && idx < frames.length - 1 ? idx : -1))
+          .filter(idx => idx >= 0);
+
+        let pauseIndices = manualIndices;
+        if (!pauseIndices.length) {
+          pauseIndices = [];
+          for (let i = 0; i < frames.length - 1; i++) {
+            const cur = frames[i];
+            const nxt = frames[i + 1];
+            const ballChanged = cur.ballHolder !== nxt.ballHolder;
+            const isShot = Boolean(nxt.isShot);
+            let maxDefMove = 0;
+            for (const d of (cur.defense || [])) {
+              const nd = (nxt.defense || []).find(x => x.id === d.id);
+              if (nd) maxDefMove = Math.max(maxDefMove, Math.hypot(nd.x - d.x, nd.y - d.y));
+            }
+            if (ballChanged || isShot || maxDefMove >= 6) {
+              pauseIndices.push(i);
+            }
+          }
+          if (!pauseIndices.length) pauseIndices.push(0);
+        }
+
+        const OFF_NAMES = { O1: "#1 Left Wing", O2: "#2 Left Flat", O3: "#3 Point", O4: "#4 Right Flat", O5: "#5 Right Wing", O6: "#6 Center" };
+        const DEF_NAMES = { X1: "X1 (Left Wing Def)", X2: "X2 (Left Flat Def)", X3: "X3 (Point Def)", X4: "X4 (Right Flat Def)", X5: "X5 (Right Wing Def)", X6: "X6 (Center Def)", GK: "GK (Goalkeeper)" };
+
+        const slicedDrills = pauseIndices.map((idx, seq) => {
+          const prevF = frames[Math.max(0, idx - 1)];
+          const freezeF = frames[idx];
+          const nextF = frames[idx + 1];
+          const carrierId = freezeF.ballHolder || freezeF.offense?.[0]?.id || "O3";
+          const nextHolderId = nextF.ballHolder || carrierId;
+          const isShotReveal = Boolean(nextF.isShot);
+
+          // Identify correct target
+          let correctTargetId = nextHolderId;
+          if (side === "defense") {
+            let bestDef = freezeF.defense?.[0]?.id || "X3", bestMove = -1;
+            for (const d of (freezeF.defense || [])) {
+              const nd = (nextF.defense || []).find(x => x.id === d.id);
+              if (nd) {
+                const mv = Math.hypot(nd.x - d.x, nd.y - d.y);
+                if (mv > bestMove) { bestMove = mv; bestDef = d.id; }
+              }
+            }
+            correctTargetId = bestDef;
+          } else if (isShotReveal) {
+            correctTargetId = carrierId;
+          }
+
+          const targetOptions = side === "defense"
+            ? [...(freezeF.defense || []).map(p => ({ id: p.id, label: DEF_NAMES[p.id] || p.num })), { id: "GK", label: DEF_NAMES.GK }]
+            : (freezeF.offense || []).map(p => ({
+                id: p.id,
+                label: `${OFF_NAMES[p.id] || `#${p.num}`}${p.id === carrierId ? " (Ball — Shoot)" : ""}`
+              }));
+
+          const correctLabel = targetOptions.find(o => o.id === correctTargetId)?.label || correctTargetId;
+          const actionDesc = side === "defense"
+            ? `${correctLabel} rotates/steps into the danger lane`
+            : (isShotReveal ? `${correctLabel} elevates and shoots on cage` : `Crisp pass from ${OFF_NAMES[carrierId] || carrierId} to ${correctLabel}`);
+
+          const shotClockFreeze = Math.max(3, shotClockBase - idx * 3);
+          const customNote = (freezeF.note || nextF.note || "").trim();
+          const gapText = customNote || (side === "defense"
+            ? `${correctLabel} must rotate immediately to neutralize the primary scoring threat.`
+            : (isShotReveal
+              ? `Open shooting lane for ${correctLabel} after the defense failed to close out.`
+              : `${correctLabel} broke open into clean water — hit them before the defense recovers.`));
+
+          const wrongReasons = {};
+          for (const opt of targetOptions) {
+            if (opt.id === correctTargetId) continue;
+            wrongReasons[opt.id] = side === "defense"
+              ? `Moving ${opt.label} pulls them off their own matchup without stopping the primary threat — ${correctLabel} has the right rotation angle.`
+              : `Choosing ${opt.label} passes up the coach's designed advantage (${actionDesc}) and lets the defense recover cleanly.`;
+          }
+
+          const buildupBall = prevF.ballHolder && prevF.ballHolder !== carrierId
+            ? [{ t: 0, holder: prevF.ballHolder }, { t: 0.4, from: prevF.ballHolder, to: carrierId, duration: 0.32 }, { t: 0.8, holder: carrierId }]
+            : [{ t: 0, holder: carrierId }, { t: 0.85, holder: carrierId }];
+
+          const revealBall = isShotReveal
+            ? [{ t: 0, holder: carrierId, pump: true }, { t: 0.35, from: carrierId, toPoint: { x: 50, y: 6.5 }, duration: 0.32, isShot: true }]
+            : (nextHolderId !== carrierId
+              ? [{ t: 0, holder: carrierId, pump: true }, { t: 0.22, from: carrierId, to: nextHolderId, duration: 0.34 }, { t: 0.72, from: nextHolderId, toPoint: { x: 50, y: 6.5 }, duration: 0.22, isShot: true }]
+              : [{ t: 0, holder: carrierId, pump: true }, { t: 0.65, holder: carrierId }]);
+
+          const targetPos = (nextF.offense || nextF.defense || []).find(p => p.id === correctTargetId) || { x: 50, y: 24 };
+
+          return hydrateDrillWith2D({
+            id: `coach-play-${Date.now()}-${seq}`,
+            status: publish ? "published" : "draft",
+            isCustom: true,
+            side,
+            category,
+            pillar: side === "defense" ? "Coach Defensive Playbook" : "Coach Offensive Playbook",
+            source: `Coach Whiteboard · ${sess.user.name}`,
+            blindTitle: `Coach Playbook — ${category === "6-on-5" ? "6-on-5" : category === "5-on-6" ? "5-on-6" : "Front-Court"} Decision #${seq + 1}`,
+            title: `${playTitle} — Pause #${seq + 1} (${freezeF.label || `Step ${idx + 1}`})`,
+            shotClockStart: Math.min(30, shotClockFreeze + 3),
+            shotClockFreeze,
+            ballCarrierAtFreeze: carrierId,
+            context: `${side === "defense" ? "DEFENSE IQ" : "OFFENSE IQ"} · Step ${idx + 1} of "${playTitle}" (${shotClockFreeze}s on shot clock). Read the alignment and pick the next move.`,
+            question: side === "defense"
+              ? "Which defender must rotate or step in, and what threat must you shut down?"
+              : "Where is the open pass or shot, and what is the defense giving up?",
+            correctTargetId,
+            targetOptions,
+            wrongReasons,
+            correctDefenseId: "coach_key",
+            defenseOptions: [
+              { id: "coach_key", label: gapText },
+              { id: "alt_1", label: side === "defense" ? "Weak-side lob from 8 meters away" : "Slow reset back out to mid-pool under press" },
+              { id: "alt_2", label: side === "defense" ? "Covered strong-side wing with no lane" : "Forced play directly into a double-team" }
+            ],
+            keywords: [correctTargetId.toLowerCase(), category, side],
+            whyExplanation: `${actionDesc}. ${gapText}`,
+            actualPlaySummary: `${actionDesc} during the 3.0-second reveal.`,
+            coachingNote: gapText,
+            createdBy: sess.user.uid,
+            createdAt: Date.now(),
+            buildup: {
+              duration: 2.6,
+              offenseStart: JSON.parse(JSON.stringify(prevF.offense || freezeF.offense)),
+              offenseFreeze: JSON.parse(JSON.stringify(freezeF.offense)),
+              defenseStart: JSON.parse(JSON.stringify(prevF.defense || freezeF.defense)),
+              defenseFreeze: JSON.parse(JSON.stringify(freezeF.defense)),
+              ballEvents: buildupBall
+            },
+            reveal: {
+              offenseEnd: JSON.parse(JSON.stringify(nextF.offense)),
+              defenseEnd: JSON.parse(JSON.stringify(nextF.defense)),
+              ballEvents: revealBall,
+              highlightZone: { x: targetPos.x, y: targetPos.y, r: 9.5, label: `Coach Read #${seq + 1}` }
+            }
+          });
+        });
+
+        for (let i = slicedDrills.length - 1; i >= 0; i--) {
+          db.data.drills.unshift(slicedDrills[i]);
+          if (publish && sess.firebaseIdToken) {
+            await pushPublishedDrillToFirestore(slicedDrills[i], sess.firebaseIdToken, getActiveFirebaseCfg());
+          }
+        }
+        db.save();
+
+        return sendJson(res, 201, {
+          ok: true,
+          count: slicedDrills.length,
+          published: publish,
+          drills: slicedDrills
+        });
+      }
+
       if (req.method === "POST" && p === "/api/coach/grade") {
         const sess = requireAuth(req, res);
         if (!sess) return;
@@ -756,6 +1054,47 @@ export function createAppServer({ dbPath } = {}) {
             firestoreReason: cacheWrite.firestoreReason || "",
             drills: returnedDrills
           });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message, video });
+        }
+      }
+
+      // ---------- LIVE TACTICAL GAME VIEW TIMELINE (YOUTUBE -> SYNCED 2D GAME RADAR) ----------
+      if (req.method === "POST" && p === "/api/ai/youtube-tactical-timeline") {
+        const body = await readJsonBody(req);
+        const youtubeUrl = String(body.youtubeUrl || "").trim();
+        if (!youtubeUrl) {
+          return sendJson(res, 400, { error: "Please paste or pick a public YouTube water polo video URL." });
+        }
+        let video;
+        try {
+          video = await resolveYouTubeUrl(youtubeUrl);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+
+        if (!db.data.tacticalTimelines || typeof db.data.tacticalTimelines !== "object") {
+          db.data.tacticalTimelines = {};
+        }
+        const forceReanalyze = Boolean(body.forceReanalyze);
+        const cached = !forceReanalyze ? db.data.tacticalTimelines[video.videoId] : null;
+        if (cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length) {
+          return sendJson(res, 200, { ...cached, cached: true });
+        }
+
+        try {
+          const timeline = await extractTacticalGameTimeline(video, {
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            maxKeyframes: Math.max(8, Math.min(40, Number(body.maxKeyframes) || 20)),
+            allowDemo: body.allowDemo !== false
+          });
+          if (timeline.aiMode === "live-gemini") {
+            db.data.tacticalTimelines[video.videoId] = { ...timeline, analyzedAt: Date.now() };
+            db.save();
+          }
+          return sendJson(res, 200, { ...timeline, cached: false });
         } catch (err) {
           return sendJson(res, 400, { error: err.message, video });
         }

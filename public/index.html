@@ -84,6 +84,11 @@
     .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
     .custom-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
     input[type="range"] { accent-color: var(--primary); }
+    button, select, input, label { touch-action: manipulation; }
+    @media (pointer: coarse) {
+      button { min-height: 38px; }
+      .chip-btn { min-height: 44px; padding-top: 0.65rem; padding-bottom: 0.65rem; }
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
@@ -214,6 +219,14 @@
             <span id="headerWatchedCount" class="hidden md:inline font-mono font-semibold tabular-nums">0</span>
           </div>
 
+          <button id="openGuideBtn" type="button" class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold transition whitespace-nowrap" title="Quick walkthrough for this page">
+            ? Guide
+          </button>
+
+          <button id="roleSwitchBtn" type="button" class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold transition whitespace-nowrap" title="Switch between Athlete View and Coach Tools">
+            Athlete View
+          </button>
+
           <button id="headerAccountBtn" type="button" class="px-2 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium flex items-center gap-1.5 transition">
             <span id="headerUserAvatar" class="w-5 h-5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-[11px] font-bold">AD</span>
             <span id="headerUserName" class="max-w-[96px] truncate hidden sm:inline">Sign In</span>
@@ -224,9 +237,11 @@
 
       <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap -mb-px custom-scroll" role="tablist">
         <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Train</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">Stats</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Coach AI</button>
-        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Studio</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="gameview" data-active="false">Watch &amp; Learn</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">My Stats</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Coach Whiteboard</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="teams" data-active="false">My Teams</button>
+        <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="analyzer" data-active="false">Film Importer</button>
         <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="account" data-active="false">Account</button>
       </nav>
     </div>
@@ -266,6 +281,9 @@
             <option value="due">Due (SRS)</option>
             <option value="custom">My AI Clips</option>
           </select>
+          <button id="shufflePlayBtn" type="button" class="px-2.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition" title="Jump to a random play">
+            🎲 Shuffle
+          </button>
           <button id="toggleFilmFinderBtn" type="button" class="px-3 py-1.5 rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] hover:opacity-90 font-semibold transition">
             + Find Film
           </button>
@@ -414,15 +432,17 @@
             <!-- Right: Compact View Toggle + Live Reaction Stopwatch -->
             <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-xs">
               <div class="inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
-                <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">Split</button>
-                <button id="layoutOverlayBtn" type="button" data-stage-layout="overlay" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Overlay</button>
-                <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">2D</button>
+                <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">2D Pool</button>
+                <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Split</button>
+                <button id="layoutOverlayBtn" type="button" data-stage-layout="film" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Film</button>
               </div>
 
-              <label id="overlayOpacityWrap" class="hidden items-center gap-1.5 px-2 py-1 rounded-full bg-[var(--background)] border border-[var(--border)] text-xs">
-                <input id="overlayOpacitySlider" type="range" min="25" max="95" value="72" class="w-14" />
-                <span id="overlayOpacityVal" class="font-mono text-[11px]">72%</span>
-              </label>
+              <div id="overlayOpacityWrap" class="hidden" aria-hidden="true">
+                <input id="overlayOpacitySlider" type="range" min="35" max="100" value="90" />
+                <span id="overlayOpacityVal">90%</span>
+                <button id="overlayAlignBtn" type="button"></button>
+                <button id="overlayResetMapBtn" type="button"></button>
+              </div>
 
               <span id="phaseBadge" class="hidden">Ready</span>
               <span id="clockReadout" class="hidden sm:inline font-mono font-bold tabular-nums px-2 py-1 rounded-full bg-[var(--background)] border border-[var(--border)]">SC :17</span>
@@ -477,7 +497,10 @@
                     <button id="artifactSwitch2dBtn" type="button" class="px-3 py-1.5 rounded-lg border border-white/20 hover:bg-white/10 font-medium transition">Focus 2D Pool</button>
                   </div>
                 </div>
-                <div id="overlayCanvasSlot" class="hidden absolute inset-0 z-20 flex items-center justify-center"></div>
+                <div id="overlayCanvasSlot" class="hidden absolute top-0 left-0 right-0 bottom-[46px] z-20 flex items-center justify-center pointer-events-none"></div>
+                <div id="overlayAlignHint" class="hidden absolute top-2 left-2 z-30 px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-md pointer-events-none" style="background: rgba(15,23,42,0.88); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.45);">
+                  Drag any player cap onto the video to align · Bottom bar stays clickable
+                </div>
               </div>
 
               <div id="filmOccludeBanner" class="hidden flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] font-semibold border-t" style="background: rgba(14, 165, 233, 0.14); color: #bae6fd; border-color: rgba(56,189,248,0.3);">
@@ -577,7 +600,7 @@
               <label id="step1QuestionLabel" class="font-semibold">1. Tap the open player cap <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span></label>
               <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Waiting...</span>
             </div>
-            <div id="targetOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+            <div id="targetOptionsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
           </div>
 
           <div class="space-y-1.5">
@@ -714,6 +737,82 @@
       </div>
     </section>
 
+    <!-- ==================== TAB 1B: YOUTUBE EXTRACTOR & LIVE TACTICAL GAME VIEW ==================== -->
+    <section id="tab-gameview" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-sm">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold tracking-tight">Watch &amp; Learn — Synced Key-Play Tactical Breakdowns</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              AI watches the YouTube game &amp; listens to play-by-play to create <strong>selected tactical snapshots</strong> synced side-by-side with the match clock (not live pixel player tracking) — or extracts Pause-and-Predict reps directly into Train.
+            </p>
+          </div>
+          <span id="gvModeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--secondary)] text-[var(--primary)] shrink-0">Ready</span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="gvYoutubeUrlInput" type="url" placeholder="Paste YouTube water polo match URL (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" class="flex-1 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs sm:text-sm text-[var(--foreground)]" />
+          <button id="gvLaunchRadarBtn" type="button" class="px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition whitespace-nowrap">
+            ▶ Launch Live Tactical View
+          </button>
+          <button id="gvExtractPlaysBtn" type="button" class="px-4 py-2 rounded-xl border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition whitespace-nowrap">
+            ⚡ Extract IQ Plays
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span class="text-[var(--muted-foreground)] font-medium">Quick Games:</span>
+          <button type="button" data-gv-quick="https://www.youtube.com/watch?v=HiAXQ18yCQQ" class="gv-quick-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Cal vs. Stanford (NCAA)</button>
+          <button type="button" data-gv-quick="https://www.youtube.com/watch?v=pGhsUOqfKV0" class="gv-quick-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Serbia vs. Croatia (Olympic Final)</button>
+          <button type="button" data-gv-quick="https://www.youtube.com/watch?v=9yldEqzID18" class="gv-quick-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Greece vs. Hungary (Gold)</button>
+          <button type="button" data-gv-quick="https://www.youtube.com/watch?v=hbEvvT1xHHU" class="gv-quick-btn px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">UCLA vs. Cal (Championship)</button>
+        </div>
+
+        <div id="gvStatusBanner" class="hidden text-xs px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]"></div>
+      </div>
+
+      <!-- SIDE-BY-SIDE LIVE YOUTUBE VIDEO + CONTINUOUSLY SYNCED 2D TACTICAL VIEW -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+        <div class="rounded-2xl overflow-hidden border border-[var(--border)] bg-[#07111f] flex flex-col">
+          <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs border-b" style="background: rgba(10,18,32,0.92); border-color: rgba(255,255,255,0.1); color: #e2e8f0;">
+            <span id="gvVideoTitle" class="font-semibold truncate">Live Match Video</span>
+            <span id="gvClockBadge" class="font-mono font-bold text-[#7dd3fc] shrink-0">0:00</span>
+          </div>
+          <div class="relative w-full flex-1 aspect-video lg:aspect-auto lg:min-h-[310px] bg-[#07111f]">
+            <div id="gvYtContainer" class="absolute inset-0 w-full h-full flex items-center justify-center text-xs text-slate-400">
+              Click "▶ Launch Live Tactical View" to load the match video
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl overflow-hidden border border-[var(--border)] bg-[var(--card)] flex flex-col">
+          <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs border-b border-[var(--border)]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-bold">Live 2D Tactical View</span>
+              <span id="gvFormationPill" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--secondary)] text-[var(--primary)] truncate">6-on-6 Half-Court</span>
+            </div>
+            <span id="gvSchemePill" class="px-2 py-0.5 rounded-full text-[11px] font-mono border border-[var(--border)] text-[var(--muted-foreground)] shrink-0">Full Press</span>
+          </div>
+          <div class="relative flex-1 flex items-center justify-center p-1.5 bg-[var(--background)]">
+            <canvas id="gvCanvas" class="pool-canvas"></canvas>
+          </div>
+          <div class="px-3 py-2 border-t border-[var(--border)] bg-[var(--card)] text-xs">
+            <strong class="text-[var(--primary)]">Live Tactical Read:</strong>
+            <span id="gvCalloutText" class="text-[var(--muted-foreground)]">Launch a game above — as the video plays or scrubs, all players &amp; formations interpolate in sync.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CLICKABLE TIMELINE KEYFRAMES (JUMP BOTH VIDEO & 2D TACTICAL VIEW) -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="font-bold">Synced Game Moments <span class="font-normal text-[var(--muted-foreground)]">(click any moment to jump both video &amp; 2D board)</span></span>
+          <span id="gvKeyframeCount" class="font-mono text-[var(--muted-foreground)]">0 keyframes</span>
+        </div>
+        <div id="gvKeyframeStrip" class="flex flex-wrap gap-1.5 text-xs"></div>
+      </div>
+    </section>
+
     <!-- ==================== TAB 2: IQ METRICS DASHBOARD ==================== -->
     <section id="tab-dashboard" class="hidden space-y-4">
       <!-- Athlete Banner -->
@@ -727,30 +826,30 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <span id="dashSpeedTierBadge" class="px-2.5 py-1 rounded-md bg-[var(--secondary)] font-semibold">Speed Tier: Unrated</span>
-          <button id="dashSyncNowBtn" type="button" class="px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Sync Cloud Stats</button>
+          <button id="dashSyncNowBtn" type="button" class="px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Sync Cloud</button>
+          <button id="resetProgressBtn" type="button" class="px-3 py-1.5 rounded-md border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20 font-semibold transition">↺ Reset Stats</button>
         </div>
       </div>
 
-      <!-- Top 5 KPI Cards -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <!-- Clean 4-Card Summary Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
           <div class="text-xs text-[var(--muted-foreground)]">Water Polo IQ</div>
           <div id="kpiIq" class="text-2xl font-bold font-mono tabular-nums mt-1">1240</div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
-          <div class="text-xs text-[var(--muted-foreground)]">Overall Accuracy</div>
+          <div class="text-xs text-[var(--muted-foreground)]">Decision Accuracy</div>
           <div id="kpiAccuracy" class="text-2xl font-bold font-mono tabular-nums mt-1">—</div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
-          <div class="text-xs text-[var(--muted-foreground)]">Avg Reaction Time</div>
-          <div id="kpiAvgRt" class="text-2xl font-bold font-mono tabular-nums mt-1 text-[var(--primary)]">—</div>
+          <div class="text-xs text-[var(--muted-foreground)]">Avg Reaction Speed</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="kpiAvgRt" class="text-2xl font-bold font-mono tabular-nums text-[var(--primary)]">—</span>
+            <span class="text-[11px] text-[var(--muted-foreground)]">Best: <span id="kpiBestRt" class="font-mono">—</span></span>
+          </div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
-          <div class="text-xs text-[var(--muted-foreground)]">Fastest Reaction</div>
-          <div id="kpiBestRt" class="text-2xl font-bold font-mono tabular-nums mt-1">—</div>
-        </div>
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 col-span-2 sm:col-span-1">
-          <div class="text-xs text-[var(--muted-foreground)]">Clips / Reps Logged</div>
+          <div class="text-xs text-[var(--muted-foreground)]">Plays Completed</div>
           <div id="kpiTotalReps" class="text-2xl font-bold font-mono tabular-nums mt-1">0</div>
         </div>
       </div>
@@ -835,16 +934,16 @@
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
-            <h2 class="text-base font-semibold">Admin YouTube Film Curator &amp; Automated AI Pipeline</h2>
-            <span id="adminRoleBadge" class="px-2 py-0.5 rounded text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">Coach / Admin</span>
+            <h2 class="text-base font-semibold">Coach Film Importer — YouTube Games to Team Drills</h2>
+            <span id="adminRoleBadge" class="px-2 py-0.5 rounded text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">Coach Only</span>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-            Search YouTube or paste any NCAA/Olympic match link, pick videos, and let Gemini automatically detect pause points, build 3.0s reveal drills, and publish to your team.
+            Coach-only tool: pick any YouTube water polo game, let AI extract pause-and-predict plays, review drafts, and publish them to your athletes' training queue.
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <span id="backendStatusBadge" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] font-mono">Engine: Standalone / REST</span>
-          <button id="toggleAdminDemoBtn" type="button" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Switch to Admin Role</button>
+        <div class="hidden" aria-hidden="true">
+          <span id="backendStatusBadge"></span>
+          <button id="toggleAdminDemoBtn" type="button"></button>
         </div>
       </div>
 
@@ -969,55 +1068,224 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: COACH STUDIO ==================== -->
+    <!-- ==================== TAB 4: COACH PLAY WHITEBOARD & MULTI-PAUSE SLICER (COACH ONLY) ==================== -->
     <section id="tab-studio" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base sm:text-lg font-bold tracking-tight">Coach Play Whiteboard</h2>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--secondary)] text-[var(--primary)]">Coach Only</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Touch or drag any player or the ball to draw swim paths, skip passes, lobs, or wet entries into set — assign Beat order (`1 → 2 → 3`), get Gemini AI suggestions, and slice into Athlete Drills.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button id="studioPreset33Btn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">6-on-6 Front Court</button>
+          <button id="studioPreset42Btn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">6-on-5 (4-2)</button>
+          <button id="studioPreset33ManUpBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">6-on-5 (3-3)</button>
+          <button id="studioPresetCounterBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">3-on-2 Counter</button>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-base font-semibold">Coach Authoring Board</h2>
-              <p class="text-xs text-[var(--muted-foreground)]">Drag any offensive or defensive cap to build custom Pause-and-Predict drills.</p>
+        <!-- Left: Tablet Touch-Capable Whiteboard (7 cols) -->
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+          <!-- Row 1: Primary Tablet Tools + Preview -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
+              <button id="wbToolDrawBtn" type="button" class="px-3 py-1.5 rounded-full font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition">✏️ Draw Swim Path</button>
+              <button id="wbToolBallBtn" type="button" class="px-3 py-1.5 rounded-full font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">🏐 Draw Pass / Shot</button>
+              <button id="wbToolMoveBtn" type="button" class="px-3 py-1.5 rounded-full font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">✋ Place Caps</button>
             </div>
-            <div class="flex gap-1.5 text-xs">
-              <button id="studioPreset42Btn" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]">4-2 Man-Up</button>
-              <button id="studioPreset33Btn" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]">3-3 Front Court</button>
+            <div class="flex items-center gap-1.5">
+              <button id="wbPlayFullBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold hover:opacity-90 transition">▶ Animate Play</button>
+              <button id="wbUndoActionBtn" type="button" class="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">↶ Undo</button>
+              <button id="wbClearPathsBtn" type="button" class="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-red-400 font-medium">Clear</button>
             </div>
           </div>
-          <div class="rounded-lg overflow-hidden border border-[var(--border)]">
-            <canvas id="studioCanvas" class="pool-canvas cursor-grab active:cursor-grabbing"></canvas>
+
+          <!-- Row 2: Relative Motion Order (Beat) + Pass/Shot Style -->
+          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
+            <div class="flex items-center gap-1.5">
+              <span class="font-semibold text-[var(--muted-foreground)]">Motion Order:</span>
+              <button type="button" data-wb-beat="1" class="wb-beat-btn px-2.5 py-1 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Beat 1</button>
+              <button type="button" data-wb-beat="2" class="wb-beat-btn px-2.5 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Beat 2</button>
+              <button type="button" data-wb-beat="3" class="wb-beat-btn px-2.5 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Beat 3</button>
+              <button type="button" data-wb-beat="4" class="wb-beat-btn px-2.5 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Beat 4</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="font-semibold text-[var(--muted-foreground)] mr-0.5">Ball Type:</span>
+              <button type="button" data-wb-pass="dry" class="wb-pass-btn px-2 py-1 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--primary)] border border-[var(--primary)]/50">Dry Pass</button>
+              <button type="button" data-wb-pass="wet" class="wb-pass-btn px-2 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Wet Set</button>
+              <button type="button" data-wb-pass="skip" class="wb-pass-btn px-2 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Skip Pass</button>
+              <button type="button" data-wb-pass="lob" class="wb-pass-btn px-2 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Lob Arc</button>
+              <button type="button" data-wb-pass="shot" class="wb-pass-btn px-2 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]">Power Shot</button>
+            </div>
           </div>
-          <div class="grid grid-cols-2 gap-3 text-xs">
-            <label class="space-y-1"><span class="font-medium block">Ball Handler</span><select id="studioBallCarrier" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]"></select></label>
-            <label class="space-y-1"><span class="font-medium block">Correct Open Target</span><select id="studioCorrectTarget" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]"></select></label>
+
+          <div class="rounded-xl overflow-hidden border border-[var(--border)] relative">
+            <canvas id="studioCanvas" class="pool-canvas cursor-crosshair" style="touch-action: none;"></canvas>
+            <div id="wbCanvasHint" class="absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[11px] font-medium pointer-events-none" style="background: rgba(15,23,42,0.88); color: #e2e8f0;">
+              Touch any player cap &amp; draw their swim path — or touch the yellow ball &amp; draw a pass/lob/shot!
+            </div>
+          </div>
+
+          <!-- Drawn Actions Sequence (Editable Beat Order & Pass Types) -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold">Drawn Motion Sequence <span class="text-[var(--muted-foreground)] font-normal">(same Beat = moves simultaneously)</span></span>
+              <span id="wbActionCountBadge" class="font-mono text-[var(--primary)] font-semibold">0 actions</span>
+            </div>
+            <div id="wbActionsList" class="space-y-1.5 max-h-48 overflow-y-auto custom-scroll pr-1 text-xs"></div>
+          </div>
+
+          <!-- Hidden legacy hooks for compatibility -->
+          <div class="hidden">
+            <div id="wbStepsStrip"></div>
+            <button id="wbAddStepBtn" type="button"></button>
+            <button id="wbDeleteStepBtn" type="button"></button>
+            <input id="wbStepLabelInput" type="text" />
+            <input id="wbStepNoteInput" type="text" />
+            <input id="wbStepIsShotChk" type="checkbox" />
+            <input id="wbStepPauseChk" type="checkbox" />
+            <select id="studioBallCarrier"></select>
+            <select id="studioCorrectTarget"></select>
           </div>
         </div>
 
+        <!-- Right: AI Coach Review + Multi-Pause Drill Slicer (5 cols) -->
         <div class="lg:col-span-5 space-y-4 text-xs">
-          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-            <h3 class="text-sm font-semibold">Drill Details &amp; Coaching Key</h3>
-            <label class="block space-y-1"><span class="font-medium">Drill Title</span><input id="studioTitle" type="text" value="Custom 6-on-5: Cross-Cage Weak Post" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
-            <div class="grid grid-cols-2 gap-2">
-              <label class="block space-y-1"><span class="font-medium">Category</span>
-                <select id="studioCategory" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+            <h3 class="text-sm font-bold">Play Details, AI Review &amp; Drill Slicer</h3>
+            <label class="block space-y-1">
+              <span class="font-medium">Full Play Name</span>
+              <input id="studioTitle" type="text" value="6-on-6 Press Break: Drive &amp; Skip" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </label>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="block space-y-1">
+                <span class="font-medium">Side</span>
+                <select id="wbPlaySide" class="w-full px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+                  <option value="offense">Offense IQ</option>
+                  <option value="defense">Defense IQ</option>
+                </select>
+              </label>
+              <label class="block space-y-1">
+                <span class="font-medium">Situation</span>
+                <select id="studioCategory" class="w-full px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+                  <option value="half-court" selected>6-on-6 Front Court</option>
                   <option value="6-on-5">6-on-5 Powerplay</option>
-                  <option value="half-court">Half-Court 6-on-6</option>
+                  <option value="5-on-6">5-on-6 Man-Down</option>
                   <option value="transition">Transition / Counter</option>
                 </select>
               </label>
-              <label class="block space-y-1"><span class="font-medium">Shot Clock</span><input id="studioShotClock" type="number" min="2" max="30" value="14" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
+              <label class="block space-y-1">
+                <span class="font-medium">Shot Clock</span>
+                <input id="studioShotClock" type="number" min="4" max="30" value="18" class="w-full px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+              </label>
             </div>
-            <label class="block space-y-1"><span class="font-medium">What is the defense giving up?</span><input id="studioDefenseGap" type="text" value="Weak-side 2m post after bottom defender over-shifts" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" /></label>
-            <label class="block space-y-1"><span class="font-medium">3-Second Reveal Coaching Note</span><textarea id="studioExplanation" rows="3" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">Pump once to hold the goalie near post, then deliver a crisp cross-pass to the weak-side attacker.</textarea></label>
-            <button id="saveCustomDrillBtn" type="button" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90">Save Drill &amp; Test in Arena</button>
-          </div>
 
-          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
-            <h3 class="text-sm font-semibold">Team Playlist Export / Import</h3>
-            <div class="flex flex-wrap gap-2">
-              <button id="exportPlaylistBtn" type="button" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium">Export Playlist JSON</button>
-              <label class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-medium cursor-pointer">Import Playlist JSON<input id="importPlaylistInput" type="file" accept=".json,application/json" class="hidden" /></label>
+            <!-- AI Coach Review Button & Suggestions Box -->
+            <button id="wbAiReviewBtn" type="button" class="w-full py-2 px-4 rounded-xl border border-[var(--primary)]/60 bg-[var(--secondary)] text-[var(--primary)] font-bold hover:opacity-90 transition">
+              🤖 AI Coach: Review Play &amp; Suggest Improvements
+            </button>
+            <div id="wbAiReviewBox" class="hidden p-3 rounded-xl bg-[var(--background)] border border-[var(--primary)]/40 space-y-2 text-xs"></div>
+
+            <div id="wbSlicePreviewBox" class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-1.5">
+              <div class="font-semibold text-[var(--primary)]">Auto-Detected Athlete Quiz Pause Spots</div>
+              <div id="wbSlicePreviewList" class="space-y-1 text-[var(--muted-foreground)]"></div>
             </div>
+
+            <button id="saveCustomDrillBtn" type="button" class="w-full py-2.5 px-4 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm">
+              ⚡ Slice Play into Athlete Drills &amp; Publish
+            </button>
+            <div id="wbSlicedOutput" class="hidden space-y-1.5 pt-1"></div>
           </div>
+          <div class="hidden" aria-hidden="true">
+            <button id="exportPlaylistBtn" type="button"></button>
+            <input id="importPlaylistInput" type="file" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4B: COACH MY TEAMS & ROSTER HUB (COACH ONLY) ==================== -->
+    <section id="tab-teams" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base sm:text-lg font-bold tracking-tight">My Teams &amp; Player Rosters</h2>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--secondary)] text-[var(--primary)]">Coach Only</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Manage each squad you coach and track every player's Water Polo IQ, decision accuracy, reaction speed, and next coaching focus.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <input id="newTeamNameInput" type="text" placeholder="New team name (e.g. JV Girls)..." class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] w-48" />
+          <button id="createTeamBtn" type="button" class="px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold hover:opacity-90 transition">+ Create Team</button>
+        </div>
+      </div>
+
+      <!-- Team Switcher Pills -->
+      <div id="coachTeamTabs" class="flex flex-wrap items-center gap-2 text-xs"></div>
+
+      <!-- Selected Team KPI Summary -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+          <div class="text-xs text-[var(--muted-foreground)]">Squad Players</div>
+          <div id="teamKpiPlayers" class="text-2xl font-bold font-mono mt-1">0</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+          <div class="text-xs text-[var(--muted-foreground)]">Team Avg IQ</div>
+          <div id="teamKpiIq" class="text-2xl font-bold font-mono mt-1">—</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+          <div class="text-xs text-[var(--muted-foreground)]">Team Accuracy</div>
+          <div id="teamKpiAcc" class="text-2xl font-bold font-mono mt-1 text-[var(--success)]">—</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+          <div class="text-xs text-[var(--muted-foreground)]">Avg Reaction Speed</div>
+          <div id="teamKpiRt" class="text-2xl font-bold font-mono mt-1 text-[var(--primary)]">—</div>
+        </div>
+      </div>
+
+      <!-- Roster Table + Quick Add Player -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="activeTeamHeading" class="text-sm font-bold">Varsity Squad Roster</h3>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="addPlayerNameInput" type="text" placeholder="Player name" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] w-36" />
+            <input id="addPlayerCapInput" type="text" placeholder="Cap #" class="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] w-16" />
+            <select id="addPlayerPosSelect" class="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="Driver / Perimeter">Driver / Perimeter</option>
+              <option value="2m Center">2m Center</option>
+              <option value="Point / Defender">Point / Defender</option>
+              <option value="Left Wing">Left Wing</option>
+              <option value="Right Wing">Right Wing</option>
+              <option value="Goalkeeper">Goalkeeper</option>
+            </select>
+            <button id="addPlayerToTeamBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-[var(--primary)] border border-[var(--primary)]/40 font-bold hover:opacity-90">+ Add Player</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 pr-3 font-medium">Cap</th>
+                <th class="py-2 pr-3 font-medium">Player</th>
+                <th class="py-2 pr-3 font-medium">Position</th>
+                <th class="py-2 pr-3 font-medium">IQ</th>
+                <th class="py-2 pr-3 font-medium">Accuracy</th>
+                <th class="py-2 pr-3 font-medium">Avg RT</th>
+                <th class="py-2 pr-3 font-medium">Reps</th>
+                <th class="py-2 pr-3 font-medium">Next Focus</th>
+                <th class="py-2 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="teamRosterTbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -1108,6 +1376,91 @@
     </section>
   </main>
 
+  <!-- ==================== CONSUMER ONBOARDING WIZARD (COACH & PLAYER) ==================== -->
+  <div id="onboardingModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(5px);">
+    <div class="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Welcome to goWaterPolo IQ</span>
+          <h2 class="text-base sm:text-lg font-bold">Quick Setup — Who's Training Today?</h2>
+        </div>
+        <button id="obSkipBtn" type="button" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-2 py-1">Skip</button>
+      </div>
+      <div id="obStep1" class="p-5 space-y-4">
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Choose your role so we tailor your workspace, tools, and quick walkthrough:</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button id="obPickPlayerBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1.5">
+            <div class="text-xl">🏊</div>
+            <div class="font-bold text-sm">I'm a Player</div>
+            <p class="text-xs text-[var(--muted-foreground)]">Train 250 offense &amp; defense reads, sharpen reaction speed, and track your Water Polo IQ.</p>
+          </button>
+          <button id="obPickCoachBtn" type="button" class="text-left p-4 rounded-2xl border-2 border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition space-y-1.5">
+            <div class="text-xl">📋</div>
+            <div class="font-bold text-sm">I'm a Coach</div>
+            <p class="text-xs text-[var(--muted-foreground)]">Draw animated plays on tablet/desktop, slice them into player quizzes, and track team rosters.</p>
+          </button>
+        </div>
+      </div>
+      <div id="obStep2" class="hidden p-5 space-y-4 text-xs sm:text-sm">
+        <div id="obRoleHeading" class="font-bold text-sm"></div>
+        <div id="obTourSteps" class="space-y-2"></div>
+        <div class="flex items-center justify-between pt-2">
+          <button id="obBackBtn" type="button" class="px-3 py-2 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] text-xs font-semibold">← Back</button>
+          <button id="obStartBtn" type="button" class="px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition">Let's Go →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PER-PAGE QUICK WALKTHROUGH MODAL (? GUIDE) ==================== -->
+  <div id="pageGuideModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.76); backdrop-filter: blur(4px);">
+    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
+        <h3 id="pageGuideTitle" class="text-sm font-bold">Page Guide</h3>
+        <button id="pageGuideCloseBtn" type="button" class="px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+      </div>
+      <div id="pageGuideBody" class="p-4 space-y-2.5 text-xs sm:text-sm"></div>
+      <div class="px-4 py-3 border-t border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2 text-xs">
+        <button id="pageGuideRestartTourBtn" type="button" class="text-[var(--primary)] font-semibold hover:underline">Restart Welcome Setup</button>
+        <button id="pageGuideDoneBtn" type="button" class="px-4 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WRONG PASS / WRONG ROTATION EXPLANATORY POPUP MODAL -->
+  <div id="wrongPassModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(2, 6, 23, 0.76); backdrop-filter: blur(4px);">
+    <div class="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)]" style="background: rgba(239, 68, 68, 0.12);">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="wrongModalBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide" style="background: rgba(239,68,68,0.22); color: var(--error);">✗ Wrong Pass</span>
+          <span id="wrongModalPlayTitle" class="text-xs sm:text-sm font-bold truncate"></span>
+        </div>
+        <button id="wrongModalCloseBtn" type="button" class="px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)]">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs sm:text-sm">
+        <div class="rounded-xl p-3 border" style="background: rgba(239, 68, 68, 0.08); border-color: rgba(239, 68, 68, 0.32);">
+          <div class="text-[11px] font-bold uppercase tracking-wide mb-1" style="color: var(--error);">Why Your Pick Failed — <span id="wrongModalPicked"></span></div>
+          <p id="wrongModalWhyWrong" class="leading-relaxed"></p>
+        </div>
+        <div class="rounded-xl p-3 border" style="background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.32);">
+          <div class="text-[11px] font-bold uppercase tracking-wide mb-1" style="color: var(--success);">The Right Read — <span id="wrongModalCorrectTarget"></span></div>
+          <p id="wrongModalWhyRight" class="leading-relaxed"></p>
+          <p class="mt-2 pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">Film-Room Key:</strong> <span id="wrongModalCoachingKey"></span>
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-[var(--border)] bg-[var(--background)]">
+        <button id="wrongModalWatchCorrectBtn" type="button" class="px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90 transition">
+          ▶ Watch Correct 3s Reveal
+        </button>
+        <button id="wrongModalNextPlayBtn" type="button" class="px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
+          Next Play →
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastEl" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium shadow-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"></div>
 
 <script>
@@ -1152,8 +1505,8 @@
         duration: 2.8,
         offenseStart: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:32,y:36},{id:"O3",num:"3",x:66,y:37},{id:"O4",num:"4",x:86,y:16},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:61,y:15}],
         offenseFreeze: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:35},{id:"O3",num:"3",x:65,y:34},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:37,y:14},{id:"O6",num:"6",x:62,y:15}],
-        defenseStart: [{id:"X1",num:"X1",x:26,y:20},{id:"X2",num:"X2",x:37,y:27},{id:"X3",num:"X3",x:60,y:26},{id:"X4",num:"X4",x:74,y:19},{id:"X5",num:"X5",x:45,y:17}],
-        defenseFreeze: [{id:"X1",num:"X1",x:30,y:22},{id:"X2",num:"X2",x:45,y:26},{id:"X3",num:"X3",x:64,y:29},{id:"X4",num:"X4",x:76,y:18},{id:"X5",num:"X5",x:56,y:16}],
+        defenseStart: [{id:"X1",num:"X1",x:22,y:19},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:60,y:27},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:46,y:16}],
+        defenseFreeze: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:43,y:29},{id:"X3",num:"X3",x:64,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:59,y:15}],
         ballEvents: [{t:0,holder:"O2"},{t:0.45,from:"O2",to:"O3",duration:0.35},{t:0.85,holder:"O3"}]
       },
       reveal: {
@@ -1188,13 +1541,13 @@
         duration: 2.8,
         offenseStart: [{id:"O1",num:"1",x:15,y:18},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:85,y:18},{id:"O6",num:"6",x:50,y:16}],
         offenseFreeze: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:49,y:42},{id:"O4",num:"4",x:71,y:35},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:48,y:16}],
-        defenseStart: [{id:"X1",num:"X1",x:24,y:20},{id:"X2",num:"X2",x:35,y:29},{id:"X3",num:"X3",x:50,y:30},{id:"X4",num:"X4",x:64,y:28},{id:"X5",num:"X5",x:75,y:19}],
-        defenseFreeze: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:34,y:28},{id:"X3",num:"X3",x:46,y:27},{id:"X4",num:"X4",x:59,y:25},{id:"X5",num:"X5",x:65,y:18}],
+        defenseStart: [{id:"X1",num:"X1",x:24,y:20},{id:"X2",num:"X2",x:35,y:30},{id:"X3",num:"X3",x:50,y:23},{id:"X4",num:"X4",x:64,y:28},{id:"X5",num:"X5",x:68,y:18}],
+        defenseFreeze: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:31,y:29},{id:"X3",num:"X3",x:44,y:20},{id:"X4",num:"X4",x:64,y:30},{id:"X5",num:"X5",x:54,y:16}],
         ballEvents: [{t:0,holder:"O3"},{t:0.22,from:"O3",to:"O2",duration:0.25},{t:0.55,from:"O2",to:"O1",duration:0.28},{t:0.85,holder:"O1"}]
       },
       reveal: {
         offenseEnd: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:50,y:41},{id:"O4",num:"4",x:71,y:34},{id:"O5",num:"5",x:82,y:15},{id:"O6",num:"6",x:48,y:16}],
-        defenseEnd: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:36,y:27},{id:"X3",num:"X3",x:51,y:26},{id:"X4",num:"X4",x:66,y:24},{id:"X5",num:"X5",x:76,y:16}],
+        defenseEnd: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:34,y:28},{id:"X3",num:"X3",x:47,y:18},{id:"X4",num:"X4",x:65,y:26},{id:"X5",num:"X5",x:70,y:16}],
         ballEvents: [{t:0,holder:"O1",pump:true},{t:0.25,from:"O1",to:"O5",duration:0.34},{t:0.70,from:"O5",toPoint:{x:55,y:6.5},duration:0.22,isShot:true}],
         highlightZone: {x:83,y:16,r:9,label:"Open Skip Lane"}
       }
@@ -1992,8 +2345,11 @@
   const state = {
     activeTab: "arena",
     activeGameMode: "occlusion", // "occlusion" | "blitz" | "crunch" | "radar"
-    stageLayout: "side",         // "side" | "overlay" | "pool"
-    overlayOpacity: 0.72,
+    stageLayout: "pool",         // "pool" | "side" | "film"
+    userChoseLayout: false,
+    overlayOpacity: 0.90,
+    overlayAlignMode: false,
+    draggingCapId: null,
     currentDrillId: DEFAULT_DRILLS[0].id,
     filter: "all",
     phase: "idle",
@@ -2001,21 +2357,25 @@
     animProgress: 0,
     selectedTargetId: null,
     selectedDefenseId: null,
+    wrongTargetId: null,
     occludeStartedAt: null,
     lockedReactionMs: null,      // STOPS & LOCKS the exact ms the player clicks a cap!
     rtTimerInterval: null,
     hoveredCapId: null,
 
-    // Real Match Film & YouTube IFrame Sync State
+    // Real Match Film & YouTube IFrame Player API Sync State
     filmUrl: null,
     filmFileName: "",
     filmFreezeSec: 72.0,
     filmRaf: null,
     ytPlayer: null,
+    ytPlayerReady: false,
     ytApiLoaded: false,
     ytApiReady: false,
     ytBlocked: false,
     ytCurrentVideoId: null,
+    ytStopWatcher: null,
+    ytPendingCmd: null,
 
     // Blitz Coverage State
     blitzActive: false,
@@ -2355,7 +2715,14 @@
     return all.filter(d => d.category === state.filter);
   }
 
-  // ---------- DIRECT INLINE CLIPPED YOUTUBE IFRAME + LOCAL MP4 SYNC CONTROLLER ----------
+  // ---------- OFFICIAL YOUTUBE IFRAME PLAYER API + LOCAL MP4 SYNC CONTROLLER ----------
+  function formatTimecode(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, "0")}`;
+  }
+
   function buildClippedYouTubeEmbedUrl(videoId, startSec, endSec, autoplay = false) {
     const start = Math.max(0, Math.floor(startSec));
     const end = Math.max(start + 2, Math.ceil(endSec));
@@ -2376,27 +2743,6 @@
     return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
   }
 
-  function sendYouTubeIframeCmd(func, args = []) {
-    const iframe = document.getElementById("ytEmbedIframe");
-    if (!iframe || !iframe.contentWindow) return false;
-    try {
-      iframe.contentWindow.postMessage(JSON.stringify({
-        event: "command",
-        func,
-        args
-      }), "*");
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function ensureYouTubeApiLoaded() {
-    state.ytApiLoaded = true;
-    state.ytApiReady = true;
-    state.ytBlocked = false;
-  }
-
   let ytEmbedBlockedByCsp = !/^https?:$/.test(window.location.protocol) || window.location.origin === "null";
   document.addEventListener("securitypolicyviolation", e => {
     if (/youtube/i.test(e.blockedURI || "") || /frame-src/i.test(e.violatedDirective || "")) {
@@ -2404,6 +2750,101 @@
       showArtifactCspFallbackIfNeeded();
     }
   });
+
+  function clearYtStopWatcher() {
+    if (state.ytStopWatcher) {
+      clearInterval(state.ytStopWatcher);
+      state.ytStopWatcher = null;
+    }
+  }
+
+  function watchYtUntil(stopAtSec, onStop) {
+    clearYtStopWatcher();
+    state.ytStopWatcher = setInterval(() => {
+      if (!state.ytPlayer || !state.ytPlayerReady || typeof state.ytPlayer.getCurrentTime !== "function") return;
+      try {
+        const cur = state.ytPlayer.getCurrentTime();
+        if (cur >= stopAtSec) {
+          clearYtStopWatcher();
+          state.ytPlayer.pauseVideo();
+          if (typeof onStop === "function") onStop(cur);
+        }
+      } catch (_) {}
+    }, 80);
+  }
+
+  function initYouTubePlayerInstance(videoId, startSec, endSec) {
+    if (ytEmbedBlockedByCsp || !window.YT || !window.YT.Player) return;
+    if (state.ytPlayer) return;
+    const container = document.getElementById("ytPlayerContainer");
+    if (!container) return;
+    container.innerHTML = `<div id="ytApiMount" class="w-full h-full"></div>`;
+    state.ytCurrentVideoId = videoId;
+    state.ytPlayer = new window.YT.Player("ytApiMount", {
+      width: "100%",
+      height: "100%",
+      videoId,
+      playerVars: {
+        start: Math.max(0, Math.floor(startSec)),
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        controls: 1,
+        origin: /^https?:$/.test(window.location.protocol) ? window.location.origin : undefined
+      },
+      events: {
+        onReady: () => {
+          state.ytPlayerReady = true;
+          try {
+            state.ytPlayer.cueVideoById({
+              videoId,
+              startSeconds: Math.max(0, startSec)
+            });
+          } catch (_) {}
+          if (state.ytPendingCmd) {
+            const fn = state.ytPendingCmd;
+            state.ytPendingCmd = null;
+            fn();
+          }
+        },
+        onStateChange: (ev) => {
+          if (ev.data === 1 && typeof state.ytOnPlayingOnce === "function") {
+            const cb = state.ytOnPlayingOnce;
+            state.ytOnPlayingOnce = null;
+            cb();
+          }
+        },
+        onError: () => {
+          state.ytBlocked = true;
+        }
+      }
+    });
+  }
+
+  function ensureYouTubeApiLoaded() {
+    if (ytEmbedBlockedByCsp || state.ytApiLoaded) return;
+    state.ytApiLoaded = true;
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      state.ytApiReady = true;
+      if (typeof prevReady === "function") prevReady();
+      const drill = getCurrentDrill();
+      const meta = getDrillVideoMeta(drill);
+      const clipStart = Math.max(0, meta.freezeSec - 4.0);
+      initYouTubePlayerInstance(meta.videoId, clipStart, meta.freezeSec + 3.5);
+    };
+    if (window.YT && window.YT.Player) {
+      state.ytApiReady = true;
+      const drill = getCurrentDrill();
+      const meta = getDrillVideoMeta(drill);
+      initYouTubePlayerInstance(meta.videoId, Math.max(0, meta.freezeSec - 4.0), meta.freezeSec + 3.5);
+      return;
+    }
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    tag.async = true;
+    document.head.appendChild(tag);
+  }
 
   function showArtifactCspFallbackIfNeeded() {
     const notice = document.getElementById("artifactCspNotice");
@@ -2416,7 +2857,7 @@
       const drill = getCurrentDrill();
       const meta = getDrillVideoMeta(drill);
       const titleEl = document.getElementById("artifactCspClipTitle");
-      if (titleEl) titleEl.textContent = `${meta.label} (${Math.max(0, meta.freezeSec - 4).toFixed(0)}s–${(meta.freezeSec + 3.5).toFixed(0)}s)`;
+      if (titleEl) titleEl.textContent = `${meta.label} (${formatTimecode(Math.max(0, meta.freezeSec - 4))}–${formatTimecode(meta.freezeSec + 3.5)})`;
       notice.classList.remove("hidden");
     } else {
       notice.classList.add("hidden");
@@ -2432,143 +2873,482 @@
 
   function mountYouTubePlayerForCurrentDrill(opts = {}) {
     if (state.filmUrl) return; // Local MP4 overrides YouTube
+    clearYtStopWatcher();
     const drill = getCurrentDrill();
     const meta = getDrillVideoMeta(drill);
-    const clipStart = Math.max(0, meta.freezeSec - 4.0);
-    const clipEnd = meta.freezeSec + 3.5;
+    const clipStart = Math.max(0, meta.freezeSec - 6.0);
+    const clipEnd = meta.freezeSec + 4.0;
+    const isRealAiClip = drill?.aiMode === "live-gemini";
 
-    document.getElementById("videoSourcePill").textContent = ytEmbedBlockedByCsp ? "SANDBOX" : "CLIP";
-    document.getElementById("videoClipLabel").textContent = meta.label;
-    document.getElementById("videoTimecode").textContent = `${clipStart.toFixed(0)}s–${clipEnd.toFixed(0)}s`;
+    document.getElementById("videoSourcePill").textContent = ytEmbedBlockedByCsp
+      ? "SANDBOX"
+      : (isRealAiClip ? "AI CLIP" : "REF FILM");
+    document.getElementById("videoClipLabel").textContent = isRealAiClip
+      ? meta.label
+      : `${meta.label} (Reference match — use AI YouTube Analyzer or Upload MP4 for exact film sync)`;
+    document.getElementById("videoTimecode").textContent = `${formatTimecode(clipStart)}–${formatTimecode(clipEnd)} · Pause ${formatTimecode(meta.freezeSec)}`;
     document.getElementById("filmFreezeInput").value = meta.freezeSec.toFixed(1);
     state.filmFreezeSec = meta.freezeSec;
 
     document.getElementById("ytPlayerContainer").classList.remove("hidden");
     matchVideo.classList.add("hidden");
     showArtifactCspFallbackIfNeeded();
+    if (ytEmbedBlockedByCsp) return;
 
+    ensureYouTubeApiLoaded();
+
+    if (state.ytPlayer && state.ytPlayerReady) {
+      try {
+        state.ytCurrentVideoId = meta.videoId;
+        if (opts.autoplay) {
+          state.ytPlayer.loadVideoById({ videoId: meta.videoId, startSeconds: clipStart });
+        } else {
+          state.ytPlayer.cueVideoById({ videoId: meta.videoId, startSeconds: clipStart });
+        }
+        return;
+      } catch (_) {}
+    }
+
+    // Immediate iframe preview while YT.Player API initializes
     const iframe = document.getElementById("ytEmbedIframe");
     const targetSrc = buildClippedYouTubeEmbedUrl(meta.videoId, clipStart, clipEnd, Boolean(opts.autoplay));
-    if (iframe && !ytEmbedBlockedByCsp && (opts.forceReload || state.ytCurrentSrc !== targetSrc)) {
+    if (iframe && (opts.forceReload || state.ytCurrentSrc !== targetSrc)) {
       state.ytCurrentVideoId = meta.videoId;
       state.ytCurrentSrc = targetSrc;
       iframe.src = targetSrc;
     }
   }
 
-  function syncVideoStartBuildup(freezeSec) {
-    const startT = Math.max(0, freezeSec - 4.0);
+  function syncVideoStartBuildup(freezeSec, onVideoPlaying) {
+    const startT = Math.max(0, freezeSec - 6.0);
+    clearYtStopWatcher();
+    if (state.stageLayout === "pool") {
+      if (typeof onVideoPlaying === "function") onVideoPlaying();
+      return;
+    }
     if (state.filmUrl && matchVideo.src) {
-      try { matchVideo.currentTime = startT; matchVideo.play().catch(() => {}); } catch (_) {}
+      try {
+        matchVideo.currentTime = startT;
+        matchVideo.play().then(() => {
+          if (typeof onVideoPlaying === "function") onVideoPlaying();
+        }).catch(() => {
+          if (typeof onVideoPlaying === "function") onVideoPlaying();
+        });
+      } catch (_) {
+        if (typeof onVideoPlaying === "function") onVideoPlaying();
+      }
+      return;
+    }
+    if (ytEmbedBlockedByCsp) {
+      if (typeof onVideoPlaying === "function") onVideoPlaying();
+      return;
+    }
+    const drill = getCurrentDrill();
+    const meta = getDrillVideoMeta(drill);
+    let fired = false;
+    const fireOnce = () => {
+      if (fired) return;
+      fired = true;
+      if (typeof onVideoPlaying === "function") onVideoPlaying();
+    };
+    // Safety timeout so 2D animation still starts even if YouTube takes >1.8s to buffer
+    setTimeout(fireOnce, 1800);
+
+    const runPlay = () => {
+      if (!state.ytPlayer || !state.ytPlayerReady) return;
+      try {
+        state.ytOnPlayingOnce = fireOnce;
+        if (state.ytCurrentVideoId !== meta.videoId) {
+          state.ytCurrentVideoId = meta.videoId;
+          state.ytPlayer.loadVideoById({ videoId: meta.videoId, startSeconds: startT });
+        } else {
+          state.ytPlayer.seekTo(startT, true);
+          state.ytPlayer.playVideo();
+        }
+        watchYtUntil(freezeSec);
+      } catch (_) { fireOnce(); }
+    };
+
+    if (state.ytPlayer && state.ytPlayerReady) {
+      runPlay();
     } else {
-      const drill = getCurrentDrill();
-      const meta = getDrillVideoMeta(drill);
+      state.ytPendingCmd = runPlay;
       const iframe = document.getElementById("ytEmbedIframe");
-      const buildupUrl = buildClippedYouTubeEmbedUrl(meta.videoId, startT, freezeSec + 0.2, true);
       if (iframe) {
+        const buildupUrl = buildClippedYouTubeEmbedUrl(meta.videoId, startT, freezeSec + 4.0, true);
         state.ytCurrentSrc = buildupUrl;
         iframe.src = buildupUrl;
       }
-      setTimeout(() => {
-        sendYouTubeIframeCmd("seekTo", [startT, true]);
-        sendYouTubeIframeCmd("playVideo");
-      }, 350);
     }
   }
 
   function syncVideoPauseAtFreeze(freezeSec) {
+    clearYtStopWatcher();
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); matchVideo.currentTime = freezeSec; } catch (_) {}
-    } else {
-      sendYouTubeIframeCmd("pauseVideo");
+    } else if (state.ytPlayer && state.ytPlayerReady) {
+      try {
+        state.ytPlayer.pauseVideo();
+        state.ytPlayer.seekTo(freezeSec, true);
+      } catch (_) {}
     }
   }
 
   function syncVideoPlayReveal(freezeSec) {
+    clearYtStopWatcher();
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.currentTime = freezeSec; matchVideo.play().catch(() => {}); } catch (_) {}
+      return;
+    }
+    if (ytEmbedBlockedByCsp) return;
+    const drill = getCurrentDrill();
+    const meta = getDrillVideoMeta(drill);
+
+    const runReveal = () => {
+      if (!state.ytPlayer || !state.ytPlayerReady) return;
+      try {
+        if (state.ytCurrentVideoId !== meta.videoId) {
+          state.ytCurrentVideoId = meta.videoId;
+          state.ytPlayer.loadVideoById({ videoId: meta.videoId, startSeconds: freezeSec });
+        } else {
+          state.ytPlayer.seekTo(freezeSec, true);
+          state.ytPlayer.playVideo();
+        }
+        watchYtUntil(freezeSec + 3.1);
+      } catch (_) {}
+    };
+
+    if (state.ytPlayer && state.ytPlayerReady) {
+      runReveal();
     } else {
-      const drill = getCurrentDrill();
-      const meta = getDrillVideoMeta(drill);
+      state.ytPendingCmd = runReveal;
       const iframe = document.getElementById("ytEmbedIframe");
-      // Load & play ONLY the exact 3.0-second reveal window inline!
-      const revealUrl = buildClippedYouTubeEmbedUrl(meta.videoId, freezeSec, freezeSec + 3.2, true);
       if (iframe) {
+        const revealUrl = buildClippedYouTubeEmbedUrl(meta.videoId, freezeSec, freezeSec + 3.2, true);
         state.ytCurrentSrc = revealUrl;
         iframe.src = revealUrl;
       }
-      setTimeout(() => {
-        sendYouTubeIframeCmd("seekTo", [freezeSec, true]);
-        sendYouTubeIframeCmd("playVideo");
-      }, 300);
     }
   }
 
   function syncVideoStopReveal() {
+    clearYtStopWatcher();
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); } catch (_) {}
-    } else {
-      sendYouTubeIframeCmd("pauseVideo");
+    } else if (state.ytPlayer && state.ytPlayerReady) {
+      try { state.ytPlayer.pauseVideo(); } catch (_) {}
     }
   }
 
-  // ---------- STAGE LAYOUT SWITCHER (SIDE-BY-SIDE / OVERLAY / 2D POOL) ----------
-  function setStageLayout(layout) {
-    state.stageLayout = layout;
+  // ---------- VIDEO-MAPPED OVERLAY CALIBRATION STORE (PERSISTENT) ----------
+  const OVERLAY_MAP_KEY = "gowaterpoloiq_overlay_coords_v1";
+  let overlayCoordsCache = {};
+  try {
+    overlayCoordsCache = JSON.parse(localStorage.getItem(OVERLAY_MAP_KEY) || "{}") || {};
+  } catch (_) { overlayCoordsCache = {}; }
+
+  function getSavedVideoCoords(drillId) {
+    return overlayCoordsCache[drillId] || null;
+  }
+
+  function saveVideoCoordForPlayer(drillId, playerId, vx, vy) {
+    if (!overlayCoordsCache[drillId]) overlayCoordsCache[drillId] = {};
+    overlayCoordsCache[drillId][playerId] = {
+      vx: Math.max(0.04, Math.min(0.96, vx)),
+      vy: Math.max(0.06, Math.min(0.94, vy))
+    };
+    try { localStorage.setItem(OVERLAY_MAP_KEY, JSON.stringify(overlayCoordsCache)); } catch (_) {}
+    document.getElementById("overlayResetMapBtn")?.classList.remove("hidden");
+  }
+
+  function resetVideoCoordsForDrill(drillId) {
+    delete overlayCoordsCache[drillId];
+    try { localStorage.setItem(OVERLAY_MAP_KEY, JSON.stringify(overlayCoordsCache)); } catch (_) {}
+    document.getElementById("overlayResetMapBtn")?.classList.add("hidden");
+    renderArenaPool();
+  }
+
+  // Broadcast-perspective projection: maps 2D pool coords (lx: 0..100, ly: 0..68)
+  // onto the water trapezoid of a broadcast side/elevated 16:9 match frame.
+  function projectPoolToVideoOverlay(playerId, lx, ly, w, h, drill) {
+    const saved = drill?.id ? getSavedVideoCoords(drill.id)?.[playerId] : null;
+    if (saved) {
+      return { x: saved.vx * w, y: saved.vy * h, calibrated: true };
+    }
+    const ny = Math.max(0, Math.min(1, ly / 68)); // 0 = goal line (far), 1 = perimeter (near)
+    const nx = Math.max(0, Math.min(1, lx / 100));
+    // Broadcast camera trapezoid: narrower near the goal (top of water), wider near bottom
+    const topY = h * 0.24;
+    const botY = h * 0.86;
+    const y = topY + Math.pow(ny, 0.92) * (botY - topY);
+    const halfWidth = w * (0.28 + 0.19 * ny);
+    const x = w * 0.5 + (nx - 0.5) * 2 * halfWidth;
+    return { x, y, calibrated: false };
+  }
+
+  function updateOverlayPointerInteractivity() {
+    const overlaySlot = document.getElementById("overlayCanvasSlot");
+    const alignHint = document.getElementById("overlayAlignHint");
+    const alignBtn = document.getElementById("overlayAlignBtn");
+    const resetBtn = document.getElementById("overlayResetMapBtn");
+    if (!overlaySlot) return;
+
+    const isOverlay = state.stageLayout === "overlay";
+    const drill = getCurrentDrill();
+    if (resetBtn) {
+      resetBtn.classList.toggle("hidden", !isOverlay || !getSavedVideoCoords(drill?.id));
+    }
+    if (!isOverlay) {
+      overlaySlot.style.pointerEvents = "none";
+      alignHint?.classList.add("hidden");
+      return;
+    }
+
+    const interactive = state.overlayAlignMode || state.phase === "occluded";
+    overlaySlot.style.pointerEvents = interactive ? "auto" : "none";
+    poolCanvas.style.cursor = state.overlayAlignMode ? "grab" : (state.phase === "occluded" ? "pointer" : "default");
+
+    if (alignHint) {
+      alignHint.classList.toggle("hidden", !state.overlayAlignMode);
+    }
+    if (alignBtn) {
+      alignBtn.style.background = state.overlayAlignMode ? "var(--primary)" : "";
+      alignBtn.style.color = state.overlayAlignMode ? "var(--primary-foreground)" : "";
+      alignBtn.textContent = state.overlayAlignMode ? "Done Aligning" : "Align Caps";
+    }
+  }
+
+  // ---------- STAGE LAYOUT SWITCHER (2D POOL / SPLIT FILM+2D / FILM ONLY) ----------
+  function setStageLayout(layout, userInitiated = false) {
+    const normalized = layout === "overlay" ? "film" : layout;
+    state.stageLayout = normalized;
+    if (userInitiated) state.userChoseLayout = true;
+    state.overlayAlignMode = false;
     const grid = document.getElementById("dualStageGrid");
     const vidPane = document.getElementById("videoPaneWrapper");
     const poolPane = document.getElementById("poolPaneWrapper");
     const homeSlot = document.getElementById("poolCanvasHomeSlot");
     const overlaySlot = document.getElementById("overlayCanvasSlot");
-    const opWrap = document.getElementById("overlayOpacityWrap");
 
     document.querySelectorAll(".stage-layout-btn").forEach(btn => {
-      const active = btn.getAttribute("data-stage-layout") === layout;
+      const active = btn.getAttribute("data-stage-layout") === normalized;
       btn.className = active
         ? "stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]"
         : "stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
     });
 
-    if (layout === "side") {
+    // Always keep 2D pool canvas in its dedicated pane (never stamp top-down 2D over a side-angle video!)
+    overlaySlot.classList.add("hidden");
+    poolCanvas.style.opacity = "1";
+    if (poolCanvas.parentElement !== homeSlot) homeSlot.prepend(poolCanvas);
+
+    if (normalized === "side") {
       grid.className = "grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch";
       vidPane.classList.remove("hidden");
       poolPane.classList.remove("hidden");
-      overlaySlot.classList.add("hidden");
-      opWrap.classList.add("hidden");
-      poolCanvas.style.opacity = "1";
-      if (poolCanvas.parentElement !== homeSlot) homeSlot.prepend(poolCanvas);
-    } else if (layout === "overlay") {
+    } else if (normalized === "film") {
       grid.className = "grid grid-cols-1 gap-3.5 items-stretch";
       vidPane.classList.remove("hidden");
       poolPane.classList.add("hidden");
-      overlaySlot.classList.remove("hidden");
-      opWrap.classList.remove("hidden");
-      poolCanvas.style.opacity = String(state.overlayOpacity);
-      if (poolCanvas.parentElement !== overlaySlot) overlaySlot.appendChild(poolCanvas);
     } else {
-      // "pool" only
+      // "pool" — crisp full-width 2D tactical pool
       grid.className = "grid grid-cols-1 gap-3.5 items-stretch";
       vidPane.classList.add("hidden");
       poolPane.classList.remove("hidden");
-      overlaySlot.classList.add("hidden");
-      opWrap.classList.add("hidden");
-      poolCanvas.style.opacity = "1";
-      if (poolCanvas.parentElement !== homeSlot) homeSlot.prepend(poolCanvas);
     }
 
+    updateOverlayPointerInteractivity();
     requestAnimationFrame(() => renderArenaPool());
   }
 
-  // ---------- ENHANCED 2D TACTICAL POOL CANVAS RENDERER ----------
+  // ---------- SPOILER-FREE BLIND TITLES, ALL-PLAYER CAP LIST & WRONG-PASS REASONS ----------
+  const OFFENSE_POS_NAMES = {
+    O1: "#1 Left Wing",
+    O2: "#2 Left Flat",
+    O3: "#3 Point",
+    O4: "#4 Right Flat",
+    O5: "#5 Right Wing",
+    O6: "#6 Center"
+  };
+
+  const DEFENSE_POS_NAMES = {
+    X1: "X1 (Left Wing Def)",
+    X2: "X2 (Left Flat Def)",
+    X3: "X3 (Point Def)",
+    X4: "X4 (Right Flat Def)",
+    X5: "X5 (Right Wing Def)",
+    X6: "X6 (Center Def)",
+    GK: "GK (Goalkeeper)"
+  };
+
+  function getBlindTitleForDrill(drill) {
+    if (!drill) return "Match Possession Read";
+    if (drill.blindTitle) return drill.blindTitle;
+    const src = String(drill.source || "Match Film").split("—")[0].trim();
+    const cat = ({
+      "6-on-5": "6-on-5 Possession",
+      "5-on-6": "5-on-6 Defense Read",
+      "half-court": drill.side === "defense" ? "Half-Court Defense Read" : "Half-Court Possession",
+      "transition": drill.side === "defense" ? "Transition Defense Read" : "Transition Read"
+    })[drill.category] || (drill.side === "defense" ? "Defensive Read" : "Offensive Read");
+    const meta = getDrillVideoMeta(drill);
+    return `${src} — ${cat} (${formatTimecode(meta.freezeSec)})`;
+  }
+
+  function getNeutralCategoryLabel(drill) {
+    return ({
+      "6-on-5": "6-on-5 Man-Up",
+      "5-on-6": "5-on-6 Man-Down",
+      "half-court": "Half-Court 6-on-6",
+      "transition": "Transition"
+    })[drill?.category] || (drill?.side === "defense" ? "Defense IQ" : "Offense IQ");
+  }
+
+  function getSpoilerFreeContext(drill) {
+    if (!drill?.context) return "Watch the possession buildup and read the defensive alignment at the freeze point.";
+    // If context contains obvious answer spoilers (legacy/cached drills), use a clean neutral prompt until answered
+    const spoilerRe = /\b(abandoning|wide-open|pinches inward|deep m-drop|crashes all the way|overplays the perimeter|seals x6)\b/i;
+    if (!spoilerRe.test(drill.context)) return drill.context;
+    const sc = drill.shotClockFreeze ? `, ${drill.shotClockFreeze}s on the shot clock` : "";
+    return `${getNeutralCategoryLabel(drill)}${sc}. Read the defenders' spacing and body position at the freeze point to choose the highest-percentage play.`;
+  }
+
+  function isCurrentDrillRevealed() {
+    return state.phase === "graded" || state.phase === "wrong_reveal" || state.phase === "reveal" || state.phase === "complete";
+  }
+
+  function getAllTargetOptionsForDrill(drill) {
+    if (!drill) return [];
+    const isDef = drill.side === "defense";
+    const existingById = new Map((drill.targetOptions || []).map(o => [o.id, o]));
+    const cleanLabel = (id, fallback) => {
+      const raw = existingById.get(id)?.label || fallback;
+      // Strip any spoiler suffix after " — " before reveal so options don't give away the answer
+      const base = raw.split("—")[0].trim();
+      if (!isDef && id === drill.ballCarrierAtFreeze && !/ball|shoot/i.test(base)) {
+        return `${base} (Ball — Shoot)`;
+      }
+      return base;
+    };
+
+    if (isDef) {
+      const defs = (drill.buildup?.defenseFreeze || []).map(p => ({
+        id: p.id,
+        label: cleanLabel(p.id, DEFENSE_POS_NAMES[p.id] || p.num || p.id)
+      }));
+      if (!defs.some(x => x.id === "GK")) {
+        defs.push({ id: "GK", label: cleanLabel("GK", DEFENSE_POS_NAMES.GK) });
+      }
+      return defs;
+    }
+
+    const offs = (drill.buildup?.offenseFreeze || []).map(p => {
+      const baseName = OFFENSE_POS_NAMES[p.id] || `Cap #${p.num}`;
+      const isBall = p.id === drill.ballCarrierAtFreeze;
+      return {
+        id: p.id,
+        label: cleanLabel(p.id, isBall ? `${baseName} (Ball — Shoot)` : baseName)
+      };
+    });
+    return offs.length ? offs : (drill.targetOptions || []);
+  }
+
+  function buildWrongPassReason(drill, wrongId) {
+    if (drill?.wrongReasons?.[wrongId]) return drill.wrongReasons[wrongId];
+    const isDef = drill?.side === "defense";
+    const pickedOpt = getAllTargetOptionsForDrill(drill).find(o => o.id === wrongId);
+    const pickedName = pickedOpt ? pickedOpt.label : wrongId;
+    const correctOpt = getAllTargetOptionsForDrill(drill).find(o => o.id === drill.correctTargetId);
+    const correctName = correctOpt ? correctOpt.label : drill.correctTargetId;
+
+    if (isDef) {
+      return `Rotating ${pickedName} leaves their own assignment exposed without taking away the primary scoring threat. In this alignment, ${correctName} has the angle and leverage to neutralize the play cleanly.`;
+    }
+    if (wrongId === drill.ballCarrierAtFreeze) {
+      return `Taking a forced shot from ${pickedName} goes directly into a set field blocker and an aligned goalkeeper instead of exploiting the open advantage created for ${correctName}.`;
+    }
+    // Calculate nearest defender to the picked player on freeze for concrete geometric reasoning
+    const offP = (drill?.buildup?.offenseFreeze || []).find(p => p.id === wrongId);
+    const defs = drill?.buildup?.defenseFreeze || [];
+    let nearestDef = null, bestDist = 999;
+    if (offP) {
+      defs.forEach(d => {
+        const dist = Math.hypot(d.x - offP.x, d.y - offP.y);
+        if (dist < bestDist) { bestDist = dist; nearestDef = d; }
+      });
+    }
+    if (nearestDef && bestDist < 14) {
+      return `Passing to ${pickedName} feeds directly into ${nearestDef.num}'s tight coverage — ${nearestDef.num} is right on their hip to steal, foul, or block the shot, wasting the open window for ${correctName}.`;
+    }
+    return `Moving the ball to ${pickedName} shifts the attack away from the defensive breakdown and gives the defense extra time to recover, whereas ${correctName} is the immediate high-percentage advantage.`;
+  }
+
+  function buildDetailedRightExplanation(drill) {
+    const cDef = (drill.defenseOptions || []).find(o => o.id === drill.correctDefenseId)?.label || "";
+    if (drill.whyExplanation) return drill.whyExplanation;
+    return `${cDef}${cDef && !cDef.endsWith(".") ? "." : ""} ${drill.actualPlaySummary || ""}`.trim();
+  }
+
+  function openWrongPassModal(drill, wrongId) {
+    const modal = document.getElementById("wrongPassModal");
+    if (!modal) return;
+    const isDef = drill.side === "defense";
+    const opts = getAllTargetOptionsForDrill(drill);
+    const pickedLbl = opts.find(o => o.id === wrongId)?.label || wrongId;
+    const correctLbl = opts.find(o => o.id === drill.correctTargetId)?.label || drill.correctTargetId;
+
+    document.getElementById("wrongModalBadge").textContent = isDef ? "✗ Wrong Rotation" : "✗ Wrong Pass";
+    document.getElementById("wrongModalPlayTitle").textContent = drill.title;
+    document.getElementById("wrongModalPicked").textContent = pickedLbl;
+    document.getElementById("wrongModalWhyWrong").textContent = buildWrongPassReason(drill, wrongId);
+    document.getElementById("wrongModalCorrectTarget").textContent = correctLbl;
+    document.getElementById("wrongModalWhyRight").textContent = buildDetailedRightExplanation(drill);
+    document.getElementById("wrongModalCoachingKey").textContent = drill.coachingNote || "";
+    modal.classList.remove("hidden");
+  }
+
+  function closeWrongPassModal() {
+    document.getElementById("wrongPassModal")?.classList.add("hidden");
+  }
+
+  // ---------- ENHANCED 2D TACTICAL POOL & VIDEO-MAPPED OVERLAY RENDERER ----------
   function renderArenaPool() {
     const drill = getCurrentDrill();
     if (!drill?.buildup) return;
     const { w, h, dpr } = resizeCanvasHiDPI(poolCanvas);
     const pal = getPoolPalette();
     const isOverlay = state.stageLayout === "overlay";
-    const geom = drawPoolBase(poolCtx, w, h, dpr, pal, { transparentOverlay: isOverlay });
+    let geom;
+    if (isOverlay) {
+      poolCtx.save();
+      poolCtx.clearRect(0, 0, w * dpr, h * dpr);
+      poolCtx.scale(dpr, dpr);
+      // Optional faint perspective alignment guide ONLY while user is actively aligning caps
+      if (state.overlayAlignMode) {
+        poolCtx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+        poolCtx.lineWidth = 1.2;
+        poolCtx.setLineDash([5, 5]);
+        poolCtx.strokeRect(w * 0.08, h * 0.16, w * 0.84, h * 0.76);
+        poolCtx.setLineDash([]);
+      }
+      poolCtx.restore();
+      geom = {
+        pw: w,
+        ph: h,
+        toX: lx => projectPoolToVideoOverlay(null, lx, 34, w, h, drill).x,
+        toY: ly => projectPoolToVideoOverlay(null, 50, ly, w, h, drill).y
+      };
+    } else {
+      geom = drawPoolBase(poolCtx, w, h, dpr, pal, { transparentOverlay: false });
+    }
+
+    const posFor = (playerId, lx, ly) => {
+      if (isOverlay) return projectPoolToVideoOverlay(playerId, lx, ly, w, h, drill);
+      return { x: geom.toX(lx), y: geom.toY(ly) };
+    };
 
     let off, def, ball;
+    let wrongOutcome = null;
     if (state.phase === "idle") {
       off = drill.buildup.offenseStart; def = drill.buildup.defenseStart;
       ball = computeBallPos(off, drill.buildup.ballEvents, 0);
@@ -2579,6 +3359,51 @@
     } else if (state.phase === "occluded" || state.phase === "graded") {
       off = drill.buildup.offenseFreeze; def = drill.buildup.defenseFreeze;
       ball = computeBallPos(off, drill.buildup.ballEvents, 1);
+    } else if (state.phase === "wrong_reveal") {
+      const rt = Math.min(1, state.animProgress);
+      off = drill.buildup.offenseFreeze.map(p => ({ ...p }));
+      def = drill.buildup.defenseFreeze.map(p => ({ ...p }));
+      const carrier = off.find(p => p.id === drill.ballCarrierAtFreeze) || off[0];
+      const isDefDrill = drill.side === "defense";
+      if (isDefDrill) {
+        // Animate the wrongly picked defender rotating the wrong way while offense scores
+        const wrongDef = def.find(d => d.id === state.wrongTargetId);
+        if (wrongDef) {
+          wrongDef.x = lerp(wrongDef.x, 50, rt * 0.45);
+          wrongDef.y = lerp(wrongDef.y, 44, rt * 0.45);
+        }
+        ball = computeBallPos(off, drill.reveal.ballEvents, rt);
+        wrongOutcome = { x: ball.x, y: ball.y, label: "✗ WRONG ROTATION — UNCONTESTED LOOK" };
+      } else {
+        const wrongTarget = off.find(p => p.id === state.wrongTargetId);
+        const dest = (wrongTarget && wrongTarget.id !== carrier.id)
+          ? { x: wrongTarget.x, y: wrongTarget.y }
+          : { x: 50, y: 12 }; // Forced shot into block
+        // Closest defender to destination steps into the pass/shot lane to intercept/block
+        let blocker = def[0], minDist = 999;
+        def.forEach(d => {
+          const dist = Math.hypot(d.x - dest.x, d.y - dest.y);
+          if (dist < minDist) { minDist = dist; blocker = d; }
+        });
+        const interceptPt = { x: lerp(carrier.x, dest.x, 0.78), y: lerp(carrier.y, dest.y, 0.78) };
+        if (blocker) {
+          blocker.x = lerp(blocker.x, interceptPt.x, Math.min(1, rt * 1.15));
+          blocker.y = lerp(blocker.y, interceptPt.y, Math.min(1, rt * 1.15));
+        }
+        const passT = Math.min(1, rt / 0.72);
+        ball = {
+          x: lerp(carrier.x, interceptPt.x, easeInOut(passT)),
+          y: lerp(carrier.y, interceptPt.y, easeInOut(passT)),
+          pump: rt < 0.12
+        };
+        wrongOutcome = {
+          x: interceptPt.x,
+          y: interceptPt.y,
+          from: carrier,
+          to: dest,
+          label: wrongTarget?.id === carrier.id ? "✗ BLOCKED SHOT" : "✗ STOLEN / BAD PASS"
+        };
+      }
     } else {
       const rt = state.phase === "complete" ? 1 : state.animProgress;
       off = interpPlayers(drill.buildup.offenseFreeze, drill.reveal.offenseEnd, rt);
@@ -2587,41 +3412,63 @@
     }
 
     renderArenaPool._caps = [];
-    const capR = Math.max(11, Math.min(15.5, geom.pw * 0.023));
+    const capR = isOverlay
+      ? Math.max(12, Math.min(17, w * 0.026))
+      : Math.max(11, Math.min(15.5, geom.pw * 0.023));
     poolCtx.save();
     poolCtx.scale(dpr, dpr);
+
+    // Wrong-pass red dashed trajectory arrow
+    if (state.phase === "wrong_reveal" && wrongOutcome?.from && wrongOutcome?.to) {
+      const fp = posFor(wrongOutcome.from.id, wrongOutcome.from.x, wrongOutcome.from.y);
+      const tp = posFor(state.wrongTargetId, wrongOutcome.to.x, wrongOutcome.to.y);
+      drawArrow(poolCtx, fp.x, fp.y, tp.x, tp.y, "#ef4444", true);
+    }
 
     // Reveal open tactical space & pass arrow
     if ((state.phase === "reveal" || state.phase === "complete") && drill.reveal.highlightZone) {
       const hz = drill.reveal.highlightZone;
-      const hx = geom.toX(hz.x), hy = geom.toY(hz.y), hr = (hz.r / 100) * geom.pw;
-      poolCtx.beginPath(); poolCtx.arc(hx, hy, hr, 0, Math.PI * 2);
+      const hp = posFor(drill.correctTargetId, hz.x, hz.y);
+      const hr = isOverlay ? capR * 1.9 : (hz.r / 100) * geom.pw;
+      poolCtx.beginPath(); poolCtx.arc(hp.x, hp.y, hr, 0, Math.PI * 2);
       poolCtx.fillStyle = "rgba(34,197,94,0.26)"; poolCtx.fill();
       poolCtx.strokeStyle = "rgba(134,239,172,0.95)"; poolCtx.lineWidth = 2.2; poolCtx.setLineDash([5,4]); poolCtx.stroke(); poolCtx.setLineDash([]);
       poolCtx.font = "700 12px system-ui, sans-serif"; poolCtx.fillStyle = "#dcfce7"; poolCtx.textAlign = "center";
-      poolCtx.fillText(hz.label || "Open Space", hx, hy + hr + 15);
+      poolCtx.fillText(hz.label || "Open Space", hp.x, hp.y + hr + 15);
       const c = drill.buildup.offenseFreeze.find(p => p.id === drill.ballCarrierAtFreeze);
       const t = drill.reveal.offenseEnd.find(p => p.id === drill.correctTargetId);
-      if (c && t) drawArrow(poolCtx, geom.toX(c.x), geom.toY(c.y), c.id === t.id ? geom.toX(50) : geom.toX(t.x), c.id === t.id ? geom.toY(8) : geom.toY(t.y), "#fde047", true);
+      if (c && t) {
+        const cp = posFor(c.id, c.x, c.y);
+        const tp = c.id === t.id ? posFor("GK", 50, 8) : posFor(t.id, t.x, t.y);
+        drawArrow(poolCtx, cp.x, cp.y, tp.x, tp.y, "#fde047", true);
+      }
     }
 
     // Player's predicted pass vector
     if ((state.phase === "occluded" || state.phase === "graded") && state.selectedTargetId) {
       const c = off.find(p => p.id === drill.ballCarrierAtFreeze);
       const pk = off.find(p => p.id === state.selectedTargetId);
-      if (c && pk && c.id !== pk.id) drawArrow(poolCtx, geom.toX(c.x), geom.toY(c.y), geom.toX(pk.x), geom.toY(pk.y), "#38bdf8", true);
+      if (c && pk && c.id !== pk.id) {
+        const cp = posFor(c.id, c.x, c.y);
+        const pp = posFor(pk.id, pk.x, pk.y);
+        drawArrow(poolCtx, cp.x, cp.y, pp.x, pp.y, "#38bdf8", true);
+      }
     }
 
     const isDefenseDrill = drill.side === "defense";
+    const allowAllDrag = isOverlay && state.overlayAlignMode;
 
-    // Goalkeeper (clickable on Defense drills)
+    // Goalkeeper (clickable on Defense drills or when aligning overlay)
     const gkX = Math.max(44, Math.min(56, 50 + (ball.x - 50) * 0.16));
-    const gkCx = geom.toX(gkX), gkCy = geom.toY(8.5);
-    if (isDefenseDrill) {
+    const gkPos = posFor("GK", gkX, 8.5);
+    const gkCx = gkPos.x, gkCy = gkPos.y;
+    if (isDefenseDrill || allowAllDrag) {
       renderArenaPool._caps.push({ id: "GK", num: "GK", x: gkCx, y: gkCy, r: capR + 8 });
+    }
+    if (isDefenseDrill) {
       const gkSel = state.selectedTargetId === "GK";
-      const gkHov = state.hoveredCapId === "GK" && state.phase === "occluded";
-      const gkCorr = (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && drill.correctTargetId === "GK";
+      const gkHov = state.hoveredCapId === "GK" && (state.phase === "occluded" || allowAllDrag);
+      const gkCorr = isCurrentDrillRevealed() && drill.correctTargetId === "GK";
       if (state.phase === "occluded") {
         poolCtx.beginPath(); poolCtx.arc(gkCx, gkCy, capR + (gkSel || gkHov ? 6 : 4), 0, Math.PI * 2);
         poolCtx.strokeStyle = gkSel ? "#22c55e" : (gkHov ? "#38bdf8" : "rgba(250,204,21,0.55)");
@@ -2632,27 +3479,36 @@
       }
     }
     poolCtx.save();
-    poolCtx.shadowColor = "rgba(0,0,0,0.4)"; poolCtx.shadowBlur = 6;
+    poolCtx.shadowColor = "rgba(0,0,0,0.55)"; poolCtx.shadowBlur = 8;
     poolCtx.beginPath(); poolCtx.arc(gkCx, gkCy, capR * 0.92, 0, Math.PI * 2);
     poolCtx.fillStyle = pal.gkFill; poolCtx.fill(); poolCtx.strokeStyle = pal.gkStroke; poolCtx.lineWidth = 2; poolCtx.stroke();
     poolCtx.restore();
     poolCtx.fillStyle = "#fff"; poolCtx.font = "700 12px system-ui, sans-serif"; poolCtx.textAlign = "center"; poolCtx.textBaseline = "middle";
     poolCtx.fillText("GK", gkCx, gkCy);
 
-    // Defensive caps WITH directional hip/facing wedges toward ball (clickable on Defense drills!)
+    // Defensive caps WITH directional hip/facing wedges toward ball
+    const ballScreen = posFor(null, ball.x, ball.y);
     def.forEach(p => {
-      const cx = geom.toX(p.x), cy = geom.toY(p.y);
-      const ang = Math.atan2(geom.toY(ball.y) - cy, geom.toX(ball.x) - cx);
-      if (isDefenseDrill) {
+      const pt = posFor(p.id, p.x, p.y);
+      const cx = pt.x, cy = pt.y;
+      const ang = Math.atan2(ballScreen.y - cy, ballScreen.x - cx);
+      if (isDefenseDrill || allowAllDrag) {
         renderArenaPool._caps.push({ id: p.id, num: p.num, x: cx, y: cy, r: capR + 9 });
       }
       const isSel = isDefenseDrill && state.selectedTargetId === p.id;
-      const isHov = isDefenseDrill && state.hoveredCapId === p.id && state.phase === "occluded";
-      const isCorr = isDefenseDrill && (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && p.id === drill.correctTargetId;
+      const isHov = (isDefenseDrill || allowAllDrag) && state.hoveredCapId === p.id && (state.phase === "occluded" || allowAllDrag);
+      const isWrong = state.phase === "wrong_reveal" && isDefenseDrill && state.wrongTargetId === p.id;
+      const isCorr = isDefenseDrill && isCurrentDrillRevealed() && p.id === drill.correctTargetId;
 
-      if (isDefenseDrill && state.phase === "occluded") {
+      if (allowAllDrag) {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 5, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "rgba(56,189,248,0.85)"; poolCtx.lineWidth = 1.6; poolCtx.setLineDash([3,3]); poolCtx.stroke(); poolCtx.setLineDash([]);
+      } else if (isWrong) {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "#ef4444"; poolCtx.lineWidth = 3.5; poolCtx.stroke();
+      } else if (isDefenseDrill && state.phase === "occluded") {
         poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + (isSel || isHov ? 6.5 : 4.5), 0, Math.PI * 2);
-        poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(250,204,21,0.6)");
+        poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(250,204,21,0.65)");
         poolCtx.lineWidth = isSel || isHov ? 3 : 1.7; poolCtx.stroke();
       } else if (isCorr) {
         poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 6, 0, Math.PI * 2);
@@ -2669,67 +3525,126 @@
       poolCtx.fill();
 
       poolCtx.save();
-      poolCtx.shadowColor = "rgba(0,0,0,0.42)"; poolCtx.shadowBlur = 6;
+      poolCtx.shadowColor = "rgba(0,0,0,0.55)"; poolCtx.shadowBlur = 7;
       poolCtx.beginPath(); poolCtx.arc(cx, cy, capR, 0, Math.PI * 2);
-      poolCtx.fillStyle = isSel ? "#15803d" : pal.defenseFill; poolCtx.fill();
-      poolCtx.strokeStyle = isSel ? "#86efac" : pal.defenseStroke; poolCtx.lineWidth = isSel ? 3 : 2; poolCtx.stroke();
+      poolCtx.fillStyle = isWrong ? "#991b1b" : (isSel ? "#15803d" : pal.defenseFill); poolCtx.fill();
+      poolCtx.strokeStyle = isWrong ? "#fca5a5" : (isSel ? "#86efac" : pal.defenseStroke); poolCtx.lineWidth = isSel || isWrong ? 3 : 2; poolCtx.stroke();
       poolCtx.restore();
       poolCtx.fillStyle = pal.defenseText; poolCtx.fillText(p.num, cx, cy);
     });
 
-    // Offensive caps (clickable on Offense drills)
+    // Offensive caps (ALL offensive players clickable on Offense drills!)
     off.forEach(p => {
-      const cx = geom.toX(p.x), cy = geom.toY(p.y);
-      if (!isDefenseDrill) {
+      const pt = posFor(p.id, p.x, p.y);
+      const cx = pt.x, cy = pt.y;
+      if (!isDefenseDrill || allowAllDrag) {
         renderArenaPool._caps.push({ id: p.id, num: p.num, x: cx, y: cy, r: capR + 9 });
       }
       const isSel = !isDefenseDrill && state.selectedTargetId === p.id;
-      const isHov = !isDefenseDrill && state.hoveredCapId === p.id && state.phase === "occluded";
+      const isHov = (!isDefenseDrill || allowAllDrag) && state.hoveredCapId === p.id && (state.phase === "occluded" || allowAllDrag);
       const isCar = p.id === drill.ballCarrierAtFreeze && (state.phase === "occluded" || state.phase === "graded");
-      const isCorr = !isDefenseDrill && (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && p.id === drill.correctTargetId;
+      const isWrong = state.phase === "wrong_reveal" && !isDefenseDrill && state.wrongTargetId === p.id;
+      const isCorr = !isDefenseDrill && isCurrentDrillRevealed() && state.phase !== "wrong_reveal" && p.id === drill.correctTargetId;
 
-      if (!isDefenseDrill && state.phase === "occluded") {
+      if (allowAllDrag) {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 5, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "rgba(56,189,248,0.9)"; poolCtx.lineWidth = 1.6; poolCtx.setLineDash([3,3]); poolCtx.stroke(); poolCtx.setLineDash([]);
+      } else if (isWrong) {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "#ef4444"; poolCtx.lineWidth = 3.5; poolCtx.stroke();
+      } else if (!isDefenseDrill && state.phase === "occluded") {
         poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + (isSel || isHov ? 6.5 : 4.5), 0, Math.PI * 2);
-        poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(255,255,255,0.42)");
-        poolCtx.lineWidth = isSel || isHov ? 3 : 1.5; poolCtx.stroke();
+        poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(255,255,255,0.55)");
+        poolCtx.lineWidth = isSel || isHov ? 3 : 1.6; poolCtx.stroke();
       } else if (isCorr) {
         poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 6, 0, Math.PI * 2);
         poolCtx.strokeStyle = "#4ade80"; poolCtx.lineWidth = 3.2; poolCtx.stroke();
       }
 
       poolCtx.save();
-      poolCtx.shadowColor = "rgba(0,0,0,0.42)"; poolCtx.shadowBlur = 6;
+      poolCtx.shadowColor = "rgba(0,0,0,0.55)"; poolCtx.shadowBlur = 7;
       poolCtx.beginPath(); poolCtx.arc(cx, cy, capR, 0, Math.PI * 2);
-      poolCtx.fillStyle = isSel ? "#dcfce7" : pal.offenseFill; poolCtx.fill();
-      poolCtx.strokeStyle = isCar ? "#facc15" : pal.offenseStroke; poolCtx.lineWidth = isCar ? 3.2 : 2; poolCtx.stroke();
+      poolCtx.fillStyle = isWrong ? "#fee2e2" : (isSel ? "#dcfce7" : pal.offenseFill); poolCtx.fill();
+      poolCtx.strokeStyle = isWrong ? "#ef4444" : (isCar ? "#facc15" : pal.offenseStroke); poolCtx.lineWidth = (isCar || isWrong) ? 3.2 : 2; poolCtx.stroke();
       poolCtx.restore();
       poolCtx.fillStyle = pal.offenseText; poolCtx.fillText(p.num, cx, cy);
     });
 
-    // Water Polo Ball + Goal Impact Splash Ring
-    const bx = geom.toX(ball.x), by = geom.toY(ball.y) - (ball.pump ? 4 : 0);
+    // Water Polo Ball + Goal Impact / Wrong-Pass Failure Callout
+    const bx = ballScreen.x, by = ballScreen.y - (ball.pump ? 4 : 0);
     if (ball.shotImpact && (state.phase === "reveal" || state.phase === "complete")) {
       poolCtx.beginPath(); poolCtx.arc(bx, by, capR * 1.15, 0, Math.PI * 2);
       poolCtx.strokeStyle = "rgba(186,230,253,0.9)"; poolCtx.lineWidth = 2.5; poolCtx.stroke();
     }
     poolCtx.save();
-    poolCtx.shadowColor = "rgba(0,0,0,0.45)"; poolCtx.shadowBlur = 5;
+    poolCtx.shadowColor = "rgba(0,0,0,0.55)"; poolCtx.shadowBlur = 6;
     poolCtx.beginPath(); poolCtx.arc(bx, by, Math.max(6, capR * 0.46), 0, Math.PI * 2);
     poolCtx.fillStyle = pal.ballFill; poolCtx.fill(); poolCtx.strokeStyle = pal.ballStroke; poolCtx.lineWidth = 1.6; poolCtx.stroke();
     poolCtx.restore();
+
+    // Red failure pill on canvas during wrong_reveal impact
+    if (state.phase === "wrong_reveal" && state.animProgress >= 0.65 && wrongOutcome) {
+      const wp = posFor(null, wrongOutcome.x, wrongOutcome.y);
+      const label = wrongOutcome.label || "✗ WRONG PASS";
+      poolCtx.save();
+      poolCtx.font = "700 12px system-ui, sans-serif";
+      const tw = poolCtx.measureText(label).width + 18;
+      const rx = Math.max(8, Math.min(w - tw - 8, wp.x - tw / 2));
+      const ry = Math.max(12, Math.min(h - 32, wp.y - capR - 28));
+      poolCtx.fillStyle = "rgba(185, 28, 28, 0.94)";
+      poolCtx.beginPath();
+      poolCtx.roundRect(rx, ry, tw, 24, 12);
+      poolCtx.fill();
+      poolCtx.strokeStyle = "#fca5a5"; poolCtx.lineWidth = 1.5; poolCtx.stroke();
+      poolCtx.fillStyle = "#fff"; poolCtx.textAlign = "center"; poolCtx.textBaseline = "middle";
+      poolCtx.fillText(label, rx + tw / 2, ry + 12);
+      poolCtx.restore();
+    }
     poolCtx.restore();
   }
 
-  poolCanvas.addEventListener("mousemove", evt => {
-    if (state.phase !== "occluded") return;
+  poolCanvas.addEventListener("pointerdown", evt => {
+    if (state.stageLayout === "overlay" && state.overlayAlignMode) {
+      const rect = poolCanvas.getBoundingClientRect();
+      const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
+      const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 6);
+      if (hit) {
+        state.draggingCapId = hit.id;
+        poolCanvas.setPointerCapture?.(evt.pointerId);
+        poolCanvas.style.cursor = "grabbing";
+        evt.preventDefault();
+      }
+    }
+  });
+
+  poolCanvas.addEventListener("pointermove", evt => {
     const rect = poolCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
+    if (state.draggingCapId && state.stageLayout === "overlay" && state.overlayAlignMode) {
+      const drill = getCurrentDrill();
+      if (drill && rect.width > 0 && rect.height > 0) {
+        saveVideoCoordForPlayer(drill.id, state.draggingCapId, x / rect.width, y / rect.height);
+        renderArenaPool();
+      }
+      return;
+    }
+    if (state.phase !== "occluded" && !(state.stageLayout === "overlay" && state.overlayAlignMode)) return;
     const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 2);
     const nextH = hit ? hit.id : null;
     if (nextH !== state.hoveredCapId) { state.hoveredCapId = nextH; renderArenaPool(); }
   });
 
+  poolCanvas.addEventListener("pointerup", evt => {
+    if (state.draggingCapId) {
+      state.draggingCapId = null;
+      poolCanvas.releasePointerCapture?.(evt.pointerId);
+      poolCanvas.style.cursor = state.overlayAlignMode ? "grab" : "pointer";
+      showToast("Saved player overlay position for this clip!");
+    }
+  });
+
   poolCanvas.addEventListener("click", evt => {
+    if (state.stageLayout === "overlay" && state.overlayAlignMode) return;
     if (state.phase !== "idle" && state.phase !== "occluded") return;
     const rect = poolCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
@@ -2815,8 +3730,12 @@
       s2.style.background = "var(--secondary)"; s2.style.color = "var(--primary)";
       ck.textContent = `SC :${String(d.shotClockFreeze).padStart(2,"0")}`;
       ob.classList.remove("hidden"); fb.classList.remove("hidden");
-      document.getElementById("filmTimestampBadge").textContent = `${state.filmFreezeSec.toFixed(1)}s`;
+      document.getElementById("filmTimestampBadge").textContent = formatTimecode(state.filmFreezeSec);
       unp.disabled = true; sub.disabled = false;
+    } else if (state.phase === "wrong_reveal") {
+      pb.textContent = "Wrong Pass";
+      s3.style.background = "var(--secondary)"; s3.style.color = "var(--error)";
+      unp.disabled = false; sub.disabled = true;
     } else if (state.phase === "graded") {
       pb.textContent = "3. Watch 3s Reveal";
       s3.style.background = "var(--secondary)"; s3.style.color = "var(--success)";
@@ -2832,31 +3751,41 @@
       document.getElementById("revealTimerText").textContent = "3.0s / 3.0s";
       unp.disabled = false; sub.disabled = true;
     }
+    updateOverlayPointerInteractivity();
   }
 
   function startBuildupAnimation() {
     stopOcclusionTimers();
+    closeWrongPassModal();
     const d = getCurrentDrill();
     state.filmFreezeSec = Math.max(0.5, parseFloat(document.getElementById("filmFreezeInput").value) || state.filmFreezeSec);
     state.phase = "buildup"; state.animProgress = 0; state.selectedTargetId = null; state.selectedDefenseId = null;
+    state.wrongTargetId = null;
     state.lockedReactionMs = null;
     resetRtPillVisual();
+    document.getElementById("drillTitle").textContent = getBlindTitleForDrill(d);
+    document.getElementById("drillCategoryBadge").textContent = getNeutralCategoryLabel(d);
     document.getElementById("coachFeedbackCard").classList.add("hidden");
     renderOptionButtons(); updatePhaseUI();
 
-    // Start actual YouTube or MP4 video build-up in sync!
-    syncVideoStartBuildup(state.filmFreezeSec);
-
-    const durMs = (d.buildup.duration || 3.0) * 1000, t0 = performance.now();
-    function step(now) {
-      const t = Math.min(1, (now - t0) / durMs);
-      state.animProgress = t;
-      document.getElementById("clockReadout").textContent = `SC :${String(Math.round(lerp(d.shotClockStart, d.shotClockFreeze, t))).padStart(2,"0")}`;
-      renderArenaPool();
-      if (t < 1) state.animRaf = requestAnimationFrame(step);
-      else enterOcclusionFreeze();
-    }
-    state.animRaf = requestAnimationFrame(step);
+    // Start actual YouTube or MP4 video build-up in sync — wait for video playback to start before counting down!
+    const isVideoVisible = state.stageLayout !== "pool";
+    const durMs = isVideoVisible ? 5500 : ((d.buildup.duration || 2.8) * 1000);
+    const beginAnim = () => {
+      if (state.phase !== "buildup") return;
+      const t0 = performance.now();
+      function step(now) {
+        if (state.phase !== "buildup") return;
+        const t = Math.min(1, (now - t0) / durMs);
+        state.animProgress = t;
+        document.getElementById("clockReadout").textContent = `SC :${String(Math.round(lerp(d.shotClockStart, d.shotClockFreeze, t))).padStart(2,"0")}`;
+        renderArenaPool();
+        if (t < 1) state.animRaf = requestAnimationFrame(step);
+        else enterOcclusionFreeze();
+      }
+      state.animRaf = requestAnimationFrame(step);
+    };
+    syncVideoStartBuildup(state.filmFreezeSec, beginAnim);
   }
 
   function enterOcclusionFreeze() {
@@ -2875,8 +3804,32 @@
     }, 35);
   }
 
+  function startWrongPassAnimation(wrongTargetId) {
+    stopOcclusionTimers();
+    const d = getCurrentDrill();
+    state.phase = "wrong_reveal";
+    state.wrongTargetId = wrongTargetId;
+    state.animProgress = 0;
+    updatePhaseUI();
+
+    const t0 = performance.now();
+    const durMs = 1350;
+    function step(now) {
+      const t = Math.min(1, (now - t0) / durMs);
+      state.animProgress = t;
+      renderArenaPool();
+      if (t < 1) {
+        state.animRaf = requestAnimationFrame(step);
+      } else {
+        openWrongPassModal(d, wrongTargetId);
+      }
+    }
+    state.animRaf = requestAnimationFrame(step);
+  }
+
   function startRevealAnimation() {
     stopOcclusionTimers();
+    closeWrongPassModal();
     const d = getCurrentDrill();
     state.phase = "reveal"; state.animProgress = 0; updatePhaseUI();
     syncVideoPlayReveal(state.filmFreezeSec);
@@ -2900,8 +3853,8 @@
   async function handleSubmitPrediction() {
     const drill = getCurrentDrill();
     if (!state.selectedTargetId || !state.selectedDefenseId) {
-      showToast("Tap the open player cap (Step 1) and pick what the defense gave up (Step 2).");
-      return;
+      showToast("Tap a player cap (Step 1) and pick why (Step 2).");
+      return { tOk: false, dOk: false };
     }
     // Use the exact millisecond locked when they clicked the player cap!
     if (state.lockedReactionMs === null && state.occludeStartedAt) {
@@ -2918,12 +3871,19 @@
     let score = (tOk ? 50 : 0) + (dOk ? 35 : 0) + (rationale.trim().length > 5 ? Math.min(15, kwHits * 6 + 3) : (tOk && dOk ? 15 : 0));
     score = Math.min(100, Math.max(10, score));
 
-    const cTarget = (drill.targetOptions.find(o => o.id === drill.correctTargetId) || {}).label || "";
+    const allOpts = getAllTargetOptionsForDrill(drill);
+    const cTarget = (allOpts.find(o => o.id === drill.correctTargetId) || {}).label || drill.correctTargetId;
+    const pTarget = (allOpts.find(o => o.id === state.selectedTargetId) || {}).label || state.selectedTargetId;
     const cDef = (drill.defenseOptions.find(o => o.id === drill.correctDefenseId) || {}).label || "";
+    const detailedWhy = buildDetailedRightExplanation(drill);
+    const wrongWhy = !tOk ? buildWrongPassReason(drill, state.selectedTargetId) : "";
+
     let engine = "Tactical Engine";
     let commentaryHtml = tOk && dOk
-      ? `<p><strong>Sharp read (${formatMs(reactionMs)} locked on cap click).</strong> You spotted both <em>${escapeHtml(cTarget)}</em> and the defensive breakdown.</p>`
-      : `<p><strong>Adjustment:</strong> The key read was <em>${escapeHtml(cTarget)}</em> because the defense surrendered: <em>${escapeHtml(cDef)}</em>.</p>`;
+      ? `<p><strong>Sharp read (${formatMs(reactionMs)} locked on cap click)!</strong> You spotted <em>${escapeHtml(cTarget)}</em> and read the exact cue: ${escapeHtml(detailedWhy)}</p>`
+      : !tOk
+        ? `<p><strong>Why ${escapeHtml(pTarget)} was wrong:</strong> ${escapeHtml(wrongWhy)}</p><p><strong>Right read (${escapeHtml(cTarget)}):</strong> ${escapeHtml(detailedWhy)}</p>`
+        : `<p><strong>Right player (${escapeHtml(cTarget)}), refine the "Why":</strong> ${escapeHtml(detailedWhy)}</p>`;
     commentaryHtml += `<p class="text-[var(--muted-foreground)]"><strong>Film-Room Key:</strong> ${escapeHtml(drill.coachingNote)}</p>`;
 
     if (store.geminiApiKey && rationale.trim().length > 4) {
@@ -2944,7 +3904,11 @@
       } catch (_) {}
     }
 
-    state.phase = "graded"; updatePhaseUI(); renderOptionButtons(); renderArenaPool();
+    state.phase = "graded";
+    // Now reveal the real tactical title & pillar AFTER the user has answered!
+    document.getElementById("drillTitle").textContent = drill.title;
+    document.getElementById("drillCategoryBadge").textContent = drill.pillar || drill.category;
+    updatePhaseUI(); renderOptionButtons(); renderArenaPool();
 
     recordAttemptAndClip({
       mode: "Pause & Predict",
@@ -2970,31 +3934,38 @@
     document.getElementById("rubricSpeed").textContent = `${formatMs(reactionMs)} (${getSpeedTier(reactionMs)})`;
     document.getElementById("coachCommentary").innerHTML = commentaryHtml;
     document.getElementById("actualPlaySummary").textContent = drill.actualPlaySummary;
+    renderDrillStrip();
+    return { tOk, dOk };
   }
 
   async function maybeAutoGradeRapidFire() {
     if (!state.selectedTargetId || !state.selectedDefenseId) return;
-    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
-    await handleSubmitPrediction();
-    // Auto-start the 3.0s reveal right after instant grading so video + schematic + explanation flow in 2 taps
+    if (isCurrentDrillRevealed()) return;
+    const pickedId = state.selectedTargetId;
+    const { tOk } = await handleSubmitPrediction();
+    // If WRONG player clicked: animate ball to the WRONG player first, then open explanatory popup!
+    // If RIGHT player clicked: play the actual 3.0s reveal immediately!
     setTimeout(() => {
-      if (state.phase === "graded") startRevealAnimation();
-    }, 280);
+      if (state.phase === "graded") {
+        if (!tOk) startWrongPassAnimation(pickedId);
+        else startRevealAnimation();
+      }
+    }, 220);
   }
 
   function selectTargetOption(id) {
-    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
+    if (isCurrentDrillRevealed()) return;
     // STOP THE REACTION CLOCK IMMEDIATELY WHEN THE ATHLETE CLICKS A PLAYER!
     lockReactionClockOnPick();
     state.selectedTargetId = id;
     renderOptionButtons(); renderArenaPool();
-    const opt = getCurrentDrill().targetOptions.find(o => o.id === id);
-    document.getElementById("canvasPickBadge").textContent = opt ? `✓ ${opt.label.split("—")[0].trim()}` : "Selected";
+    const opt = getAllTargetOptionsForDrill(getCurrentDrill()).find(o => o.id === id);
+    document.getElementById("canvasPickBadge").textContent = opt ? `✓ ${opt.label}` : `✓ ${id}`;
     maybeAutoGradeRapidFire();
   }
 
   function selectDefenseOption(id) {
-    if (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") return;
+    if (isCurrentDrillRevealed()) return;
     state.selectedDefenseId = id;
     renderOptionButtons();
     maybeAutoGradeRapidFire();
@@ -3003,18 +3974,19 @@
   function renderOptionButtons() {
     const d = getCurrentDrill();
     const tg = document.getElementById("targetOptionsGrid"), dg = document.getElementById("defenseOptionsGrid");
-    const isGraded = state.phase === "graded" || state.phase === "reveal" || state.phase === "complete";
-    tg.innerHTML = d.targetOptions.map(o => {
+    const isGraded = isCurrentDrillRevealed();
+    const allTargets = getAllTargetOptionsForDrill(d);
+    tg.innerHTML = allTargets.map(o => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
       if (isGraded && o.id === d.correctTargetId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
-      else if (isGraded && state.selectedTargetId === o.id && o.id !== d.correctTargetId) cls = "border-[var(--error)] bg-[var(--background)] opacity-80";
+      else if (isGraded && state.selectedTargetId === o.id && o.id !== d.correctTargetId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
       else if (state.selectedTargetId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
-      return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
+      return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-2.5 py-2 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     dg.innerHTML = d.defenseOptions.map(o => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
       if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
-      else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-80";
+      else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
       else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
       return `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
@@ -3024,9 +3996,11 @@
 
   function loadDrillIntoArena(drillId) {
     stopOcclusionTimers();
+    closeWrongPassModal();
     state.currentDrillId = drillId;
     const d = getCurrentDrill();
     state.phase = "idle"; state.animProgress = 0; state.selectedTargetId = null; state.selectedDefenseId = null;
+    state.wrongTargetId = null;
     state.occludeStartedAt = null; state.lockedReactionMs = null;
     resetRtPillVisual();
 
@@ -3047,8 +4021,8 @@
     const s1Lbl = document.getElementById("step1QuestionLabel");
     if (s1Lbl) {
       s1Lbl.innerHTML = isDef
-        ? `1. Tap defender cap (X1–X6 / GK) <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`
-        : `1. Tap open player cap <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`;
+        ? `1. Tap defender cap (all defenders + GK) <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`
+        : `1. Tap open player cap (all offensive caps) <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span>`;
     }
     const s2Lbl = document.getElementById("step2QuestionLabel");
     if (s2Lbl) {
@@ -3056,31 +4030,41 @@
         ? `2. Threat to stop? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; reveal)</span>`
         : `2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; reveal)</span>`;
     }
-    document.getElementById("drillCategoryBadge").textContent = d.pillar || d.category;
+    // Spoiler-free blind title & neutral category BEFORE answering!
+    document.getElementById("drillCategoryBadge").textContent = getNeutralCategoryLabel(d);
     document.getElementById("drillSourceBadge").textContent = `· ${meta.label}`;
-    document.getElementById("drillTitle").textContent = d.title;
+    document.getElementById("drillTitle").textContent = getBlindTitleForDrill(d);
     document.getElementById("coreQuestionText").textContent = `"${d.question}"`;
-    document.getElementById("situationContext").textContent = d.context;
+    document.getElementById("situationContext").textContent = getSpoilerFreeContext(d);
     document.getElementById("playerRationaleInput").value = "";
     document.getElementById("canvasPickBadge").textContent = "Waiting...";
     document.getElementById("coachFeedbackCard").classList.add("hidden");
 
+    if (!state.userChoseLayout) {
+      const hasRealSyncedVideo = Boolean(state.filmUrl || d.aiMode === "live-gemini");
+      setStageLayout(hasRealSyncedVideo ? "side" : "pool", false);
+    }
     mountYouTubePlayerForCurrentDrill();
     renderOptionButtons(); renderDrillStrip(); updatePhaseUI(); renderArenaPool();
   }
 
   function renderDrillStrip() {
     const list = getFilteredDrills();
+    const u = getCurrentUser();
+    const completedIds = new Set((u?.attempts || []).map(a => a.clipId));
     document.getElementById("drillCountLabel").textContent = list.length;
     const strip = document.getElementById("drillStrip");
-    strip.innerHTML = list.length ? list.map(d => {
+    const visible = list.slice(0, 60);
+    strip.innerHTML = visible.length ? visible.map(d => {
       const meta = getDrillVideoMeta(d);
       const isDef = d.side === "defense";
+      const solved = completedIds.has(d.id);
+      const displayTitle = solved ? d.title : getBlindTitleForDrill(d);
       return `
       <button type="button" data-dpick="${d.id}" class="w-full text-left p-2.5 rounded-xl border text-xs transition ${d.id===state.currentDrillId?"border-[var(--primary)] bg-[var(--secondary)]":"border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">
         <div class="flex items-center justify-between gap-2 mb-0.5">
-          <span class="font-medium truncate">${escapeHtml(d.title)}</span>
-          <span class="font-mono shrink-0 ${isDue(d.id)?"text-[var(--primary)] font-semibold":"text-[var(--muted-foreground)]"}">${meta.freezeSec.toFixed(0)}s</span>
+          <span class="font-medium truncate">${escapeHtml(displayTitle)}</span>
+          <span class="font-mono shrink-0 ${isDue(d.id)?"text-[var(--primary)] font-semibold":"text-[var(--muted-foreground)]"}">${formatTimecode(meta.freezeSec)}</span>
         </div>
         <div class="flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
           <span class="truncate">${escapeHtml(meta.label)}</span>
@@ -3091,7 +4075,7 @@
         </div>
       </button>
     `;
-    }).join("") : `<div class="text-xs text-[var(--muted-foreground)] py-2">No drills in this filter.</div>`;
+    }).join("") + (list.length > 60 ? `<div class="text-[11px] text-center text-[var(--muted-foreground)] py-2">Showing first 60 of ${list.length} plays — use filters or 🎲 Shuffle to explore all ${list.length}.</div>` : "") : `<div class="text-xs text-[var(--muted-foreground)] py-2">No drills in this filter.</div>`;
     strip.querySelectorAll("[data-dpick]").forEach(b => b.addEventListener("click", () => {
       loadDrillIntoArena(b.getAttribute("data-dpick"));
       document.getElementById("powerToolsDrawer")?.classList.add("hidden");
@@ -4158,68 +5142,736 @@
     showToast("Switched active profile to Coach / Admin role!");
   });
 
-  // Coach Studio Drag-and-Drop
+  // =========================================================================
+  // COACH PLAY WHITEBOARD — TABLET TOUCH-DRAWING, BEAT SEQUENCER & AI REVIEW
+  // =========================================================================
   const studioCanvas = document.getElementById("studioCanvas");
-  function loadStudioPreset(type) {
-    state.studioOffense = type === "4-2"
-      ? [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:32,y:36},{id:"O3",num:"3",x:66,y:36},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:62,y:15}]
-      : [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}];
-    state.studioDefense = type === "4-2"
-      ? [{id:"X1",num:"X1",x:28,y:21},{id:"X2",num:"X2",x:44,y:26},{id:"X3",num:"X3",x:63,y:28},{id:"X4",num:"X4",x:76,y:18},{id:"X5",num:"X5",x:56,y:16}]
-      : [{id:"X1",num:"X1",x:21,y:22},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:27},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:50,y:13}];
-    const opts = state.studioOffense.map(p => `<option value="${p.id}">Cap #${p.num}</option>`).join("");
-    document.getElementById("studioBallCarrier").innerHTML = opts;
-    document.getElementById("studioCorrectTarget").innerHTML = opts;
-    document.getElementById("studioBallCarrier").value = "O3";
-    document.getElementById("studioCorrectTarget").value = "O5";
-    renderStudioPool();
-  }
-  function renderStudioPool() {
-    const cid = document.getElementById("studioBallCarrier").value, tid = document.getElementById("studioCorrectTarget").value;
-    const cP = state.studioOffense.find(p => p.id === cid), tP = state.studioOffense.find(p => p.id === tid);
-    drawStaticFormation(studioCanvas, state.studioOffense, state.studioDefense, cid, { highlightId: tid, arrowFrom: cP, arrowTo: tP });
-  }
-  studioCanvas.addEventListener("mousedown", e => {
-    const r = studioCanvas.getBoundingClientRect(), padX = r.width*0.03, padY = r.height*0.04, pw = r.width-padX*2, ph = r.height-padY*2;
-    const x = e.clientX - r.left, y = e.clientY - r.top;
-    state.studioDragging = [...state.studioOffense, ...state.studioDefense].find(p => Math.hypot(padX + (p.x/100)*pw - x, padY + (p.y/68)*ph - y) <= 18) || null;
-  });
-  window.addEventListener("mousemove", e => {
-    if (!state.studioDragging) return;
-    const r = studioCanvas.getBoundingClientRect(), padX = r.width*0.03, padY = r.height*0.04, pw = r.width-padX*2, ph = r.height-padY*2;
-    state.studioDragging.x = Math.max(6, Math.min(94, ((e.clientX - r.left - padX) / pw) * 100));
-    state.studioDragging.y = Math.max(10, Math.min(62, ((e.clientY - r.top - padY) / ph) * 68));
-    renderStudioPool();
-  });
-  window.addEventListener("mouseup", () => { state.studioDragging = null; });
+  const BEAT_COLORS = { 1: "#38bdf8", 2: "#facc15", 3: "#4ade80", 4: "#f472b6" };
+  const PASS_TYPE_LABELS = {
+    dry: "Dry Pass",
+    wet: "Wet Set",
+    skip: "Skip Pass",
+    lob: "Lob Arc",
+    shot: "Power Shot"
+  };
 
-  document.getElementById("saveCustomDrillBtn").addEventListener("click", () => {
-    const u = getCurrentUser(); if (!u) return;
-    const title = document.getElementById("studioTitle").value.trim() || "Coach Custom Drill";
-    const cat = document.getElementById("studioCategory").value;
-    const sc = parseInt(document.getElementById("studioShotClock").value, 10) || 14;
-    const cid = document.getElementById("studioBallCarrier").value, tid = document.getElementById("studioCorrectTarget").value;
-    const gap = document.getElementById("studioDefenseGap").value.trim() || "Defensive rotation gap";
-    const expl = document.getElementById("studioExplanation").value.trim() || "Punish the open lane immediately.";
-    const offF = JSON.parse(JSON.stringify(state.studioOffense)), defF = JSON.parse(JSON.stringify(state.studioDefense));
-    const tp = offF.find(p => p.id === tid) || offF[0];
-    const nd = {
-      id: `coach-${Date.now()}`, title, category: cat,
-      pillar: cat === "6-on-5" ? "6-on-5 Powerplay" : cat === "transition" ? "Transition & Counterattack" : "Drop & Zone Recognition",
-      source: "Coach Studio", shotClockStart: Math.min(30, sc + 3), shotClockFreeze: sc,
-      context: `Coach-authored ${cat} drill.`, question: "Where is the open pass, and what is the defense giving up?",
-      ballCarrierAtFreeze: cid, correctTargetId: tid,
-      targetOptions: [{ id: tp.id, label: `Cap #${tp.num} — Open tactical target` }, ...offF.filter(p => p.id !== tid).slice(0,3).map(p => ({ id: p.id, label: `Cap #${p.num} — Alternate option` }))],
-      correctDefenseId: "coach_gap",
-      defenseOptions: [{ id: "coach_gap", label: gap }, { id: "alt1", label: "Strict full press with zero drop" }, { id: "alt2", label: "Deep 6-man goal-line zone" }],
-      keywords: gap.toLowerCase().split(/\s+/).filter(w => w.length > 3),
-      actualPlaySummary: expl, coachingNote: expl, isCustom: true,
-      buildup: { duration: 2.5, offenseStart: offF.map(p => ({...p, y: Math.min(60, p.y + 2)})), offenseFreeze: offF, defenseStart: defF.map(p => ({...p, y: Math.min(58, p.y + 3)})), defenseFreeze: defF, ballEvents: [{ t: 0, holder: cid }] },
-      reveal: { offenseEnd: offF, defenseEnd: defF, ballEvents: [{ t: 0, holder: cid, pump: true }, { t: 0.25, from: cid, to: tid, duration: 0.3 }, { t: 0.65, from: tid, toPoint: { x: 50, y: 6.5 }, duration: 0.25, isShot: true }], highlightZone: { x: tp.x, y: tp.y, r: 9, label: "Coach Target" } }
-    };
-    u.customDrills.push(nd); saveGlobalStore();
-    switchTab("arena"); switchGameMode("occlusion"); loadDrillIntoArena(nd.id);
-    showToast(`Saved "${title}"!`);
+  const wb = {
+    tool: "draw",        // "draw" | "ball" | "move"
+    activeBeat: 1,       // 1..4
+    passType: "dry",     // "dry" | "wet" | "skip" | "lob" | "shot"
+    offense: [],
+    defense: [],
+    initialBallHolder: "O3",
+    actions: [],         // { id, beat, kind: "move"|"pass"|"shot", actorId, toId, passType, points: [{x,y}...] }
+    liveStroke: null,    // active touch/mouse stroke while drawing
+    draggingCap: null,
+    playing: false,
+    playRaf: null
+  };
+
+  function samplePolyline(pts, t) {
+    if (!pts || !pts.length) return { x: 50, y: 30 };
+    if (pts.length === 1 || t <= 0) return pts[0];
+    if (t >= 1) return pts[pts.length - 1];
+    let total = 0;
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const len = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      segs.push(len);
+      total += len;
+    }
+    if (total < 0.001) return pts[pts.length - 1];
+    let target = t * total;
+    for (let i = 0; i < segs.length; i++) {
+      if (target <= segs[i] || i === segs.length - 1) {
+        const lt = segs[i] > 0.001 ? target / segs[i] : 1;
+        return { x: lerp(pts[i].x, pts[i + 1].x, lt), y: lerp(pts[i].y, pts[i + 1].y, lt) };
+      }
+      target -= segs[i];
+    }
+    return pts[pts.length - 1];
+  }
+
+  function loadStudioPreset(type) {
+    stopWhiteboardPreview();
+    if (type === "4-2") {
+      wb.offense = [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:66,y:36},{id:"O4",num:"4",x:86,y:15},{id:"O5",num:"5",x:38,y:15},{id:"O6",num:"6",x:62,y:15}];
+      wb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:39,y:30},{id:"X3",num:"X3",x:63,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:47,y:16}];
+      wb.initialBallHolder = "O2";
+      wb.actions = [
+        { id: "a1", beat: 1, kind: "pass", actorId: "O2", toId: "O3", passType: "dry", points: [{x:33,y:36},{x:66,y:36}] },
+        { id: "a2", beat: 1, kind: "move", actorId: "X5", points: [{x:47,y:16},{x:59,y:15}] },
+        { id: "a3", beat: 2, kind: "pass", actorId: "O3", toId: "O5", passType: "skip", points: [{x:66,y:36},{x:38,y:15}] },
+        { id: "a4", beat: 3, kind: "shot", actorId: "O5", toId: "GOAL", passType: "shot", points: [{x:38,y:15},{x:47,y:6.5}] }
+      ];
+    } else if (type === "3-3-manup") {
+      wb.offense = [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:71,y:36},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:49,y:16}];
+      wb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:33,y:30},{id:"X3",num:"X3",x:48,y:22},{id:"X4",num:"X4",x:65,y:30},{id:"X5",num:"X5",x:66,y:17}];
+      wb.initialBallHolder = "O2";
+      wb.actions = [
+        { id: "a1", beat: 1, kind: "pass", actorId: "O2", toId: "O1", passType: "dry", points: [{x:29,y:36},{x:15,y:17}] },
+        { id: "a2", beat: 1, kind: "move", actorId: "X5", points: [{x:66,y:17},{x:54,y:16}] },
+        { id: "a3", beat: 2, kind: "pass", actorId: "O1", toId: "O5", passType: "skip", points: [{x:15,y:17},{x:84,y:16}] },
+        { id: "a4", beat: 3, kind: "shot", actorId: "O5", toId: "GOAL", passType: "shot", points: [{x:84,y:16},{x:54,y:6.5}] }
+      ];
+    } else if (type === "counter") {
+      wb.offense = [{id:"O1",num:"1",x:24,y:48},{id:"O2",num:"2",x:42,y:54},{id:"O3",num:"3",x:50,y:46},{id:"O5",num:"5",x:76,y:46}];
+      wb.defense = [{id:"X3",num:"X3",x:50,y:35},{id:"X5",num:"X5",x:65,y:31},{id:"X2",num:"X2",x:39,y:50}];
+      wb.initialBallHolder = "O3";
+      wb.actions = [
+        { id: "a1", beat: 1, kind: "move", actorId: "O1", points: [{x:24,y:48},{x:27,y:25}] },
+        { id: "a2", beat: 1, kind: "move", actorId: "O3", points: [{x:50,y:46},{x:50,y:32}] },
+        { id: "a3", beat: 1, kind: "move", actorId: "X3", points: [{x:50,y:35},{x:50,y:27}] },
+        { id: "a4", beat: 1, kind: "move", actorId: "X5", points: [{x:65,y:31},{x:69,y:22}] },
+        { id: "a5", beat: 2, kind: "pass", actorId: "O3", toId: "O1", passType: "wet", points: [{x:50,y:32},{x:27,y:25}] },
+        { id: "a6", beat: 3, kind: "shot", actorId: "O1", toId: "GOAL", passType: "shot", points: [{x:27,y:25},{x:47,y:6.5}] }
+      ];
+    } else {
+      // 6-on-6 Front Court: V-Cut Press Release + Backdoor Drive + Lob/Finish
+      wb.offense = [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:70,y:31},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}];
+      wb.defense = [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:31,y:36},{id:"X3",num:"X3",x:50,y:43.5},{id:"X4",num:"X4",x:67,y:28},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:14}];
+      wb.initialBallHolder = "O3";
+      wb.actions = [
+        { id: "a1", beat: 1, kind: "move", actorId: "O4", points: [{x:70,y:31},{x:75,y:40}] },
+        { id: "a2", beat: 1, kind: "move", actorId: "X1", points: [{x:20,y:22},{x:43,y:18}] },
+        { id: "a3", beat: 2, kind: "pass", actorId: "O3", toId: "O4", passType: "dry", points: [{x:50,y:47},{x:75,y:40}] },
+        { id: "a4", beat: 3, kind: "pass", actorId: "O4", toId: "O1", passType: "lob", points: [{x:75,y:40},{x:16,y:20}] },
+        { id: "a5", beat: 4, kind: "shot", actorId: "O1", toId: "GOAL", passType: "shot", points: [{x:16,y:20},{x:47,y:6.5}] }
+      ];
+    }
+    const catEl = document.getElementById("studioCategory");
+    if (catEl) {
+      catEl.value = type === "4-2" || type === "3-3-manup" ? "6-on-5" : (type === "counter" ? "transition" : "half-court");
+    }
+    document.getElementById("wbAiReviewBox")?.classList.add("hidden");
+    syncWhiteboardUI();
+  }
+
+  function stopWhiteboardPreview() {
+    wb.playing = false;
+    if (wb.playRaf) cancelAnimationFrame(wb.playRaf);
+    wb.playRaf = null;
+    const btn = document.getElementById("wbPlayFullBtn");
+    if (btn) btn.textContent = "▶ Animate Play";
+  }
+
+  // Computes player positions & ball holder at the end of Beat `upToBeat` (0 = initial setup)
+  function computeStateAfterBeat(upToBeat) {
+    const off = wb.offense.map(p => ({ ...p }));
+    const def = wb.defense.map(p => ({ ...p }));
+    let ballHolder = wb.initialBallHolder;
+    let isShot = false;
+    const sorted = [...wb.actions].sort((a, b) => a.beat - b.beat);
+    for (const act of sorted) {
+      if (act.beat > upToBeat) break;
+      if (act.kind === "move" && act.points?.length) {
+        const end = act.points[act.points.length - 1];
+        const p = [...off, ...def].find(x => x.id === act.actorId);
+        if (p) { p.x = end.x; p.y = end.y; }
+      } else if (act.kind === "pass" && act.toId) {
+        ballHolder = act.toId;
+        isShot = false;
+      } else if (act.kind === "shot") {
+        isShot = true;
+      }
+    }
+    return { off, def, ballHolder, isShot };
+  }
+
+  // Compiles drawn Beat-by-Beat actions into keyframe `frames` for the Multi-Pause Drill Slicer!
+  function compileActionsToFrames() {
+    const usedBeats = [...new Set(wb.actions.map(a => a.beat))].sort((a, b) => a - b);
+    const frames = [];
+    const s0 = computeStateAfterBeat(0);
+    frames.push({
+      label: "Setup",
+      ballHolder: s0.ballHolder,
+      isShot: false,
+      pauseForQuiz: false,
+      note: "",
+      offense: s0.off,
+      defense: s0.def
+    });
+    for (const b of usedBeats) {
+      const sb = computeStateAfterBeat(b);
+      const beatActs = wb.actions.filter(a => a.beat === b);
+      const passAct = beatActs.find(a => a.kind === "pass" || a.kind === "shot");
+      const label = passAct
+        ? (passAct.kind === "shot"
+          ? `Beat ${b}: ${PASS_TYPE_LABELS[passAct.passType] || "Shot"}`
+          : `Beat ${b}: ${PASS_TYPE_LABELS[passAct.passType] || "Pass"} to #${(passAct.toId || "").replace(/^O/, "")}`)
+        : `Beat ${b}: Movement`;
+      frames.push({
+        label,
+        ballHolder: sb.ballHolder,
+        isShot: sb.isShot,
+        pauseForQuiz: false,
+        note: passAct ? `${PASS_TYPE_LABELS[passAct.passType] || "Play"} executed on Beat ${b}.` : "",
+        offense: sb.off,
+        defense: sb.def
+      });
+    }
+    return frames;
+  }
+
+  function syncWhiteboardUI() {
+    const listEl = document.getElementById("wbActionsList");
+    const countEl = document.getElementById("wbActionCountBadge");
+    const sorted = [...wb.actions].sort((a, b) => a.beat - b.beat);
+    if (countEl) countEl.textContent = `${sorted.length} action${sorted.length === 1 ? "" : "s"}`;
+
+    if (listEl) {
+      listEl.innerHTML = sorted.length ? sorted.map(act => {
+        const col = BEAT_COLORS[act.beat] || "#38bdf8";
+        const desc = act.kind === "move"
+          ? `Swim ${act.actorId}`
+          : act.kind === "shot"
+            ? `${act.actorId} → Cage (${PASS_TYPE_LABELS[act.passType] || "Shot"})`
+            : `${act.actorId} → ${act.toId} (${PASS_TYPE_LABELS[act.passType] || "Pass"})`;
+        return `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold text-slate-950 shrink-0" style="background:${col};">${act.beat}</span>
+              <span class="font-medium truncate">${escapeHtml(desc)}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <select data-act-beat="${act.id}" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[11px]">
+                ${[1,2,3,4].map(b => `<option value="${b}" ${b === act.beat ? "selected" : ""}>Beat ${b}</option>`).join("")}
+              </select>
+              ${act.kind !== "move" ? `
+                <select data-act-ptype="${act.id}" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[11px]">
+                  ${Object.entries(PASS_TYPE_LABELS).map(([k, lbl]) => `<option value="${k}" ${k === act.passType ? "selected" : ""}>${lbl}</option>`).join("")}
+                </select>
+              ` : ""}
+              <button type="button" data-act-del="${act.id}" class="px-1.5 py-0.5 rounded text-red-400 hover:bg-red-500/10 font-bold">✕</button>
+            </div>
+          </div>
+        `;
+      }).join("") : `<div class="p-3 rounded-xl border border-dashed border-[var(--border)] text-center text-[var(--muted-foreground)]">Touch any player cap and drag to draw a swim path, or touch the ball to draw a pass/lob/skip/shot.</div>`;
+
+      listEl.querySelectorAll("[data-act-beat]").forEach(sel => sel.addEventListener("change", () => {
+        const a = wb.actions.find(x => x.id === sel.getAttribute("data-act-beat"));
+        if (a) { a.beat = Number(sel.value); syncWhiteboardUI(); }
+      }));
+      listEl.querySelectorAll("[data-act-ptype]").forEach(sel => sel.addEventListener("change", () => {
+        const a = wb.actions.find(x => x.id === sel.getAttribute("data-act-ptype"));
+        if (a) { a.passType = sel.value; syncWhiteboardUI(); }
+      }));
+      listEl.querySelectorAll("[data-act-del]").forEach(btn => btn.addEventListener("click", () => {
+        wb.actions = wb.actions.filter(x => x.id !== btn.getAttribute("data-act-del"));
+        syncWhiteboardUI();
+      }));
+    }
+
+    renderWbSlicePreview();
+    renderStudioPool();
+  }
+
+  function renderWbSlicePreview() {
+    const box = document.getElementById("wbSlicePreviewList");
+    if (!box) return;
+    const frames = compileActionsToFrames();
+    const pauses = [];
+    for (let i = 0; i < frames.length - 1; i++) {
+      const cur = frames[i], nxt = frames[i + 1];
+      if (cur.ballHolder !== nxt.ballHolder || nxt.isShot) pauses.push({ idx: i, cur, nxt });
+    }
+    if (!pauses.length) {
+      box.innerHTML = `<div>Draw at least one pass or shot (touch the yellow ball &amp; drag) to auto-generate Pause-and-Predict drills.</div>`;
+      return;
+    }
+    box.innerHTML = pauses.map((p, seq) => {
+      const action = p.nxt.isShot
+        ? `Predict shot by #${(p.cur.ballHolder || "").replace(/^O/, "")}`
+        : `Predict pass #${(p.cur.ballHolder || "").replace(/^O/, "")} → #${(p.nxt.ballHolder || "").replace(/^O/, "")}`;
+      return `<div class="flex items-center justify-between gap-2 py-0.5">
+        <span><strong class="text-[var(--foreground)]">Drill #${seq + 1}:</strong> Pause before <em>${escapeHtml(p.nxt.label)}</em></span>
+        <span class="font-mono text-[11px] text-[var(--primary)] shrink-0">${escapeHtml(action)}</span>
+      </div>`;
+    }).join("");
+  }
+
+  function drawCurvedOrStraightPath(ctx, geom, pts, color, style = "solid", isLob = false) {
+    if (!pts || pts.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.6;
+    if (style === "dashed") ctx.setLineDash([7, 5]);
+    else if (style === "dotted") ctx.setLineDash([3, 4]);
+
+    const p0 = pts[0], pEnd = pts[pts.length - 1];
+    ctx.beginPath();
+    if (isLob) {
+      const mx = (p0.x + pEnd.x) / 2;
+      const my = Math.min(p0.y, pEnd.y) - 11;
+      ctx.moveTo(geom.toX(p0.x), geom.toY(p0.y));
+      ctx.quadraticCurveTo(geom.toX(mx), geom.toY(my), geom.toX(pEnd.x), geom.toY(pEnd.y));
+    } else {
+      ctx.moveTo(geom.toX(p0.x), geom.toY(p0.y));
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(geom.toX(pts[i].x), geom.toY(pts[i].y));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Arrowhead at end
+    const prev = isLob ? { x: (p0.x + pEnd.x) / 2, y: Math.min(p0.y, pEnd.y) - 11 } : pts[pts.length - 2];
+    const x1 = geom.toX(prev.x), y1 = geom.toY(prev.y), x2 = geom.toX(pEnd.x), y2 = geom.toY(pEnd.y);
+    const a = Math.atan2(y2 - y1, x2 - x1), hl = 9;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - hl * Math.cos(a - Math.PI / 6), y2 - hl * Math.sin(a - Math.PI / 6));
+    ctx.lineTo(x2 - hl * Math.cos(a + Math.PI / 6), y2 - hl * Math.sin(a + Math.PI / 6));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderStudioPool(animFrame = null) {
+    if (!studioCanvas) return;
+    const ctx = studioCanvas.getContext("2d");
+    const { w, h, dpr } = resizeCanvasHiDPI(studioCanvas);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(12, Math.min(16, geom.pw * 0.024));
+
+    const off = animFrame ? animFrame.off : wb.offense;
+    const def = animFrame ? animFrame.def : wb.defense;
+    const ballHolder = animFrame ? animFrame.ballHolder : wb.initialBallHolder;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Draw all recorded paths + Beat badges (when not playing animation, or faintly during animation)
+    const actionsToDraw = wb.liveStroke ? [...wb.actions, wb.liveStroke] : wb.actions;
+    actionsToDraw.forEach(act => {
+      if (!act.points || act.points.length < 2) return;
+      const col = BEAT_COLORS[act.beat] || "#38bdf8";
+      const isBallAct = act.kind === "pass" || act.kind === "shot";
+      const isLob = act.passType === "lob";
+      const style = act.kind === "move" ? "solid" : (act.passType === "wet" ? "dotted" : "dashed");
+      ctx.globalAlpha = animFrame ? 0.25 : 0.92;
+      drawCurvedOrStraightPath(ctx, geom, act.points, isBallAct ? "#facc15" : col, style, isLob);
+
+      // Skip-bounce or Wet-entry visual marker at midpoint / landing
+      if (!animFrame && act.passType === "skip") {
+        const mid = samplePolyline(act.points, 0.58);
+        ctx.beginPath(); ctx.arc(geom.toX(mid.x), geom.toY(mid.y), 6, 0, Math.PI * 2);
+        ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 2; ctx.stroke();
+      } else if (!animFrame && act.passType === "wet") {
+        const end = act.points[act.points.length - 1];
+        ctx.beginPath(); ctx.arc(geom.toX(end.x), geom.toY(end.y), 10, 0, Math.PI * 2);
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+
+      // Beat order badge right along the path
+      if (!animFrame) {
+        const mid = samplePolyline(act.points, 0.45);
+        const bx = geom.toX(mid.x), by = geom.toY(mid.y) - (isLob ? 18 : 0);
+        ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fillStyle = col; ctx.fill();
+        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#0f172a"; ctx.font = "800 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(String(act.beat), bx, by);
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    // GK
+    const gkCx = geom.toX(50), gkCy = geom.toY(8.5);
+    ctx.beginPath(); ctx.arc(gkCx, gkCy, capR * 0.92, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "700 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("GK", gkCx, gkCy);
+
+    // Defense
+    def.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defenseFill; ctx.fill(); ctx.strokeStyle = pal.defenseStroke; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = pal.defenseText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Offense
+    let ballPos = animFrame?.ballPos || null;
+    off.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      const isCar = p.id === ballHolder;
+      if (isCar && !ballPos) ballPos = { x: p.x + 3.2, y: p.y - 2.6, scale: 1 };
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offenseFill; ctx.fill();
+      ctx.strokeStyle = isCar ? "#facc15" : pal.offenseStroke; ctx.lineWidth = isCar ? 3.2 : 2; ctx.stroke();
+      ctx.fillStyle = pal.offenseText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Ball + Splash/Skip/Lob Height Scale
+    if (ballPos) {
+      const bx = geom.toX(ballPos.x), by = geom.toY(ballPos.y);
+      if (ballPos.splashRing) {
+        ctx.beginPath(); ctx.arc(bx, by, capR * 1.25, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(125,211,252,0.92)"; ctx.lineWidth = 2.4; ctx.stroke();
+      }
+      const br = Math.max(6.5, capR * 0.48) * (ballPos.scale || 1);
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = ballPos.scale > 1.1 ? 12 : 5;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function setWbTool(tool) {
+    wb.tool = tool;
+    const activeCls = "px-3 py-1.5 rounded-full font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+    const idleCls = "px-3 py-1.5 rounded-full font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    document.getElementById("wbToolDrawBtn").className = tool === "draw" ? activeCls : idleCls;
+    document.getElementById("wbToolBallBtn").className = tool === "ball" ? activeCls : idleCls;
+    document.getElementById("wbToolMoveBtn").className = tool === "move" ? activeCls : idleCls;
+    studioCanvas.style.cursor = tool === "move" ? "grab" : "crosshair";
+    const hint = document.getElementById("wbCanvasHint");
+    if (hint) {
+      hint.textContent = tool === "draw"
+        ? "Touch any player cap & draw their swim path — or touch the yellow ball directly to draw a pass/shot!"
+        : tool === "ball"
+          ? `Touch any offensive cap & draw a ${PASS_TYPE_LABELS[wb.passType]} to a teammate or into the Goal Cage!`
+          : "Drag any player cap to set starting formation positions.";
+    }
+  }
+
+  document.getElementById("wbToolDrawBtn").addEventListener("click", () => setWbTool("draw"));
+  document.getElementById("wbToolBallBtn").addEventListener("click", () => setWbTool("ball"));
+  document.getElementById("wbToolMoveBtn").addEventListener("click", () => setWbTool("move"));
+
+  document.querySelectorAll(".wb-beat-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      wb.activeBeat = Number(btn.getAttribute("data-wb-beat")) || 1;
+      document.querySelectorAll(".wb-beat-btn").forEach(b => {
+        const active = Number(b.getAttribute("data-wb-beat")) === wb.activeBeat;
+        b.className = active
+          ? "wb-beat-btn px-2.5 py-1 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]"
+          : "wb-beat-btn px-2.5 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]";
+      });
+    });
+  });
+
+  document.querySelectorAll(".wb-pass-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      wb.passType = btn.getAttribute("data-wb-pass") || "dry";
+      document.querySelectorAll(".wb-pass-btn").forEach(b => {
+        const active = b.getAttribute("data-wb-pass") === wb.passType;
+        b.className = active
+          ? "wb-pass-btn px-2 py-1 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--primary)] border border-[var(--primary)]/50"
+          : "wb-pass-btn px-2 py-1 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)]";
+      });
+      setWbTool("ball");
+    });
+  });
+
+  function canvasEventToPool(evt) {
+    const r = studioCanvas.getBoundingClientRect();
+    const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+    const sx = evt.clientX - r.left, sy = evt.clientY - r.top;
+    const lx = Math.max(6, Math.min(94, ((sx - padX) / pw) * 100));
+    const ly = Math.max(5, Math.min(62, ((sy - padY) / ph) * 68));
+    return { sx, sy, lx, ly, padX, padY, pw, ph };
+  }
+
+  studioCanvas.addEventListener("pointerdown", evt => {
+    evt.preventDefault();
+    stopWhiteboardPreview();
+    const pt = canvasEventToPool(evt);
+    const hitRadius = evt.pointerType === "touch" ? 28 : 22;
+
+    // Check if user touched the yellow ball directly!
+    const holder = wb.offense.find(p => p.id === wb.initialBallHolder) || wb.offense[0];
+    const ballX = pt.padX + ((holder.x + 3.2) / 100) * pt.pw;
+    const ballY = pt.padY + ((holder.y - 2.6) / 68) * pt.ph;
+    const touchedBall = Math.hypot(ballX - pt.sx, ballY - pt.sy) <= hitRadius;
+
+    // Check player caps (use current state before activeBeat so chaining works naturally!)
+    const preState = computeStateAfterBeat(wb.activeBeat - 1);
+    const hitOff = preState.off.find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hitRadius);
+    const hitAny = [...wb.offense, ...wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hitRadius);
+
+    if (wb.tool === "move") {
+      wb.draggingCap = hitAny || null;
+      if (wb.draggingCap) studioCanvas.setPointerCapture?.(evt.pointerId);
+      return;
+    }
+
+    if (wb.tool === "ball" || touchedBall) {
+      const startActor = hitOff || preState.off.find(p => p.id === preState.ballHolder) || preState.off[0];
+      if (!startActor) return;
+      wb.liveStroke = {
+        id: `act-${Date.now()}`,
+        beat: wb.activeBeat,
+        kind: wb.passType === "shot" ? "shot" : "pass",
+        actorId: startActor.id,
+        toId: null,
+        passType: wb.passType,
+        points: [{ x: startActor.x, y: startActor.y }]
+      };
+      studioCanvas.setPointerCapture?.(evt.pointerId);
+      renderStudioPool();
+      return;
+    }
+
+    // Draw Swim Path tool
+    const preHit = [...preState.off, ...preState.def].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hitRadius) || hitAny;
+    if (preHit) {
+      wb.liveStroke = {
+        id: `act-${Date.now()}`,
+        beat: wb.activeBeat,
+        kind: "move",
+        actorId: preHit.id,
+        points: [{ x: preHit.x, y: preHit.y }]
+      };
+      studioCanvas.setPointerCapture?.(evt.pointerId);
+      renderStudioPool();
+    }
+  });
+
+  studioCanvas.addEventListener("pointermove", evt => {
+    if (!wb.draggingCap && !wb.liveStroke) return;
+    evt.preventDefault();
+    const pt = canvasEventToPool(evt);
+    if (wb.draggingCap) {
+      wb.draggingCap.x = Number(Math.max(8, Math.min(92, pt.lx)).toFixed(1));
+      wb.draggingCap.y = Number(Math.max(11, Math.min(60, pt.ly)).toFixed(1));
+      renderStudioPool();
+      return;
+    }
+    if (wb.liveStroke) {
+      const last = wb.liveStroke.points[wb.liveStroke.points.length - 1];
+      if (Math.hypot(pt.lx - last.x, pt.ly - last.y) >= 1.8) {
+        wb.liveStroke.points.push({ x: Number(pt.lx.toFixed(1)), y: Number(pt.ly.toFixed(1)) });
+        renderStudioPool();
+      }
+    }
+  });
+
+  studioCanvas.addEventListener("pointerup", evt => {
+    if (wb.draggingCap) {
+      wb.draggingCap = null;
+      syncWhiteboardUI();
+      return;
+    }
+    if (!wb.liveStroke) return;
+    const stroke = wb.liveStroke;
+    wb.liveStroke = null;
+    if (stroke.points.length < 2) { renderStudioPool(); return; }
+
+    const endPt = stroke.points[stroke.points.length - 1];
+    if (stroke.kind === "pass" || stroke.kind === "shot") {
+      // Snap to Goal Cage if drawn into cage OR passType === "shot"
+      if ((endPt.x >= 36 && endPt.x <= 64 && endPt.y <= 12) || stroke.passType === "shot") {
+        stroke.kind = "shot";
+        stroke.toId = "GOAL";
+        stroke.points[stroke.points.length - 1] = { x: Math.max(43, Math.min(57, endPt.x)), y: 6.5 };
+      } else {
+        // Snap to nearest offensive teammate cap!
+        const postState = computeStateAfterBeat(stroke.beat);
+        let best = null, bestD = 999;
+        postState.off.forEach(p => {
+          if (p.id === stroke.actorId) return;
+          const d = Math.hypot(p.x - endPt.x, p.y - endPt.y);
+          if (d < bestD) { bestD = d; best = p; }
+        });
+        if (best && bestD <= 18) {
+          stroke.toId = best.id;
+          // Wet set pass drops 1.5 units in front of center's shoulder
+          const destY = stroke.passType === "wet" ? Math.min(58, best.y + 2.2) : best.y;
+          stroke.points[stroke.points.length - 1] = { x: best.x, y: destY };
+        } else {
+          stroke.toId = best ? best.id : stroke.actorId;
+        }
+      }
+    }
+
+    wb.actions.push(stroke);
+    syncWhiteboardUI();
+    showToast(stroke.kind === "move"
+      ? `Beat ${stroke.beat}: ${stroke.actorId} swim path added`
+      : `Beat ${stroke.beat}: ${PASS_TYPE_LABELS[stroke.passType]} added`);
+  });
+
+  document.getElementById("wbUndoActionBtn").addEventListener("click", () => {
+    stopWhiteboardPreview();
+    wb.actions.pop();
+    syncWhiteboardUI();
+  });
+
+  document.getElementById("wbClearPathsBtn").addEventListener("click", () => {
+    stopWhiteboardPreview();
+    wb.actions = [];
+    syncWhiteboardUI();
+    showToast("Cleared all drawn paths.");
+  });
+
+  // Smooth Beat-by-Beat Full Play Animation (with Lob arc scale, Skip bounce ring, Wet splash!)
+  document.getElementById("wbPlayFullBtn").addEventListener("click", () => {
+    if (wb.playing) { stopWhiteboardPreview(); renderStudioPool(); return; }
+    const beats = [...new Set(wb.actions.map(a => a.beat))].sort((a, b) => a - b);
+    if (!beats.length) return showToast("Draw at least one player path or pass first!");
+
+    wb.playing = true;
+    document.getElementById("wbPlayFullBtn").textContent = "⏹ Stop Animation";
+    const beatMs = 1350;
+    const totalMs = beats.length * beatMs;
+    const t0 = performance.now();
+
+    function step(now) {
+      if (!wb.playing) return;
+      const elapsed = now - t0;
+      if (elapsed >= totalMs) {
+        stopWhiteboardPreview();
+        renderStudioPool();
+        return;
+      }
+      const bIdx = Math.min(beats.length - 1, Math.floor(elapsed / beatMs));
+      const beatNum = beats[bIdx];
+      const lt = (elapsed - bIdx * beatMs) / beatMs;
+      const eLt = easeInOut(lt);
+
+      const base = computeStateAfterBeat(beatNum - 1);
+      const off = base.off.map(p => ({ ...p }));
+      const def = base.def.map(p => ({ ...p }));
+      let ballHolder = base.ballHolder;
+      let ballPos = null;
+
+      const curActs = wb.actions.filter(a => a.beat === beatNum);
+      for (const act of curActs) {
+        if (act.kind === "move" && act.points?.length) {
+          const pos = samplePolyline(act.points, eLt);
+          const p = [...off, ...def].find(x => x.id === act.actorId);
+          if (p) { p.x = pos.x; p.y = pos.y; }
+        }
+      }
+
+      const ballAct = curActs.find(a => a.kind === "pass" || a.kind === "shot");
+      if (ballAct && ballAct.points?.length >= 2) {
+        const p0 = ballAct.points[0], pEnd = ballAct.points[ballAct.points.length - 1];
+        if (ballAct.passType === "lob") {
+          // Parabolic arc + scale up at apex to show height over defenders!
+          const bx = lerp(p0.x, pEnd.x, lt);
+          const by = lerp(p0.y, pEnd.y, lt) - Math.sin(lt * Math.PI) * 10;
+          ballPos = { x: bx, y: by, scale: 1 + Math.sin(lt * Math.PI) * 0.65, splashRing: lt > 0.92 };
+        } else if (ballAct.passType === "skip") {
+          const pos = samplePolyline(ballAct.points, lt);
+          ballPos = { x: pos.x, y: pos.y, scale: 1, splashRing: (lt > 0.52 && lt < 0.68) || lt > 0.92 };
+        } else if (ballAct.passType === "wet") {
+          const pos = samplePolyline(ballAct.points, eLt);
+          ballPos = { x: pos.x, y: pos.y, scale: 1, splashRing: lt > 0.85 };
+        } else {
+          const pos = samplePolyline(ballAct.points, eLt);
+          ballPos = { x: pos.x, y: pos.y, scale: 1, splashRing: ballAct.kind === "shot" && lt > 0.9 };
+        }
+        if (lt > 0.85 && ballAct.toId && ballAct.toId !== "GOAL") ballHolder = ballAct.toId;
+      }
+
+      renderStudioPool({ off, def, ballHolder, ballPos });
+      wb.playRaf = requestAnimationFrame(step);
+    }
+    wb.playRaf = requestAnimationFrame(step);
+  });
+
+  // 🤖 AI Coach Review Play & Suggest Improvements
+  document.getElementById("wbAiReviewBtn").addEventListener("click", async () => {
+    const btn = document.getElementById("wbAiReviewBtn");
+    const box = document.getElementById("wbAiReviewBox");
+    btn.disabled = true;
+    btn.textContent = "🤖 Gemini Coach reviewing your play...";
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="text-[var(--muted-foreground)]">Analyzing spacing, Beat timing, pass types, and defensive reactions...</div>`;
+    try {
+      const res = await fetch("/api/coach/review-play", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("studioTitle").value.trim() || "Coach Play",
+          side: document.getElementById("wbPlaySide").value,
+          category: document.getElementById("studioCategory").value,
+          offense: wb.offense,
+          defense: wb.defense,
+          actions: wb.actions
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "AI review failed");
+
+      const listHtml = (items, color) => (items || []).map(s => `<li class="ml-4 list-disc">${escapeHtml(s)}</li>`).join("");
+      box.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-[var(--primary)]">AI Coach Review</span>
+          <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--secondary)]">${escapeHtml(data.modelUsed || "Gemini")}</span>
+        </div>
+        ${data.strengths?.length ? `<div><strong class="text-[var(--success)]">Strengths:</strong><ul class="mt-0.5 space-y-0.5">${listHtml(data.strengths)}</ul></div>` : ""}
+        ${data.suggestions?.length ? `<div><strong class="text-[var(--warning)]">Suggestions:</strong><ul class="mt-0.5 space-y-0.5">${listHtml(data.suggestions)}</ul></div>` : ""}
+        ${data.recommendedPauses?.length ? `<div><strong class="text-[var(--primary)]">Best Quiz Pause Spots:</strong><ul class="mt-0.5 space-y-0.5">${listHtml(data.recommendedPauses)}</ul></div>` : ""}
+      `;
+    } catch (err) {
+      box.innerHTML = `<div class="text-red-400">Review error: ${escapeHtml(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🤖 AI Coach: Review Play & Suggest Improvements";
+    }
+  });
+
+  // ⚡ Slice Drawn Play into Multiple Athlete Pause-and-Predict Drills & Publish
+  document.getElementById("saveCustomDrillBtn").addEventListener("click", async () => {
+    const frames = compileActionsToFrames();
+    if (frames.length < 2) return showToast("Draw at least one movement, pass, or shot first!");
+    const btn = document.getElementById("saveCustomDrillBtn");
+    const out = document.getElementById("wbSlicedOutput");
+    btn.disabled = true;
+    btn.textContent = "Slicing play into Athlete Drills...";
+    try {
+      if (!authToken || getCurrentUser()?.profile?.role !== "admin") {
+        const demoRes = await fetch("/api/auth/demo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: "admin" })
+        }).then(r => r.json());
+        if (demoRes.token) authToken = demoRes.token;
+      }
+      const res = await fetch("/api/coach/slice-play", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${authToken}` },
+        body: JSON.stringify({
+          playTitle: document.getElementById("studioTitle").value.trim() || "Coach Play",
+          side: document.getElementById("wbPlaySide").value,
+          category: document.getElementById("studioCategory").value,
+          shotClockStart: parseInt(document.getElementById("studioShotClock").value, 10) || 18,
+          frames,
+          publish: true
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not slice play");
+
+      await refreshServerDrills();
+      out.classList.remove("hidden");
+      out.innerHTML = `<div class="text-xs font-bold text-[var(--success)]">✓ Created &amp; published ${data.count} Pause-and-Predict drill(s) to Athletes!</div>` +
+        data.drills.map((d, idx) => `
+          <button type="button" data-test-sliced="${d.id}" class="w-full text-left px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] flex items-center justify-between gap-2 transition">
+            <span class="truncate font-medium">${idx + 1}. ${escapeHtml(d.title)}</span>
+            <span class="text-[var(--primary)] font-bold shrink-0">Test in Train →</span>
+          </button>
+        `).join("");
+      out.querySelectorAll("[data-test-sliced]").forEach(b => b.addEventListener("click", () => {
+        switchTab("arena");
+        switchGameMode("occlusion");
+        setStageLayout("pool", false);
+        loadDrillIntoArena(b.getAttribute("data-test-sliced"));
+      }));
+      showToast(`Sliced & published ${data.count} athlete drill(s)!`);
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "⚡ Slice Play into Athlete Drills & Publish";
+    }
   });
 
   // JSON Export / Import
@@ -4464,9 +6116,67 @@
   document.getElementById("demoAdminBtn").addEventListener("click", () => loginDemoRole("admin"));
   document.getElementById("demoLoginBtn").addEventListener("click", () => loginDemoRole("athlete"));
 
+  function applyRoleNavigation() {
+    const u = getCurrentUser();
+    const isCoach = Boolean(u?.profile?.role === "admin" || u?.profile?.role === "coach" || state.forceCoachView);
+    document.querySelectorAll(".coach-only-nav").forEach(el => el.classList.toggle("hidden", !isCoach));
+    // Declutter Athlete Train view: hide Coach Tools & Find Film drawer buttons for athletes
+    document.getElementById("toggleFilmFinderBtn")?.classList.toggle("hidden", !isCoach);
+    document.getElementById("togglePowerToolsBtn")?.classList.toggle("hidden", !isCoach);
+    const rBtn = document.getElementById("roleSwitchBtn");
+    if (rBtn) {
+      rBtn.textContent = isCoach ? "Coach View" : "Athlete View";
+      rBtn.style.borderColor = isCoach ? "var(--primary)" : "var(--border)";
+      rBtn.style.color = isCoach ? "var(--primary)" : "var(--foreground)";
+    }
+    // If switched to Athlete View while on a coach-only tab, move cleanly to Train
+    if (!isCoach && (state.activeTab === "studio" || state.activeTab === "analyzer" || state.activeTab === "teams")) {
+      switchTab("arena");
+    }
+  }
+
+  document.getElementById("roleSwitchBtn").addEventListener("click", () => {
+    const u = getCurrentUser();
+    const currentlyCoach = Boolean(u?.profile?.role === "admin" || u?.profile?.role === "coach" || state.forceCoachView);
+    if (currentlyCoach) {
+      state.forceCoachView = false;
+      if (u?.profile) u.profile.role = "athlete";
+    } else {
+      state.forceCoachView = true;
+      if (u?.profile) u.profile.role = "admin";
+    }
+    applyRoleNavigation();
+    showToast(state.forceCoachView ? "Switched to Coach View (Whiteboard & Film Importer unlocked)" : "Switched to clean Athlete View");
+  });
+
+  document.getElementById("resetProgressBtn").addEventListener("click", async () => {
+    if (!confirm("Reset all your IQ stats, reaction times, and completed clips back to zero?")) return;
+    const u = getCurrentUser();
+    if (u) {
+      u.attempts = [];
+      u.watchedClips = {};
+      u.srs = {};
+      u.iqRating = 1240;
+      saveGlobalStore();
+    }
+    if (authToken) {
+      try {
+        await fetch("/api/progress/reset", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${authToken}` }
+        });
+      } catch (_) {}
+    }
+    updateHeaderStats();
+    renderDashboard();
+    renderDrillStrip();
+    showToast("All stats & progress reset to zero!");
+  });
+
   function onUserAuthenticated() {
     closeAuthOverlay();
     populateAccountTab();
+    applyRoleNavigation();
     updateHeaderStats();
     loadDrillIntoArena(getAllDrillsForUser()[0].id);
     if (state.activeTab === "dashboard") renderDashboard();
@@ -4602,9 +6312,11 @@
   function switchTab(tab) {
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("data-active", b.getAttribute("data-tab") === tab ? "true" : "false"));
-    ["arena","dashboard","analyzer","studio","account"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab));
+    ["arena","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
     if (tab === "arena") renderActiveGameCanvas();
+    else if (tab === "gameview") renderGameViewCanvasAt(gvState.currentTimeSec);
     else if (tab === "dashboard") renderDashboard();
+    else if (tab === "teams") renderCoachTeamsHub();
     else if (tab === "analyzer") {
       renderAdminYtGrid();
       renderAdminDraftQueue();
@@ -4613,6 +6325,474 @@
     else if (tab === "studio") renderStudioPool();
     else if (tab === "account") populateAccountTab();
   }
+
+  // =========================================================================
+  // COACH MY TEAMS & ROSTER HUB CONTROLLER
+  // =========================================================================
+  const coachTeamsState = { teams: [], activeTeamId: null };
+
+  async function renderCoachTeamsHub() {
+    try {
+      const res = await fetch("/api/coach/teams");
+      const data = await res.json();
+      coachTeamsState.teams = Array.isArray(data.teams) ? data.teams : [];
+    } catch (_) {
+      coachTeamsState.teams = [];
+    }
+    if (!coachTeamsState.teams.length) return;
+    if (!coachTeamsState.activeTeamId || !coachTeamsState.teams.some(t => t.id === coachTeamsState.activeTeamId)) {
+      coachTeamsState.activeTeamId = coachTeamsState.teams[0].id;
+    }
+
+    const tabsEl = document.getElementById("coachTeamTabs");
+    tabsEl.innerHTML = coachTeamsState.teams.map(t => {
+      const active = t.id === coachTeamsState.activeTeamId;
+      return `<button type="button" data-team-pick="${t.id}" class="px-3.5 py-2 rounded-xl border text-xs font-bold transition ${active ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]" : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]"}">
+        ${escapeHtml(t.name)} <span class="opacity-75 font-normal">(${(t.players || []).length})</span>
+      </button>`;
+    }).join("");
+    tabsEl.querySelectorAll("[data-team-pick]").forEach(btn => btn.addEventListener("click", () => {
+      coachTeamsState.activeTeamId = btn.getAttribute("data-team-pick");
+      renderCoachTeamsHub();
+    }));
+
+    const team = coachTeamsState.teams.find(t => t.id === coachTeamsState.activeTeamId) || coachTeamsState.teams[0];
+    const players = team.players || [];
+    document.getElementById("activeTeamHeading").textContent = `${team.name} — Roster & Player Stats`;
+    document.getElementById("teamKpiPlayers").textContent = String(players.length);
+
+    const avgIq = players.length ? Math.round(players.reduce((s, p) => s + (p.iqRating || 1240), 0) / players.length) : 0;
+    const withAcc = players.filter(p => p.accuracy !== null && p.accuracy !== undefined);
+    const avgAcc = withAcc.length ? Math.round(withAcc.reduce((s, p) => s + p.accuracy, 0) / withAcc.length) : null;
+    const withRt = players.filter(p => (p.avgRtMs || 0) > 0);
+    const avgRt = withRt.length ? Math.round(withRt.reduce((s, p) => s + p.avgRtMs, 0) / withRt.length) : 0;
+
+    document.getElementById("teamKpiIq").textContent = avgIq || "—";
+    document.getElementById("teamKpiAcc").textContent = avgAcc !== null ? `${avgAcc}%` : "—";
+    document.getElementById("teamKpiRt").textContent = avgRt ? formatMs(avgRt) : "—";
+
+    const tbody = document.getElementById("teamRosterTbody");
+    tbody.innerHTML = players.length ? players.map(p => `
+      <tr>
+        <td class="py-2.5 pr-3 font-mono font-bold text-[var(--primary)]">#${escapeHtml(p.capNum || "—")}</td>
+        <td class="py-2.5 pr-3 font-semibold">${escapeHtml(p.name)}</td>
+        <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">${escapeHtml(p.position || "Driver")}</td>
+        <td class="py-2.5 pr-3 font-mono font-semibold">${p.iqRating || 1240}</td>
+        <td class="py-2.5 pr-3 font-mono">${p.accuracy !== null && p.accuracy !== undefined ? `${p.accuracy}%` : "—"}</td>
+        <td class="py-2.5 pr-3 font-mono text-[var(--primary)]">${p.avgRtMs ? formatMs(p.avgRtMs) : "—"}</td>
+        <td class="py-2.5 pr-3 font-mono">${p.totalAttempts || 0}</td>
+        <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full text-[11px] bg-[var(--secondary)] text-[var(--primary)] font-medium">${escapeHtml(p.focusArea || "6-on-6 Front Court")}</span></td>
+        <td class="py-2.5 text-right"><button type="button" data-del-player="${p.id}" class="text-red-400 hover:underline font-medium">Remove</button></td>
+      </tr>
+    `).join("") : `<tr><td colspan="9" class="py-6 text-center text-[var(--muted-foreground)]">No players on this roster yet — add your first player above!</td></tr>`;
+
+    tbody.querySelectorAll("[data-del-player]").forEach(btn => btn.addEventListener("click", async () => {
+      const pid = btn.getAttribute("data-del-player");
+      await fetch(`/api/coach/teams/${encodeURIComponent(team.id)}/players/${encodeURIComponent(pid)}`, { method: "DELETE" });
+      renderCoachTeamsHub();
+      showToast("Player removed from roster.");
+    }));
+  }
+
+  document.getElementById("createTeamBtn").addEventListener("click", async () => {
+    const inp = document.getElementById("newTeamNameInput");
+    const name = (inp.value || "").trim();
+    if (!name) return showToast("Enter a team name first.");
+    const res = await fetch("/api/coach/teams", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json();
+    if (res.ok && data.team) {
+      inp.value = "";
+      coachTeamsState.activeTeamId = data.team.id;
+      await renderCoachTeamsHub();
+      showToast(`Created team "${name}"!`);
+    }
+  });
+
+  document.getElementById("addPlayerToTeamBtn").addEventListener("click", async () => {
+    const teamId = coachTeamsState.activeTeamId;
+    if (!teamId) return;
+    const nameInp = document.getElementById("addPlayerNameInput");
+    const capInp = document.getElementById("addPlayerCapInput");
+    const posSel = document.getElementById("addPlayerPosSelect");
+    const name = (nameInp.value || "").trim();
+    if (!name) return showToast("Enter a player name.");
+    const res = await fetch(`/api/coach/teams/${encodeURIComponent(teamId)}/players`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, capNum: capInp.value.trim(), position: posSel.value })
+    });
+    if (res.ok) {
+      nameInp.value = "";
+      capInp.value = "";
+      await renderCoachTeamsHub();
+      showToast(`Added ${name} to roster!`);
+    }
+  });
+
+  // =========================================================================
+  // CONSUMER ONBOARDING WIZARD & PER-PAGE WALKTHROUGHS (? GUIDE)
+  // =========================================================================
+  const ONBOARD_KEY = "gowaterpoloiq_onboarded_v1";
+  let obSelectedRole = "athlete";
+
+  const PAGE_GUIDES = {
+    arena: {
+      title: "Train — How It Works",
+      steps: [
+        "1. Tap ▶ Play Clip (or press Space on desktop). The play runs and freezes at the exact decision moment.",
+        "2. Tap the open player cap directly on the pool (or press keys 1–6 on desktop) to stop your millisecond reaction clock.",
+        "3. Tap Why? to lock your read. Wrong picks animate to the wrong player and explain why that pass fails before letting you watch the real 3s reveal!"
+      ]
+    },
+    gameview: {
+      title: "Watch & Learn — Key-Play Breakdowns",
+      steps: [
+        "1. Paste any public YouTube water polo game (or pick a quick match) and tap ▶ Launch Live Tactical View.",
+        "2. AI watches the match & listens to commentary to generate selected 2D tactical snapshots synced to the video clock (not live pixel player tracking).",
+        "3. Click any timestamped moment below to jump both the video and 2D board together — or tap ⚡ Extract IQ Plays to turn moments into Train quizzes."
+      ]
+    },
+    dashboard: {
+      title: "My Stats — Tracking Your Water Polo IQ",
+      steps: [
+        "1. Track your overall Water Polo IQ rating, decision accuracy, and millisecond reaction speed across every situation.",
+        "2. Use the Game Situation bars to spot your weakest reads (Press Escapes, Drops, 6-on-5, Defense) and focus your next session.",
+        "3. Tap ↺ Reset Stats anytime if you want a clean slate."
+      ]
+    },
+    studio: {
+      title: "Coach Whiteboard — Touch & Desktop Guide",
+      steps: [
+        "1. Pick Beat 1, touch/drag any player cap to draw their swim path. Multiple players on the same Beat move simultaneously!",
+        "2. Touch the yellow ball (or pick a Ball Type: Dry, Wet Set, Skip, Lob, Shot) and draw to a teammate or the goal cage. Advance to Beat 2, 3, 4.",
+        "3. Tap ▶ Animate Play to preview, 🤖 AI Coach for tactical feedback, and ⚡ Slice Play into Athlete Drills to auto-create multiple Pause-and-Predict quizzes!"
+      ]
+    },
+    teams: {
+      title: "My Teams — Roster & Player Stats",
+      steps: [
+        "1. Switch between every squad you coach (or create a new team) at the top.",
+        "2. Add players with their Cap # and position to build your team roster.",
+        "3. Monitor each player's IQ rating, accuracy, reaction speed, and their automatically detected Next Focus area."
+      ]
+    },
+    analyzer: {
+      title: "Film Importer — YouTube to Team Drills",
+      steps: [
+        "1. Search YouTube or paste any public game URL and select the match(es) you want.",
+        "2. Click Auto-Ingest so Gemini extracts Pause-and-Predict plays across the full game.",
+        "3. Review generated drafts and click Publish to push them live to your athletes."
+      ]
+    },
+    account: {
+      title: "Account & Profile",
+      steps: [
+        "1. Update your name, position, team, and level.",
+        "2. Sign in with Firebase to sync your IQ rating and stats across phone, tablet, and desktop."
+      ]
+    }
+  };
+
+  function openPageGuide() {
+    const g = PAGE_GUIDES[state.activeTab] || PAGE_GUIDES.arena;
+    document.getElementById("pageGuideTitle").textContent = g.title;
+    document.getElementById("pageGuideBody").innerHTML = g.steps
+      .map(s => `<div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] leading-relaxed">${escapeHtml(s)}</div>`)
+      .join("");
+    document.getElementById("pageGuideModal").classList.remove("hidden");
+  }
+
+  function openOnboardingWizard() {
+    document.getElementById("obStep1").classList.remove("hidden");
+    document.getElementById("obStep2").classList.add("hidden");
+    document.getElementById("onboardingModal").classList.remove("hidden");
+  }
+
+  function showOnboardingStep2(role) {
+    obSelectedRole = role;
+    document.getElementById("obStep1").classList.add("hidden");
+    document.getElementById("obStep2").classList.remove("hidden");
+    const isCoach = role === "admin";
+    document.getElementById("obRoleHeading").textContent = isCoach
+      ? "Coach Quick Tour — 3 Tools Built for Your Team"
+      : "Player Quick Tour — Sharpen Your Game IQ in 3 Steps";
+    const items = isCoach ? [
+      "✏️ Coach Whiteboard: Touch/drag players & ball on tablet or desktop to draw full plays (with Lobs, Skips, Wet Entries), get AI feedback, and slice into Athlete Quizzes.",
+      "👥 My Teams: Manage multiple squads and track every player's IQ, reaction time, and weakest reads.",
+      "🎬 Film Importer: Paste any YouTube water polo game and publish synced Pause-and-Predict reps to your team."
+    ] : [
+      "⚡ Train (250 Plays): Read real 6-on-6 press escapes, drops, drives, defense, and 6-on-5 plays against a millisecond reaction clock.",
+      "📺 Watch & Learn: Study YouTube games side-by-side with AI key-play tactical breakdowns.",
+      "📊 My Stats: Track your Water Polo IQ, speed tier, and reset anytime."
+    ];
+    document.getElementById("obTourSteps").innerHTML = items
+      .map(t => `<div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] leading-relaxed">${escapeHtml(t)}</div>`)
+      .join("");
+  }
+
+  document.getElementById("openGuideBtn").addEventListener("click", openPageGuide);
+  document.getElementById("pageGuideCloseBtn").addEventListener("click", () => document.getElementById("pageGuideModal").classList.add("hidden"));
+  document.getElementById("pageGuideDoneBtn").addEventListener("click", () => document.getElementById("pageGuideModal").classList.add("hidden"));
+  document.getElementById("pageGuideRestartTourBtn").addEventListener("click", () => {
+    document.getElementById("pageGuideModal").classList.add("hidden");
+    openOnboardingWizard();
+  });
+  document.getElementById("obSkipBtn").addEventListener("click", () => {
+    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
+    document.getElementById("onboardingModal").classList.add("hidden");
+  });
+  document.getElementById("obPickPlayerBtn").addEventListener("click", () => showOnboardingStep2("athlete"));
+  document.getElementById("obPickCoachBtn").addEventListener("click", () => showOnboardingStep2("admin"));
+  document.getElementById("obBackBtn").addEventListener("click", () => {
+    document.getElementById("obStep2").classList.add("hidden");
+    document.getElementById("obStep1").classList.remove("hidden");
+  });
+  document.getElementById("obStartBtn").addEventListener("click", () => {
+    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (_) {}
+    document.getElementById("onboardingModal").classList.add("hidden");
+    const isCoach = obSelectedRole === "admin";
+    state.forceCoachView = isCoach;
+    const u = getCurrentUser();
+    if (u?.profile) u.profile.role = isCoach ? "admin" : "athlete";
+    applyRoleNavigation();
+    if (isCoach) switchTab("studio");
+    else switchTab("arena");
+  });
+
+  // =========================================================================
+  // DESKTOP KEYBOARD SHORTCUTS (NON-TOUCH POWER ERGONOMICS)
+  // =========================================================================
+  document.addEventListener("keydown", evt => {
+    const tag = (evt.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (evt.key === "Escape") {
+      closeWrongPassModal();
+      document.getElementById("pageGuideModal")?.classList.add("hidden");
+      document.getElementById("onboardingModal")?.classList.add("hidden");
+      return;
+    }
+    if (state.activeTab !== "arena" || state.activeGameMode !== "occlusion") return;
+    if (evt.key === " ") {
+      evt.preventDefault();
+      if (state.phase === "idle" || state.phase === "complete") startBuildupAnimation();
+      else if (state.phase === "graded") startRevealAnimation();
+    } else if (evt.key === "ArrowRight") {
+      advanceToNextPlay();
+    } else if (/^[1-6]$/.test(evt.key) && (state.phase === "occluded" || state.phase === "idle")) {
+      const d = getCurrentDrill();
+      const id = d?.side === "defense" ? `X${evt.key}` : `O${evt.key}`;
+      if (getAllTargetOptionsForDrill(d).some(o => o.id === id)) {
+        selectTargetOption(id);
+      }
+    }
+  });
+
+  // =========================================================================
+  // LIVE YOUTUBE -> 2D TACTICAL GAME VIEW CONTROLLER
+  // =========================================================================
+  const gvCanvas = document.getElementById("gvCanvas");
+  const gvState = {
+    timeline: null,
+    ytPlayer: null,
+    ytReady: false,
+    syncTimer: null,
+    currentTimeSec: 0
+  };
+
+  function renderGameViewCanvasAt(tSec) {
+    if (!gvCanvas) return;
+    const kfs = gvState.timeline?.keyframes || [];
+    if (!kfs.length) {
+      const sample = getCurrentDrill();
+      if (sample?.buildup) {
+        drawStaticFormation(gvCanvas, sample.buildup.offenseFreeze, sample.buildup.defenseFreeze, sample.ballCarrierAtFreeze);
+      }
+      return;
+    }
+    let prev = kfs[0], next = kfs[0];
+    for (let i = 0; i < kfs.length; i++) {
+      if (kfs[i].tSec <= tSec) {
+        prev = kfs[i];
+        next = kfs[Math.min(kfs.length - 1, i + 1)];
+      }
+    }
+    const span = Math.max(0.01, next.tSec - prev.tSec);
+    const alpha = prev === next ? 0 : Math.max(0, Math.min(1, (tSec - prev.tSec) / span));
+    const off = (prev.offense.length === next.offense.length) ? interpPlayers(prev.offense, next.offense, alpha) : prev.offense;
+    const def = (prev.defense.length === next.defense.length) ? interpPlayers(prev.defense, next.defense, alpha) : prev.defense;
+    drawStaticFormation(gvCanvas, off, def, prev.ballHolder);
+
+    document.getElementById("gvClockBadge").textContent = formatTimecode(tSec);
+    document.getElementById("gvFormationPill").textContent = prev.formation || "Half-Court";
+    document.getElementById("gvSchemePill").textContent = prev.defenseScheme || "Defense";
+    document.getElementById("gvCalloutText").textContent = prev.callout || "";
+  }
+
+  function startGameViewSyncLoop() {
+    if (gvState.syncTimer) clearInterval(gvState.syncTimer);
+    gvState.syncTimer = setInterval(() => {
+      if (state.activeTab !== "gameview") return;
+      if (gvState.ytPlayer && gvState.ytReady && typeof gvState.ytPlayer.getCurrentTime === "function") {
+        try {
+          const t = gvState.ytPlayer.getCurrentTime();
+          if (Number.isFinite(t)) {
+            gvState.currentTimeSec = t;
+            renderGameViewCanvasAt(t);
+          }
+        } catch (_) {}
+      }
+    }, 100);
+  }
+
+  function mountGameViewYouTube(videoId) {
+    const container = document.getElementById("gvYtContainer");
+    if (!container) return;
+    if (gvState.ytPlayer && gvState.ytReady) {
+      try {
+        gvState.ytPlayer.loadVideoById({ videoId, startSeconds: 0 });
+        startGameViewSyncLoop();
+        return;
+      } catch (_) {}
+    }
+    ensureYouTubeApiLoaded();
+    container.innerHTML = `<div id="gvYtMount" class="w-full h-full"></div>`;
+    const attach = () => {
+      if (!window.YT || !window.YT.Player) return false;
+      gvState.ytPlayer = new window.YT.Player("gvYtMount", {
+        width: "100%",
+        height: "100%",
+        videoId,
+        playerVars: { rel: 0, modestbranding: 1, playsinline: 1, controls: 1 },
+        events: {
+          onReady: () => {
+            gvState.ytReady = true;
+            startGameViewSyncLoop();
+          }
+        }
+      });
+      return true;
+    };
+    if (!attach()) {
+      const poll = setInterval(() => {
+        if (attach()) clearInterval(poll);
+      }, 250);
+      setTimeout(() => clearInterval(poll), 8000);
+    }
+  }
+
+  function renderGameViewKeyframes() {
+    const strip = document.getElementById("gvKeyframeStrip");
+    const kfs = gvState.timeline?.keyframes || [];
+    document.getElementById("gvKeyframeCount").textContent = `${kfs.length} synced moments`;
+    strip.innerHTML = kfs.map((kf, idx) => `
+      <button type="button" data-gv-kf="${idx}" class="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-left transition">
+        <span class="font-mono font-bold text-[var(--primary)]">${formatTimecode(kf.tSec)}</span>
+        <span class="ml-1 font-medium">${escapeHtml(kf.formation)}</span>
+        <span class="text-[var(--muted-foreground)]">· ${escapeHtml(kf.defenseScheme)}</span>
+      </button>
+    `).join("");
+    strip.querySelectorAll("[data-gv-kf]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const kf = kfs[Number(btn.getAttribute("data-gv-kf"))];
+        if (!kf) return;
+        gvState.currentTimeSec = kf.tSec;
+        renderGameViewCanvasAt(kf.tSec);
+        if (gvState.ytPlayer && gvState.ytReady) {
+          try {
+            gvState.ytPlayer.seekTo(kf.tSec, true);
+            gvState.ytPlayer.playVideo();
+          } catch (_) {}
+        }
+      });
+    });
+  }
+
+  async function launchTacticalGameView() {
+    const url = (document.getElementById("gvYoutubeUrlInput").value || "").trim();
+    if (!url) return showToast("Paste a YouTube water polo URL first.");
+    const banner = document.getElementById("gvStatusBanner");
+    const badge = document.getElementById("gvModeBadge");
+    banner.classList.remove("hidden");
+    banner.textContent = "Analyzing YouTube match & building synchronized 2D Tactical Game View...";
+    badge.textContent = "Loading...";
+
+    try {
+      const res = await fetch("/api/ai/youtube-tactical-timeline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 20 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not build tactical timeline");
+
+      gvState.timeline = data;
+      gvState.currentTimeSec = data.keyframes?.[0]?.tSec || 0;
+      document.getElementById("gvVideoTitle").textContent = data.title || "YouTube Water Polo Match";
+      badge.textContent = data.aiMode === "live-gemini" ? `LIVE GEMINI (${data.modelUsed})` : "DEMO RADAR (Add Gemini Key for Live AI)";
+      banner.textContent = data.aiMode === "live-gemini"
+        ? `Synced ${data.keyframes.length} real tactical keyframes from "${data.title}". Press Play or click any moment below!`
+        : `${data.note || "Showing demo tactical radar."} Press Play or click any moment below to see side-by-side sync in action.`;
+
+      mountGameViewYouTube(data.videoId);
+      renderGameViewKeyframes();
+      renderGameViewCanvasAt(gvState.currentTimeSec);
+    } catch (err) {
+      badge.textContent = "Error";
+      banner.textContent = `Error: ${err.message}`;
+    }
+  }
+
+  document.getElementById("gvLaunchRadarBtn").addEventListener("click", launchTacticalGameView);
+  document.querySelectorAll(".gv-quick-btn").forEach(b => {
+    b.addEventListener("click", () => {
+      document.getElementById("gvYoutubeUrlInput").value = b.getAttribute("data-gv-quick");
+      launchTacticalGameView();
+    });
+  });
+
+  document.getElementById("gvExtractPlaysBtn").addEventListener("click", async () => {
+    const url = (document.getElementById("gvYoutubeUrlInput").value || "").trim();
+    if (!url) return showToast("Paste a YouTube water polo URL first.");
+    const banner = document.getElementById("gvStatusBanner");
+    banner.classList.remove("hidden");
+    banner.textContent = "Extracting Pause-and-Predict IQ plays & custom 2D schematics with Gemini AI...";
+    try {
+      const res = await fetch("/api/ai/youtube-to-drills", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { "Authorization": `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify({ youtubeUrl: url, side: "both", maxDrills: 8 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Extraction failed");
+      if (Array.isArray(data.drills) && data.drills.length) {
+        await refreshServerDrills();
+        state.userChoseLayout = false;
+        switchTab("arena");
+        setStageLayout("side", false);
+        loadDrillIntoArena(data.drills[0].id);
+        showToast(`Extracted ${data.drills.length} synced plays from "${data.video?.title || "YouTube"}"!`);
+      }
+    } catch (err) {
+      banner.textContent = `Extraction requires a GEMINI_API_KEY: ${err.message}`;
+      showToast(err.message);
+    }
+  });
+
+  document.getElementById("shufflePlayBtn").addEventListener("click", () => {
+    const list = getFilteredDrills();
+    if (!list.length) return;
+    const pool = list.filter(d => d.id !== state.currentDrillId);
+    const pick = (pool.length ? pool : list)[Math.floor(Math.random() * (pool.length ? pool.length : list.length))];
+    loadDrillIntoArena(pick.id);
+    showToast(`Loaded play ${list.findIndex(d => d.id === pick.id) + 1} / ${list.length}`);
+  });
 
   function switchGameMode(mode) {
     state.activeGameMode = mode;
@@ -4649,16 +6829,46 @@
   document.getElementById("headerAccountBtn").addEventListener("click", () => switchTab("account"));
 
   document.querySelectorAll(".stage-layout-btn").forEach(btn => {
-    btn.addEventListener("click", () => setStageLayout(btn.getAttribute("data-stage-layout")));
+    btn.addEventListener("click", () => setStageLayout(btn.getAttribute("data-stage-layout"), true));
   });
 
   document.getElementById("overlayOpacitySlider").addEventListener("input", evt => {
-    const pct = parseInt(evt.target.value, 10) || 72;
+    const pct = parseInt(evt.target.value, 10) || 90;
     state.overlayOpacity = pct / 100;
     document.getElementById("overlayOpacityVal").textContent = `${pct}%`;
     if (state.stageLayout === "overlay") {
       poolCanvas.style.opacity = String(state.overlayOpacity);
     }
+  });
+
+  document.getElementById("overlayAlignBtn").addEventListener("click", () => {
+    state.overlayAlignMode = !state.overlayAlignMode;
+    updateOverlayPointerInteractivity();
+    renderArenaPool();
+    if (state.overlayAlignMode) {
+      showToast("Drag any player cap directly onto the video to align it.");
+    }
+  });
+
+  document.getElementById("overlayResetMapBtn").addEventListener("click", () => {
+    const d = getCurrentDrill();
+    if (d) {
+      resetVideoCoordsForDrill(d.id);
+      showToast("Overlay cap alignment reset to default projection.");
+    }
+  });
+
+  document.getElementById("wrongModalCloseBtn").addEventListener("click", closeWrongPassModal);
+  document.getElementById("wrongModalWatchCorrectBtn").addEventListener("click", () => {
+    closeWrongPassModal();
+    startRevealAnimation();
+  });
+  document.getElementById("wrongModalNextPlayBtn").addEventListener("click", () => {
+    closeWrongPassModal();
+    advanceToNextPlay();
+  });
+  document.getElementById("wrongPassModal").addEventListener("click", evt => {
+    if (evt.target === evt.currentTarget) closeWrongPassModal();
   });
 
   document.getElementById("toggleFilmFinderBtn").addEventListener("click", () => {
@@ -4684,7 +6894,14 @@
   document.getElementById("unpauseRevealBtn").addEventListener("click", startRevealAnimation);
   document.getElementById("inlineRevealBtn").addEventListener("click", startRevealAnimation);
   document.getElementById("resetDrillBtn").addEventListener("click", () => loadDrillIntoArena(state.currentDrillId));
-  document.getElementById("submitReadBtn").addEventListener("click", handleSubmitPrediction);
+  document.getElementById("submitReadBtn").addEventListener("click", async () => {
+    const pickedId = state.selectedTargetId;
+    const { tOk } = await handleSubmitPrediction();
+    if (state.phase === "graded") {
+      if (!tOk && pickedId) startWrongPassAnimation(pickedId);
+      else startRevealAnimation();
+    }
+  });
   document.getElementById("playlistFilter").addEventListener("change", e => {
     state.filter = e.target.value;
     renderDrillStrip();
@@ -4900,8 +7117,8 @@
   document.getElementById("watchedFilterSelect").addEventListener("change", renderWatchedClipsTable);
   document.getElementById("studioPreset42Btn").addEventListener("click", () => loadStudioPreset("4-2"));
   document.getElementById("studioPreset33Btn").addEventListener("click", () => loadStudioPreset("3-3"));
-  document.getElementById("studioBallCarrier").addEventListener("change", renderStudioPool);
-  document.getElementById("studioCorrectTarget").addEventListener("change", renderStudioPool);
+  document.getElementById("studioPreset33ManUpBtn").addEventListener("click", () => loadStudioPreset("3-3-manup"));
+  document.getElementById("studioPresetCounterBtn").addEventListener("click", () => loadStudioPreset("counter"));
 
   window.addEventListener("resize", () => {
     if (state.activeTab === "arena") renderActiveGameCanvas();
@@ -4914,17 +7131,19 @@
   });
 
   // Boot
-  loadStudioPreset("4-2");
+  loadStudioPreset("3-3");
   renderAdminYtGrid();
   renderAdminDraftQueue();
   detectFullStackBackend();
   ensureYouTubeApiLoaded();
-  setStageLayout("side");
+  setStageLayout("pool", false);
+  applyRoleNavigation();
   if (!getCurrentUser()) {
     openAuthOverlay(false);
     loadDrillIntoArena(DEFAULT_DRILLS[0].id);
   } else {
     onUserAuthenticated();
+    try { if (!localStorage.getItem(ONBOARD_KEY)) openOnboardingWizard(); } catch (_) {}
   }
 })();
 </script>
