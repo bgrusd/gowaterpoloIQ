@@ -9,19 +9,19 @@
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
-      --background: #0a1220;
-      --card: #111c2e;
-      --border: #22324d;
-      --foreground: #f1f5f9;
-      --muted-foreground: #94a3b8;
-      --primary: #0ea5e9;
+      --background: #0b0e12;
+      --card: #131920;
+      --border: #1f2b38;
+      --foreground: #f8fafc;
+      --muted-foreground: #8fa3b8;
+      --primary: #00e5ff;
       --primary-foreground: #04131f;
-      --secondary: #1b2b44;
+      --secondary: #172433;
       --secondary-foreground: #e2e8f0;
       --code-foreground: #cbd5e1;
-      --success: #22c55e;
-      --warning: #f59e0b;
-      --error: #ef4444;
+      --success: #00e676;
+      --warning: #ffb300;
+      --error: #ff3b30;
     }
     * { box-sizing: border-box; }
     body {
@@ -3642,9 +3642,30 @@
       off = interpPlayers(drill.buildup.offenseStart, drill.buildup.offenseFreeze, state.animProgress);
       def = interpPlayers(drill.buildup.defenseStart, drill.buildup.defenseFreeze, state.animProgress);
       ball = computeBallPos(off, drill.buildup.ballEvents, state.animProgress);
+    } else if (state.phase === "chain_anim" && drill.chainSteps?.[state.chainStepIdx]) {
+      const step = drill.chainSteps[state.chainStepIdx];
+      const ct = Math.min(1, state.animProgress);
+      off = interpPlayers(step.offenseStart, step.offenseAfter, ct);
+      def = interpPlayers(step.defenseStart, step.defenseAfter, ct);
+      const pf = off.find(p => p.id === step.carrierId) || off[0];
+      const pt = step.passEvent?.to ? (off.find(p => p.id === step.passEvent.to) || off[0]) : (step.shotPoint || { x: 50, y: 6.5 });
+      ball = {
+        x: lerp(pf.x, pt.x, easeInOut(ct)),
+        y: lerp(pf.y, pt.y, easeInOut(ct)) - Math.sin(ct * Math.PI) * 2.5,
+        pump: false,
+        shotImpact: Boolean(step.shotPoint && ct >= 0.9)
+      };
     } else if (state.phase === "occluded" || state.phase === "graded") {
-      off = drill.buildup.offenseFreeze; def = drill.buildup.defenseFreeze;
-      ball = computeBallPos(off, drill.buildup.ballEvents, 1);
+      const activeChain = drill.chainSteps?.[state.chainStepIdx];
+      if (activeChain) {
+        off = activeChain.offenseStart;
+        def = activeChain.defenseStart;
+        const carrier = off.find(p => p.id === activeChain.carrierId) || off[0];
+        ball = { x: carrier.x + 2.2, y: carrier.y - 2, pump: false, shotImpact: false };
+      } else {
+        off = drill.buildup.offenseFreeze; def = drill.buildup.defenseFreeze;
+        ball = computeBallPos(off, drill.buildup.ballEvents, 1);
+      }
     } else if (state.phase === "wrong_reveal") {
       const rt = Math.min(1, state.animProgress);
       off = drill.buildup.offenseFreeze.map(p => ({ ...p }));
@@ -3743,6 +3764,32 @@
 
     const isDefenseDrill = drill.side === "defense";
     const allowAllDrag = isOverlay && state.overlayAlignMode;
+
+    // Interactive Tappable Goal Cage (Offense occluded phase — click cage to SHOOT!)
+    if (!isDefenseDrill && state.phase === "occluded" && !isOverlay) {
+      const gx1 = geom.toX(38), gx2 = geom.toX(62), gy1 = geom.toY(2.5), gy2 = geom.toY(11.5);
+      const goalHov = state.hoveredCapId === "GOAL";
+      const goalSel = state.selectedTargetId === "GOAL";
+      const isChainShootStep = drill.chainSteps?.[state.chainStepIdx]?.correctId === "GOAL";
+      renderArenaPool._caps.push({ id: "GOAL", num: "GOAL", isRect: true, rx: gx1 - 6, ry: gy1 - 6, rw: (gx2 - gx1) + 12, rh: (gy2 - gy1) + 12, x: (gx1 + gx2) / 2, y: (gy1 + gy2) / 2, r: 24 });
+      poolCtx.save();
+      poolCtx.beginPath();
+      poolCtx.roundRect(gx1, gy1, gx2 - gx1, gy2 - gy1, 7);
+      poolCtx.fillStyle = goalSel ? "rgba(0,230,118,0.22)" : (goalHov ? "rgba(0,229,255,0.24)" : (isChainShootStep ? "rgba(0,229,255,0.12)" : "rgba(255,255,255,0.04)"));
+      poolCtx.fill();
+      poolCtx.strokeStyle = goalSel ? "#00e676" : (goalHov || isChainShootStep ? "#00e5ff" : "rgba(255,255,255,0.38)");
+      poolCtx.lineWidth = goalSel || goalHov || isChainShootStep ? 2.6 : 1.4;
+      poolCtx.setLineDash(goalSel || goalHov ? [] : [5, 3]);
+      poolCtx.stroke();
+      poolCtx.setLineDash([]);
+      if (goalHov || isChainShootStep) {
+        poolCtx.font = "800 10px system-ui, sans-serif";
+        poolCtx.fillStyle = "#e0f2fe";
+        poolCtx.textAlign = "center";
+        poolCtx.fillText("SHOOT", (gx1 + gx2) / 2, gy2 + 12);
+      }
+      poolCtx.restore();
+    }
 
     // Goalkeeper (clickable on Defense drills or when aligning overlay)
     const gkX = Math.max(44, Math.min(56, 50 + (ball.x - 50) * 0.16));
@@ -3915,7 +3962,11 @@
       return;
     }
     if (state.phase !== "occluded" && !(state.stageLayout === "overlay" && state.overlayAlignMode)) return;
-    const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 2);
+    const hit = (renderArenaPool._caps || []).find(c =>
+      c.isRect
+        ? (x >= c.rx && x <= c.rx + c.rw && y >= c.ry && y <= c.ry + c.rh)
+        : Math.hypot(c.x - x, c.y - y) <= c.r + 2
+    );
     const nextH = hit ? hit.id : null;
     if (nextH !== state.hoveredCapId) { state.hoveredCapId = nextH; renderArenaPool(); }
   });
@@ -3934,7 +3985,11 @@
     if (state.phase !== "idle" && state.phase !== "occluded") return;
     const rect = poolCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
-    const hit = (renderArenaPool._caps || []).find(c => Math.hypot(c.x - x, c.y - y) <= c.r + 6);
+    const hit = (renderArenaPool._caps || []).find(c =>
+      c.isRect
+        ? (x >= c.rx && x <= c.rx + c.rw && y >= c.ry && y <= c.ry + c.rh)
+        : Math.hypot(c.x - x, c.y - y) <= c.r + 6
+    );
     if (hit) {
       selectTargetOption(hit.id);
     } else if (state.phase === "idle") {
@@ -4102,10 +4157,17 @@
 
   function enterOcclusionFreeze() {
     state.phase = "occluded";
+    state.chainStepIdx = 0;
     state.occludeStartedAt = performance.now();
     state.lockedReactionMs = null;
+    const d = getCurrentDrill();
+    const firstChain = d?.chainSteps?.[0];
+    const occTxt = document.getElementById("poolOccludeText");
+    if (occTxt) occTxt.textContent = firstChain ? firstChain.prompt : "FROZEN — Tap open cap (or Goal Cage to shoot)!";
+    const s1Lbl = document.getElementById("step1QuestionLabel");
+    if (s1Lbl && firstChain) s1Lbl.textContent = firstChain.prompt;
     syncVideoPauseAtFreeze(state.filmFreezeSec);
-    updatePhaseUI(); renderArenaPool();
+    updatePhaseUI(); renderOptionButtons(); renderArenaPool();
 
     clearInterval(state.rtTimerInterval);
     state.rtTimerInterval = setInterval(() => {
@@ -4196,12 +4258,26 @@
     const wrongWhy = !tOk ? buildWrongPassReason(drill, state.selectedTargetId) : "";
 
     let engine = "Tactical Engine";
-    let commentaryHtml = tOk && dOk
-      ? `<p><strong>Sharp read (${formatMs(reactionMs)} locked on cap click)!</strong> You spotted <em>${escapeHtml(cTarget)}</em> and read the exact cue: ${escapeHtml(detailedWhy)}</p>`
-      : !tOk
-        ? `<p><strong>Why ${escapeHtml(pTarget)} was wrong:</strong> ${escapeHtml(wrongWhy)}</p><p><strong>Right read (${escapeHtml(cTarget)}):</strong> ${escapeHtml(detailedWhy)}</p>`
-        : `<p><strong>Right player (${escapeHtml(cTarget)}), refine the "Why":</strong> ${escapeHtml(detailedWhy)}</p>`;
-    commentaryHtml += `<p class="text-[var(--muted-foreground)]"><strong>Film-Room Key:</strong> ${escapeHtml(drill.coachingNote)}</p>`;
+    const conceptTitle = drill.conceptName || drill.title;
+    let commentaryHtml = `
+      <div class="rounded-lg p-2.5 border border-[var(--primary)]/30 bg-[var(--card)] space-y-1">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Concept: ${escapeHtml(conceptTitle)}</div>
+        <p class="text-xs leading-relaxed text-[var(--foreground)]"><strong>Why It Works:</strong> ${escapeHtml(detailedWhy)}</p>
+        <p class="text-[11px] text-[var(--muted-foreground)]"><strong>Pool Key:</strong> ${escapeHtml(drill.coachingNote || "")}</p>
+      </div>
+    `;
+    if (!tOk) {
+      commentaryHtml = `
+        <div class="rounded-lg p-2.5 border border-[var(--error)]/40 bg-red-500/10 space-y-1 mb-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--error)]">Why ${escapeHtml(pTarget)} Failed</div>
+          <p class="text-xs leading-relaxed">${escapeHtml(wrongWhy)}</p>
+        </div>
+      ` + commentaryHtml;
+    } else if (!dOk) {
+      commentaryHtml = `<p class="text-xs mb-1.5"><strong class="text-[var(--warning)]">Right read (${escapeHtml(cTarget)}), refine the Why:</strong> Review the defensive cue below.</p>` + commentaryHtml;
+    } else {
+      commentaryHtml = `<p class="text-xs mb-1.5"><strong class="text-[var(--success)]">Sharp read (${formatMs(reactionMs)} locked)!</strong> You nailed ${escapeHtml(cTarget)} and the exact tactical cue.</p>` + commentaryHtml;
+    }
 
     if (store.geminiApiKey && rationale.trim().length > 4) {
       try {
@@ -4270,15 +4346,91 @@
     }, 220);
   }
 
+  function animateChainTransition(drill, stepIdx) {
+    stopOcclusionTimers();
+    state.phase = "chain_anim";
+    state.chainStepIdx = stepIdx;
+    state.animProgress = 0;
+    updatePhaseUI();
+    let t0 = null;
+    const durMs = 820;
+    function step(now) {
+      if (state.phase !== "chain_anim") return;
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / durMs);
+      state.animProgress = t;
+      renderArenaPool();
+      if (t < 1) {
+        state.animRaf = requestAnimationFrame(step);
+      } else {
+        state.chainStepIdx = stepIdx + 1;
+        state.phase = "occluded";
+        state.selectedTargetId = null;
+        const nextStep = drill.chainSteps[state.chainStepIdx];
+        const occTxt = document.getElementById("poolOccludeText");
+        if (occTxt && nextStep) occTxt.textContent = nextStep.prompt;
+        const s1Lbl = document.getElementById("step1QuestionLabel");
+        if (s1Lbl && nextStep) s1Lbl.textContent = nextStep.prompt;
+        updatePhaseUI();
+        renderOptionButtons();
+        renderArenaPool();
+      }
+    }
+    state.animRaf = requestAnimationFrame(step);
+  }
+
   function selectTargetOption(id) {
-    if (isCurrentDrillRevealed()) return;
+    if (isCurrentDrillRevealed() || state.phase === "chain_anim") return;
+    const d = getCurrentDrill();
     // If athlete clicked a cap while still idle, move smoothly into occluded decision mode
     if (state.phase === "idle") state.phase = "occluded";
+
+    // Handle Multi-Click Chained Tactical Puzzles (Pass 1 -> Animate Shift -> Tap Goal Cage to Shoot!)
+    if (Array.isArray(d.chainSteps) && d.chainSteps.length >= 2) {
+      const stepIdx = state.chainStepIdx || 0;
+      const step = d.chainSteps[stepIdx];
+      if (step && stepIdx < d.chainSteps.length - 1) {
+        if (id === step.correctId) {
+          lockReactionClockOnPick();
+          showToast(`Move ${stepIdx + 1}/${d.chainSteps.length} right — watch the defense shift!`);
+          animateChainTransition(d, stepIdx);
+          return;
+        } else {
+          // Wrong pass on Move 1 — lock and fall through to Step 2 / wrong-pass grading
+          lockReactionClockOnPick();
+          state.selectedTargetId = id === "GOAL" ? d.ballCarrierAtFreeze : id;
+          const opt = getAllTargetOptionsForDrill(d).find(o => o.id === state.selectedTargetId);
+          const lbl = id === "GOAL" ? "Shot at Goal Cage" : (opt ? opt.label : id);
+          document.getElementById("canvasPickBadge").textContent = lbl;
+          const pickedLbl = document.getElementById("step1PickedLabel");
+          if (pickedLbl) pickedLbl.textContent = lbl;
+          renderOptionButtons();
+          updateTrainStepVisibility();
+          renderArenaPool();
+          return;
+        }
+      } else if (step && stepIdx === d.chainSteps.length - 1) {
+        // Final move of chain (e.g. tap Goal Cage to shoot!)
+        const matchedFinal = (step.correctId === "GOAL" && (id === "GOAL" || id === step.carrierId)) || id === step.correctId;
+        state.selectedTargetId = matchedFinal ? d.correctTargetId : id;
+        const lbl = id === "GOAL" ? "Goal Cage — Finish Shot" : ((getAllTargetOptionsForDrill(d).find(o => o.id === id) || {}).label || id);
+        document.getElementById("canvasPickBadge").textContent = lbl;
+        const pickedLbl = document.getElementById("step1PickedLabel");
+        if (pickedLbl) pickedLbl.textContent = `Chain Complete · ${lbl}`;
+        renderOptionButtons();
+        updateTrainStepVisibility();
+        renderArenaPool();
+        return;
+      }
+    }
+
+    // Standard 1-move read: clicking Goal Cage on a direct-shot play counts as ballCarrierAtFreeze (Shoot!)
+    const resolvedId = (id === "GOAL" && d.side !== "defense") ? d.ballCarrierAtFreeze : id;
     // STOP THE REACTION CLOCK IMMEDIATELY WHEN THE ATHLETE CLICKS A PLAYER!
     lockReactionClockOnPick();
-    state.selectedTargetId = id;
-    const opt = getAllTargetOptionsForDrill(getCurrentDrill()).find(o => o.id === id);
-    const lbl = opt ? opt.label : id;
+    state.selectedTargetId = resolvedId;
+    const opt = getAllTargetOptionsForDrill(d).find(o => o.id === resolvedId);
+    const lbl = id === "GOAL" ? "Goal Cage — Shoot" : (opt ? opt.label : resolvedId);
     document.getElementById("canvasPickBadge").textContent = lbl;
     const pickedLbl = document.getElementById("step1PickedLabel");
     if (pickedLbl) pickedLbl.textContent = lbl;
@@ -4336,11 +4488,16 @@
     const tg = document.getElementById("targetOptionsGrid"), dg = document.getElementById("defenseOptionsGrid");
     const isGraded = isCurrentDrillRevealed();
     const allTargets = getAllTargetOptionsForDrill(d);
-    tg.innerHTML = allTargets.map(o => {
+    const activeChainStep = d.chainSteps?.[state.chainStepIdx || 0];
+    const displayTargets = (d.side !== "defense" && !allTargets.some(o => o.id === "GOAL"))
+      ? [...allTargets, { id: "GOAL", label: "Goal Cage — Shoot" }]
+      : allTargets;
+    tg.innerHTML = displayTargets.map(o => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
       if (isGraded && o.id === d.correctTargetId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
       else if (isGraded && state.selectedTargetId === o.id && o.id !== d.correctTargetId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
       else if (state.selectedTargetId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
+      else if (o.id === "GOAL" && activeChainStep?.correctId === "GOAL") cls = "border-[var(--primary)]/70 bg-[var(--secondary)] font-semibold";
       return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-2.5 py-2 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     const whyOpts = (state.shuffledWhyOptions && state.shuffledWhyOptions.drillId === d.id)
@@ -4375,6 +4532,7 @@
     const d = getCurrentDrill();
     state.phase = "idle"; state.animProgress = 0; state.selectedTargetId = null; state.selectedDefenseId = null;
     state.wrongTargetId = null;
+    state.chainStepIdx = 0;
     state.shuffledWhyOptions = null;
     state.occludeStartedAt = null; state.lockedReactionMs = null;
     resetRtPillVisual();

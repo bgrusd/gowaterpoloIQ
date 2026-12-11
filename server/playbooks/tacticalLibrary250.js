@@ -1714,12 +1714,59 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   // Match Why? option count to player choices (6) and shuffle evenly so correct answer is NEVER always #1
   finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(4, Math.min(6, finalTargetOptions.length)), seqNum);
 
+  // Build Multi-Click Chained Tactical Puzzles (Pass 1 -> Animate Shift -> Tap Goal Cage to Shoot!)
+  // Applies to offensive plays that have a Pass followed by a Shot (so athletes execute the full 2-move sequence!)
+  let chainSteps = null;
+  if (fam.side !== "defense") {
+    const revEvs = (finalReveal.ballEvents || []).filter(e => e.from);
+    const passEv = revEvs.find(e => e.to && !e.isShot);
+    const shotEv = revEvs.find(e => e.isShot);
+    if (passEv && shotEv && passEv.to === finalCorrect && shotEv.from === finalCorrect) {
+      // Midpoint state after Pass 1 lands & defense begins reacting
+      const midOff = finalBuildup.offenseFreeze.map((p, idx) => {
+        const end = finalReveal.offenseEnd[idx] || p;
+        return { ...p, x: Number(((p.x + end.x) / 2).toFixed(1)), y: Number(((p.y + end.y) / 2).toFixed(1)) };
+      });
+      const midDef = finalBuildup.defenseFreeze.map((p, idx) => {
+        const end = finalReveal.defenseEnd[idx] || p;
+        return { ...p, x: Number(((p.x + end.x) / 2).toFixed(1)), y: Number(((p.y + end.y) / 2).toFixed(1)) };
+      });
+      chainSteps = [
+        {
+          stepNum: 1,
+          prompt: "Move 1 of 2 — Find the open pass",
+          carrierId: finalCarrier,
+          correctId: finalCorrect,
+          allowGoal: true,
+          offenseStart: finalBuildup.offenseFreeze,
+          defenseStart: finalBuildup.defenseFreeze,
+          offenseAfter: midOff,
+          defenseAfter: midDef,
+          passEvent: { from: finalCarrier, to: finalCorrect }
+        },
+        {
+          stepNum: 2,
+          prompt: "Move 2 of 2 — Defense shifted! Tap the Goal Cage to finish",
+          carrierId: finalCorrect,
+          correctId: "GOAL",
+          allowGoal: true,
+          offenseStart: midOff,
+          defenseStart: midDef,
+          offenseAfter: finalReveal.offenseEnd,
+          defenseAfter: finalReveal.defenseEnd,
+          shotPoint: shotEv.toPoint || { x: 50, y: 6.5 }
+        }
+      ];
+    }
+  }
+
   return {
     id,
     status: "published",
     side: fam.side,
     formation: fam.formation,
     blindTitle,
+    conceptName: mirrored ? swapTextDirections(fam.title) : fam.title,
     title,
     category: fam.category,
     pillar: fam.pillar,
@@ -1734,6 +1781,7 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
     context: finalContext,
     question: fam.question,
     correctTargetId: finalCorrect,
+    chainSteps,
     targetOptions: finalTargetOptions,
     wrongReasons: finalWrongReasons,
     correctDefenseId: fam.correctDefenseId,
