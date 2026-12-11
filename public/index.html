@@ -535,53 +535,33 @@
           <div id="drillStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-60 overflow-y-auto custom-scroll pr-1"></div>
         </div>
 
-        <!-- ==================== HERO RAPID-FIRE PLAY CARD ==================== -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 sm:p-4 space-y-3 shadow-sm">
-
-          <!-- Ultra-Clean Play Header -->
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
-                <span id="drillSideBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)]">OFFENSE IQ</span>
-                <span id="drillCategoryBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--secondary)] text-[var(--primary)]">6-on-5 Powerplay</span>
-                <span id="playCounterBadge" class="whitespace-nowrap text-xs font-mono text-[var(--muted-foreground)]">1 / 10</span>
-                <span id="playDoneBadge" class="hidden whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold" style="background: rgba(34,197,94,0.18); color: #4ade80;">✓ Done</span>
-                <span id="drillSourceBadge" class="hidden sm:inline text-xs text-[var(--muted-foreground)] truncate">· Cal vs. Stanford</span>
-              </div>
-              <h2 id="drillTitle" class="text-base sm:text-lg font-bold tracking-tight leading-snug">4-2 Man-Up: Weak-Side Post Split</h2>
-            </div>
-
-            <!-- Right: Compact View Toggle + Live Reaction Stopwatch -->
-            <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-xs">
-              <div id="stageLayoutToggleWrap" class="hidden inline-flex rounded-full border border-[var(--border)] bg-[var(--background)] p-0.5">
-                <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-2.5 py-1 rounded-full font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">2D Pool</button>
-                <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Split</button>
-                <button id="layoutOverlayBtn" type="button" data-stage-layout="film" class="stage-layout-btn px-2.5 py-1 rounded-full font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Film</button>
-              </div>
-
-              <div id="overlayOpacityWrap" class="hidden" aria-hidden="true">
-                <input id="overlayOpacitySlider" type="range" min="35" max="100" value="90" />
-                <span id="overlayOpacityVal">90%</span>
-                <button id="overlayAlignBtn" type="button"></button>
-                <button id="overlayResetMapBtn" type="button"></button>
-              </div>
-
-              <span id="phaseBadge" class="hidden">Ready</span>
-              <span id="clockReadout" class="hidden sm:inline font-mono font-bold tabular-nums px-2 py-1 rounded-full bg-[var(--background)] border border-[var(--border)]">SC :17</span>
-
-              <div id="rtPillContainer" class="px-2.5 py-1 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums flex items-center gap-1 transition whitespace-nowrap">
-                <span id="rtPillLabel" class="text-[var(--muted-foreground)] text-[11px]">RT</span>
-                <span id="liveOcclusionRt" class="font-bold text-[var(--primary)]">0.00s</span>
-              </div>
-            </div>
-          </div>
-
+        <!-- ==================== CLEAN-SHEET GAME ARENA STAGE (ZERO SAAS CLUTTER) ==================== -->
+        <div class="space-y-3">
+          <!-- Hidden legacy hooks (keeps all JS 100% safe without cluttering the screen) -->
           <div class="hidden" aria-hidden="true">
+            <span id="drillSourceBadge"></span>
+            <span id="drillTitle"></span>
+            <span id="phaseBadge">Ready</span>
             <span id="step1Pill"></span><span id="step2Pill"></span><span id="step3Pill"></span>
+            <div id="overlayOpacityWrap">
+              <input id="overlayOpacitySlider" type="range" min="35" max="100" value="90" />
+              <span id="overlayOpacityVal">90%</span>
+              <button id="overlayAlignBtn" type="button"></button>
+              <button id="overlayResetMapBtn" type="button"></button>
+            </div>
           </div>
 
-          <!-- CLEAN DUAL-STAGE VIEWPORT (VIDEO + TAPPABLE 2D SCHEMATIC) -->
-          <div id="dualStageGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+          <!-- Conditional 3-way Video Toggle (ONLY shown for real AI-parsed YouTube/MP4 clips!) -->
+          <div id="stageLayoutToggleWrap" class="hidden flex items-center justify-end">
+            <div class="inline-flex rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1 text-xs">
+              <button id="layoutPoolBtn" type="button" data-stage-layout="pool" class="stage-layout-btn px-3 py-1.5 rounded-xl font-bold transition bg-[var(--primary)] text-[var(--primary-foreground)]">2D Pool</button>
+              <button id="layoutSideBtn" type="button" data-stage-layout="side" class="stage-layout-btn px-3 py-1.5 rounded-xl font-semibold transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Split Video</button>
+              <button id="layoutOverlayBtn" type="button" data-stage-layout="film" class="stage-layout-btn px-3 py-1.5 rounded-xl font-semibold transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Film Only</button>
+            </div>
+          </div>
+
+          <!-- FULL-BLEED GAME VIEWPORT (POOL IS THE HERO!) -->
+          <div id="dualStageGrid" class="grid grid-cols-1 gap-3 items-stretch">
 
             <div id="videoPaneWrapper" class="relative rounded-xl overflow-hidden border border-[var(--border)] bg-[#07111f] flex flex-col">
               <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] border-b" style="background: rgba(10,18,32,0.92); border-color: rgba(255,255,255,0.1); color: #e2e8f0;">
@@ -631,23 +611,39 @@
               </div>
             </div>
 
-            <div id="poolPaneWrapper" class="relative rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--background)] flex flex-col">
-              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] border-b border-[var(--border)] bg-[var(--card)]">
-                <span class="font-semibold whitespace-nowrap">Tactical Schematic <span class="text-[var(--muted-foreground)] font-normal">(tap cap!)</span></span>
-                <div class="flex items-center gap-2 text-[var(--muted-foreground)] shrink-0">
-                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block border border-slate-400" style="background:#f8fafc;"></span>Off</span>
-                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:#1e3a8a;"></span>Def</span>
-                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:#dc2626;"></span>GK</span>
+            <div id="poolPaneWrapper" class="relative rounded-3xl overflow-hidden border-2 border-[var(--border)] bg-[var(--background)] flex flex-col shadow-xl">
+              <div id="poolCanvasHomeSlot" class="relative flex-1 flex items-center justify-center">
+                <!-- IN-GAME FLOATING HUD: Top-Left Situation Pill + Top-Right Shot Clock & Timer -->
+                <div class="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1.5">
+                  <span id="drillSideBadge" class="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wide shadow-md" style="background: var(--primary); color: var(--primary-foreground);">OFFENSE</span>
+                  <span id="drillCategoryBadge" class="px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur-md border border-white/15 shadow-md" style="background: rgba(11,14,18,0.78); color: #f8fafc;">6-on-5</span>
+                  <span id="playCounterBadge" class="px-2.5 py-1 rounded-full text-xs font-mono font-bold backdrop-blur-md border border-white/15" style="background: rgba(11,14,18,0.78); color: #cbd5e1;">1 / 250</span>
+                  <span id="playDoneBadge" class="hidden px-2.5 py-1 rounded-full text-xs font-black" style="background: rgba(0,230,118,0.22); color: #00e676; border: 1px solid rgba(0,230,118,0.5);">DONE</span>
                 </div>
-              </div>
-              <div id="poolCanvasHomeSlot" class="relative flex-1 flex items-center justify-center p-1">
-                <div id="poolOccludeBanner" class="hidden pointer-events-none absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-sm" style="background: rgba(14, 165, 233, 0.22); color: #e0f2fe; border-color: rgba(56,189,248,0.45);">
-                  <span id="poolOccludeText" class="truncate">FROZEN — Tap cap to stop RT!</span>
-                  <span id="poolLiveRtBadge" class="font-mono font-bold tabular-nums px-1.5 py-0.5 rounded shrink-0" style="background: rgba(56, 189, 248, 0.32); color: #bae6fd;">0.00s</span>
+
+                <div class="pointer-events-none absolute top-3 right-3 z-10 flex items-center gap-1.5">
+                  <span id="clockReadout" class="px-3 py-1 rounded-full text-xs font-mono font-black backdrop-blur-md border border-white/15" style="background: rgba(11,14,18,0.82); color: #facc15;">SC :17</span>
+                  <div id="rtPillContainer" class="px-3 py-1 rounded-full text-xs font-mono font-black backdrop-blur-md border border-white/15 flex items-center gap-1.5" style="background: rgba(11,14,18,0.82); color: #00e5ff;">
+                    <span id="rtPillLabel" class="opacity-70 text-[10px]">SPEED</span>
+                    <span id="liveOcclusionRt">0.00s</span>
+                  </div>
                 </div>
-                <div id="poolRevealBanner" class="hidden pointer-events-none absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-sm" style="background: rgba(34, 197, 94, 0.22); color: #dcfce7; border-color: rgba(74, 222, 128, 0.45);">
-                  <span>3s Actual Reveal</span>
-                  <span id="revealTimerText" class="font-mono tabular-nums font-bold shrink-0" style="color: #4ade80;">0.0s / 3.0s</span>
+
+                <!-- BIG CENTER PLAY OVERLAY (Shown when Idle — Roblox/Duolingo Instant Launch!) -->
+                <div id="poolCenterPlayOverlay" class="absolute inset-0 z-15 flex flex-col items-center justify-center gap-3 p-4 text-center" style="background: radial-gradient(circle, rgba(11,14,18,0.58) 0%, rgba(11,14,18,0.28) 100%);">
+                  <button id="poolBigCenterPlayBtn" type="button" class="btn-game inline-flex items-center gap-3 px-8 py-4 rounded-3xl border border-sky-200/50 bg-[var(--primary)] text-[var(--primary-foreground)] text-xl sm:text-2xl font-black tracking-tight shadow-2xl hover:scale-105 transition">
+                    <svg class="w-7 h-7" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    PLAY
+                  </button>
+                </div>
+
+                <div id="poolOccludeBanner" class="hidden pointer-events-none absolute top-14 left-3 right-3 z-10 flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black border backdrop-blur-md" style="background: rgba(0, 229, 255, 0.2); color: #e0f2fe; border-color: rgba(0,229,255,0.55);">
+                  <span id="poolOccludeText" class="truncate">FROZEN — Tap the open player (or Goal Cage)!</span>
+                  <span id="poolLiveRtBadge" class="font-mono font-black tabular-nums px-2 py-0.5 rounded-lg shrink-0" style="background: rgba(0, 229, 255, 0.35); color: #ffffff;">0.00s</span>
+                </div>
+                <div id="poolRevealBanner" class="hidden pointer-events-none absolute top-14 left-3 right-3 z-10 flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black border backdrop-blur-md" style="background: rgba(0, 230, 118, 0.22); color: #dcfce7; border-color: rgba(0, 230, 118, 0.55);">
+                  <span>3s Reveal</span>
+                  <span id="revealTimerText" class="font-mono tabular-nums font-black shrink-0" style="color: #00e676;">0.0s / 3.0s</span>
                 </div>
                 <canvas id="poolCanvas" class="pool-canvas cursor-pointer"></canvas>
                 <!-- Celebration Confetti/Splash Overlay Canvas + Floating XP Popup -->
@@ -2598,6 +2594,11 @@
         }
         refreshLiveAiStatusPill();
         refreshAuthBackendBanner();
+        // Immediately load all 250 server plays on boot so players never get stuck on 11 fallback drills!
+        await refreshServerDrills();
+        if (!state.currentDrillId || getAllDrillsForUser().length > 11) {
+          loadDrillIntoArena(getResumeDrillId());
+        }
         return backendApiAvailable;
       }
     } catch (_) {}
@@ -3763,17 +3764,16 @@
   };
 
   function getBlindTitleForDrill(drill) {
-    if (!drill) return "Match Possession Read";
-    if (drill.blindTitle) return drill.blindTitle;
-    const src = String(drill.source || "Match Film").split("—")[0].trim();
+    if (!drill) return "Tactical Read";
     const cat = ({
-      "6-on-5": "6-on-5 Possession",
-      "5-on-6": "5-on-6 Defense Read",
-      "half-court": drill.side === "defense" ? "Half-Court Defense Read" : "Half-Court Possession",
-      "transition": drill.side === "defense" ? "Transition Defense Read" : "Transition Read"
-    })[drill.category] || (drill.side === "defense" ? "Defensive Read" : "Offensive Read");
-    const meta = getDrillVideoMeta(drill);
-    return `${src} — ${cat} (${formatTimecode(meta.freezeSec)})`;
+      "6-on-5": "6-on-5 Powerplay",
+      "5-on-6": "5-on-6 Man-Down",
+      "half-court": drill.side === "defense" ? "6-on-6 Defense" : "6-on-6 Offense",
+      "transition": drill.side === "defense" ? "Transition Defense" : "Counterattack"
+    })[drill.category] || (drill.side === "defense" ? "Defense Read" : "Offense Read");
+    const list = getFilteredDrills();
+    const num = Math.max(1, list.findIndex(x => x.id === drill.id) + 1);
+    return `${cat} · Play #${num}`;
   }
 
   function getNeutralCategoryLabel(drill) {
@@ -4394,16 +4394,19 @@
   function updateTrainStepVisibility() {
     const idleCta = document.getElementById("trainIdleCta");
     const bigBtn = document.getElementById("bigPlayCtaBtn");
+    const centerPlay = document.getElementById("poolCenterPlayOverlay");
     const overlay = document.getElementById("poolQuestionOverlay");
     const s1 = document.getElementById("step1Wrap");
     const s2 = document.getElementById("step2Wrap");
     const rat = document.getElementById("rationaleDetailsWrap");
     if (!idleCta || !s1 || !s2) return;
 
-    const isIdleOrBuildup = state.phase === "idle" || state.phase === "buildup";
+    const isIdle = state.phase === "idle";
+    const isIdleOrBuildup = isIdle || state.phase === "buildup";
     const isOccluded = state.phase === "occluded";
     const hasCapPick = Boolean(state.selectedTargetId);
 
+    if (centerPlay) centerPlay.classList.toggle("hidden", !isIdle);
     idleCta.classList.toggle("hidden", !isIdleOrBuildup);
     if (bigBtn) {
       bigBtn.classList.toggle("hidden", state.phase === "buildup");
@@ -4815,6 +4818,7 @@
   }
 
   document.getElementById("bigPlayCtaBtn")?.addEventListener("click", startBuildupAnimation);
+  document.getElementById("poolBigCenterPlayBtn")?.addEventListener("click", startBuildupAnimation);
   document.getElementById("step1ChangePickBtn")?.addEventListener("click", () => {
     if (isCurrentDrillRevealed()) return;
     state.selectedTargetId = null;
