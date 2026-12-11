@@ -1,0 +1,1822 @@
+/* ==========================================================================
+   goWaterPolo IQ — Clean-Sheet Mobile & iPad-First App Engine
+   ========================================================================== */
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+  const KEYS = {
+    theme: "gowaterpoloiq_theme_v1",
+    sfx: "gowaterpoloiq_sfx_v1",
+    gamify: "gowaterpoloiq_gamify_v1",
+    completed: "gowaterpoloiq_completed_plays_v1",
+    lastDrill: "gowaterpoloiq_last_drill_v1",
+    pbNotes: "gowaterpoloiq_pb_notes_v1",
+    onboard: "gowaterpoloiq_onboard_v3",
+    tours: "gowaterpoloiq_tours_v3"
+  };
+
+  const RANKS = [
+    { lvl: 1, name: "Rookie", min: 0 },
+    { lvl: 2, name: "Club", min: 150 },
+    { lvl: 3, name: "Varsity", min: 400 },
+    { lvl: 4, name: "All-CIF", min: 800 },
+    { lvl: 5, name: "D1 Commit", min: 1400 },
+    { lvl: 6, name: "Olympian", min: 2200 }
+  ];
+
+  const ACCENTS = ["#00d4ff", "#a855f7", "#ffb300", "#00e676", "#ff4757", "#38bdf8"];
+  const BEAT_COLORS = { 1: "#00d4ff", 2: "#00e676", 3: "#ffb300", 4: "#a855f7" };
+
+  const app = {
+    view: "play",
+    drills: [],
+    filter: "all",
+    curId: null,
+    phase: "idle", // idle | buildup | occluded | chain_anim | wrong_reveal | reveal | complete
+    animProgress: 0,
+    raf: null,
+    rtTimer: null,
+    occludeAt: 0,
+    lockedMs: null,
+    chainIdx: 0,
+    selectedId: null,
+    wrongId: null,
+    hoveredId: null,
+    shuffledWhy: null,
+    stageMode: "pool",
+    sfx: localStorage.getItem(KEYS.sfx) !== "0",
+    gamify: { xp: 0, streak: 0, bestStreak: 0 },
+    token: "",
+    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, zbSpot: "O2", zbHand: "right" },
+    lb: { mode: "correct", category: "all" },
+    film: { timeline: null, activeIdx: 0 },
+    wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null },
+    teams: { list: [], activeId: null }
+  };
+
+  try {
+    app.gamify = { ...app.gamify, ...(JSON.parse(localStorage.getItem(KEYS.gamify) || "{}") || {}) };
+  } catch (_) {}
+
+  // ---------- TOAST ----------
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+  }
+
+  // ---------- THEME & SOUND ----------
+  function applyTheme(t) {
+    const mode = t === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", mode);
+    try { localStorage.setItem(KEYS.theme, mode); } catch (_) {}
+    $("sunSvg")?.classList.toggle("hidden", mode !== "dark");
+    $("moonSvg")?.classList.toggle("hidden", mode !== "light");
+    renderCurrentViewCanvases();
+  }
+  $("themeBtn")?.addEventListener("click", () => {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+  });
+
+  function updateSfxUi() {
+    $("sfxOnSvg")?.classList.toggle("hidden", !app.sfx);
+    $("sfxOffSvg")?.classList.toggle("hidden", app.sfx);
+  }
+  $("sfxBtn")?.addEventListener("click", () => {
+    app.sfx = !app.sfx;
+    try { localStorage.setItem(KEYS.sfx, app.sfx ? "1" : "0"); } catch (_) {}
+    updateSfxUi();
+    toast(app.sfx ? "Sound ON" : "Sound Muted");
+  });
+
+  function playSfx(kind) {
+    if (!app.sfx) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = playSfx._c || (playSfx._c = new AC());
+      if (ctx.state === "suspended") ctx.resume();
+      const now = ctx.currentTime;
+      const notes = kind === "win" ? [523.25, 659.25, 783.99, 1046.5] : [210, 165];
+      notes.forEach((f, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = kind === "win" ? "triangle" : "sawtooth";
+        o.frequency.setValueAtTime(f, now + i * 0.075);
+        g.gain.setValueAtTime(kind === "win" ? 0.12 : 0.08, now + i * 0.075);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.075 + 0.24);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(now + i * 0.075); o.stop(now + i * 0.075 + 0.25);
+      });
+    } catch (_) {}
+  }
+
+  // ---------- GAMIFICATION HUD ----------
+  function updateHud() {
+    let rank = RANKS[0];
+    for (const r of RANKS) if (app.gamify.xp >= r.min) rank = r;
+    $("hudLevelPill").textContent = `LVL ${rank.lvl} · ${app.gamify.xp} XP`;
+    $("hudStreakVal").textContent = String(app.gamify.streak);
+    $("hudStreakPill").classList.toggle("streak-hot", app.gamify.streak >= 3);
+  }
+  function saveGamify() {
+    try { localStorage.setItem(KEYS.gamify, JSON.stringify(app.gamify)); } catch (_) {}
+  }
+
+  // ---------- COMPLETED PLAYS MEMORY ----------
+  function getCompletedMap() {
+    try { return JSON.parse(localStorage.getItem(KEYS.completed) || "{}") || {}; } catch (_) { return {}; }
+  }
+  function markCompleted(id, score, ok) {
+    try {
+      const m = getCompletedMap();
+      const prev = m[id] || {};
+      m[id] = { done: true, best: Math.max(prev.best || 0, score), ok: Boolean(prev.ok || ok), ts: Date.now() };
+      localStorage.setItem(KEYS.completed, JSON.stringify(m));
+    } catch (_) {}
+    updatePlayProgressUi();
+  }
+  function updatePlayProgressUi() {
+    const m = getCompletedMap();
+    const total = app.drills.length || 250;
+    const done = app.drills.filter(d => m[d.id]?.done).length;
+    $("playDoneCount").textContent = `${done} / ${total}`;
+    $("playProgressFill").style.width = `${Math.max(2, Math.round((done / Math.max(1, total)) * 100))}%`;
+    const cur = getCurDrill();
+    $("hudDoneChip")?.classList.toggle("hidden", !(cur && m[cur.id]?.done));
+  }
+
+  // ---------- SHARED 2D WATER POLO POOL ENGINE ----------
+  function getPoolPalette() {
+    const light = document.documentElement.getAttribute("data-theme") === "light";
+    return light ? {
+      w1: "#0c87c4", w2: "#086da3", lane: "rgba(255,255,255,0.22)",
+      line2m: "#ef4444", line5m: "#facc15", line6m: "rgba(255,255,255,0.45)",
+      offFill: "#ffffff", offStroke: "#0f172a", offText: "#0f172a",
+      defFill: "#1e3a8a", defStroke: "#93c5fd", defText: "#ffffff",
+      gkFill: "#dc2626", gkStroke: "#fecaca", ballFill: "#facc15", ballStroke: "#713f12"
+    } : {
+      w1: "#0b4f7c", w2: "#073454", lane: "rgba(186,230,253,0.16)",
+      line2m: "#ff4757", line5m: "#facc15", line6m: "rgba(226,232,240,0.34)",
+      offFill: "#f8fafc", offStroke: "#0f172a", offText: "#0f172a",
+      defFill: "#1d4ed8", defStroke: "#93c5fd", defText: "#ffffff",
+      gkFill: "#dc2626", gkStroke: "#fca5a5", ballFill: "#facc15", ballStroke: "#422006"
+    };
+  }
+
+  function sizeCanvas(canvas, ratio = 0.68) {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(300, Math.round(r.width || 680));
+    const h = Math.round(w * ratio);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    return { w, h, dpr };
+  }
+
+  function drawPoolBase(ctx, w, h, dpr, pal) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, pal.w1); g.addColorStop(1, pal.w2);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    const padX = w * 0.03, padY = h * 0.04, pw = w - padX * 2, ph = h - padY * 2;
+    const toX = lx => padX + (lx / 100) * pw;
+    const toY = ly => padY + (ly / 68) * ph;
+
+    // Subtle water lanes
+    ctx.strokeStyle = pal.lane; ctx.lineWidth = 1;
+    for (let x = 20; x <= 80; x += 15) {
+      ctx.beginPath(); ctx.moveTo(toX(x), padY); ctx.lineTo(toX(x), padY + ph); ctx.stroke();
+    }
+
+    // Pool perimeter
+    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 2;
+    ctx.strokeRect(padX, padY, pw, ph);
+
+    // 2m (red), 5m (yellow), 6m (white dashed)
+    const drawLine = (ly, col, dash, lbl) => {
+      ctx.save();
+      ctx.strokeStyle = col; ctx.lineWidth = 2;
+      if (dash) ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(padX, toY(ly)); ctx.lineTo(padX + pw, toY(ly)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.font = "800 10px Nunito, sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(lbl, padX + 6, toY(ly) - 4);
+      ctx.restore();
+    };
+    drawLine(14, pal.line2m, [6, 5], "2M");
+    drawLine(30, pal.line5m, [8, 5], "5M");
+    drawLine(37, pal.line6m, [4, 6], "6M");
+
+    // Goal Cage (x: 40..60, y: 2..8.5)
+    const gx1 = toX(40), gx2 = toX(60), gy1 = toY(1.5), gy2 = toY(8.5);
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fillRect(gx1, gy1, gx2 - gx1, gy2 - gy1);
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+    ctx.strokeRect(gx1, gy1, gx2 - gx1, gy2 - gy1);
+
+    ctx.restore();
+    return { padX, padY, pw, ph, toX, toY };
+  }
+
+  function drawArrow(ctx, x1, y1, x2, y2, color, dashed = false) {
+    ctx.save();
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3; ctx.lineCap = "round";
+    if (dashed) ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.setLineDash([]);
+    const a = Math.atan2(y2 - y1, x2 - x1), hl = 10;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - hl * Math.cos(a - Math.PI / 6), y2 - hl * Math.sin(a - Math.PI / 6));
+    ctx.lineTo(x2 - hl * Math.cos(a + Math.PI / 6), y2 - hl * Math.sin(a + Math.PI / 6));
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function interpPlayers(a, b, t) {
+    const et = ease(Math.max(0, Math.min(1, t)));
+    return (a || []).map((p, i) => {
+      const q = (b || [])[i] || p;
+      return { ...p, x: lerp(p.x, q.x, et), y: lerp(p.y, q.y, et) };
+    });
+  }
+
+  function computeBallPos(players, events, t) {
+    let pos = { x: 50, y: 34, pump: false, shotImpact: false };
+    const find = id => (players || []).find(p => p.id === id) || (players || [])[0];
+    (events || []).forEach(ev => {
+      if (t >= ev.t) {
+        if (ev.holder) {
+          const p = find(ev.holder);
+          if (p) pos = { x: p.x + 2.4, y: p.y - 2.2, pump: !!ev.pump, shotImpact: false };
+        } else if (ev.from) {
+          const lt = Math.max(0, Math.min(1, (t - ev.t) / Math.max(0.01, ev.duration || 0.28)));
+          const pf = find(ev.from), dst = ev.toPoint || find(ev.to);
+          if (pf && dst) {
+            pos = {
+              x: lerp(pf.x, dst.x, lt),
+              y: lerp(pf.y, dst.y, lt) - Math.sin(lt * Math.PI) * (ev.isShot ? 1.5 : 2.8),
+              pump: false,
+              shotImpact: Boolean(ev.isShot && lt >= 0.9)
+            };
+          }
+        }
+      }
+    });
+    return pos;
+  }
+
+  // ---------- NAVIGATION (BOTTOM TAB BAR) ----------
+  function switchView(view) {
+    if (tour.active) closeTour();
+    stopPlayAnim();
+    stopPbAnim();
+    stopWbAnim();
+    // Stop any embedded video when switching away from Play or Film
+    if (app.view === "play" && view !== "play") $("splitYtIframe").src = "about:blank";
+    app.view = view;
+    ["play", "playbook", "ranks", "film", "coach"].forEach(v => {
+      $(`view-${v}`)?.classList.toggle("hidden", v !== view);
+    });
+    document.querySelectorAll(".bnav-btn").forEach(b => {
+      b.setAttribute("data-active", b.getAttribute("data-view") === view ? "true" : "false");
+    });
+    if (view === "play") renderPlayCanvas();
+    else if (view === "playbook") initPlaybook();
+    else if (view === "ranks") renderRanks();
+    else if (view === "film") renderFilmBoard();
+    else if (view === "coach") { renderWbCanvas(); loadTeams(); }
+
+    // First-visit interactive spotlight tour per screen
+    try {
+      const seen = JSON.parse(localStorage.getItem(KEYS.tours) || "{}") || {};
+      if (localStorage.getItem(KEYS.onboard) && !seen[view]) {
+        setTimeout(() => { if (app.view === view) startTour(view, false); }, 300);
+      }
+    } catch (_) {}
+  }
+
+  document.querySelectorAll(".bnav-btn").forEach(b => {
+    b.addEventListener("click", () => switchView(b.getAttribute("data-view")));
+  });
+
+  function renderCurrentViewCanvases() {
+    if (app.view === "play") renderPlayCanvas();
+    else if (app.view === "playbook") { renderPbCanvas(); renderZbCanvas(); }
+    else if (app.view === "film") renderFilmBoard();
+    else if (app.view === "coach") renderWbCanvas();
+  }
+
+  // =========================================================================
+  // SCREEN 1: PLAY (250 PLAYS + MULTI-CLICK CHAINS + TAPPABLE GOAL + FX)
+  // =========================================================================
+  function getFilteredDrills() {
+    const m = getCompletedMap();
+    let list = app.drills;
+    if (app.filter === "unplayed") {
+      const u = list.filter(d => !m[d.id]?.done);
+      return u.length ? u : list;
+    }
+    if (app.filter === "offense") return list.filter(d => d.side !== "defense");
+    if (app.filter === "defense") return list.filter(d => d.side === "defense");
+    if (app.filter !== "all") return list.filter(d => d.category === app.filter);
+    return list;
+  }
+
+  function getCurDrill() {
+    return app.drills.find(d => d.id === app.curId) || app.drills[0] || null;
+  }
+
+  function stopPlayAnim() {
+    if (app.raf) cancelAnimationFrame(app.raf);
+    app.raf = null;
+    clearInterval(app.rtTimer);
+    app.rtTimer = null;
+  }
+
+  function buildShuffledWhy(d) {
+    const base = (d.defenseOptions || []).map(o => ({ ...o }));
+    for (let i = base.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = base[i]; base[i] = base[j]; base[j] = tmp;
+    }
+    return base;
+  }
+
+  function loadPlay(drillId) {
+    stopPlayAnim();
+    app.curId = drillId;
+    try { localStorage.setItem(KEYS.lastDrill, drillId); } catch (_) {}
+    const d = getCurDrill();
+    if (!d) return;
+
+    app.phase = "idle";
+    app.animProgress = 0;
+    app.chainIdx = 0;
+    app.selectedId = null;
+    app.wrongId = null;
+    app.lockedMs = null;
+    app.shuffledWhy = buildShuffledWhy(d);
+
+    const isDef = d.side === "defense";
+    $("hudSideChip").textContent = isDef ? "DEFENSE" : "OFFENSE";
+    $("hudSideChip").style.background = isDef ? "var(--warning)" : "var(--primary)";
+    $("hudCatChip").textContent = ({ "6-on-5": "6-on-5", "5-on-6": "5-on-6", "half-court": "6-on-6", "transition": "Counter" })[d.category] || d.category;
+    $("hudClockChip").textContent = `:${String(d.shotClockStart || 17).padStart(2, "0")}`;
+    $("hudSpeedChip").textContent = "0.00s";
+
+    // Only show Split Video toggle for real AI-parsed YouTube clips!
+    const hasRealVideo = Boolean(d.aiMode === "live-gemini" || String(d.aiMode || "").startsWith("cached-"));
+    $("videoModeWrap").classList.toggle("hidden", !hasRealVideo);
+    if (!hasRealVideo) {
+      app.stageMode = "pool";
+      $("splitVideoBox").classList.add("hidden");
+      $("splitYtIframe").src = "about:blank";
+    }
+
+    $("conceptCard").classList.add("hidden");
+    $("reveal3sBtn").disabled = true;
+    updatePlayProgressUi();
+    updatePlayOverlayUi();
+    renderPlayCanvas();
+  }
+
+  function updatePlayOverlayUi() {
+    const isIdle = app.phase === "idle";
+    const isOcc = app.phase === "occluded";
+    $("centerPlayOverlay").classList.toggle("hidden", !isIdle);
+    $("questionSheet").classList.toggle("hidden", !isOcc);
+    $("qStep1").classList.toggle("hidden", !(isOcc && !app.selectedId));
+    $("qStep2").classList.toggle("hidden", !(isOcc && app.selectedId));
+  }
+
+  function renderPlayOptions() {
+    const d = getCurDrill();
+    if (!d) return;
+    const isDef = d.side === "defense";
+    const activeChain = d.chainSteps?.[app.chainIdx];
+    $("qStep1Title").textContent = activeChain
+      ? activeChain.prompt
+      : (isDef ? "Tap the defender who must rotate" : "Tap the open player (or Goal Cage to shoot)");
+
+    const opts = (d.targetOptions || []).map(o => ({ ...o }));
+    if (!isDef && !opts.some(o => o.id === "GOAL")) opts.push({ id: "GOAL", label: "Goal Cage — Shoot" });
+    $("qCapGrid").innerHTML = opts.map((o, i) => `
+      <button type="button" data-cap="${esc(o.id)}" class="answer-tile" style="border-left-color:${ACCENTS[i % ACCENTS.length]};min-height:46px;padding:8px 10px;font-size:14px;">
+        ${esc(o.label.split("—")[0].trim())}
+      </button>
+    `).join("");
+    $("qCapGrid").querySelectorAll("[data-cap]").forEach(b => b.addEventListener("click", () => handleCapPick(b.getAttribute("data-cap"))));
+
+    $("qWhyGrid").innerHTML = (app.shuffledWhy || []).map((o, i) => `
+      <button type="button" data-why="${esc(o.id)}" class="answer-tile" style="border-left-color:${ACCENTS[i % ACCENTS.length]};">
+        ${esc(o.label)}
+      </button>
+    `).join("");
+    $("qWhyGrid").querySelectorAll("[data-why]").forEach(b => b.addEventListener("click", () => handleWhyPick(b.getAttribute("data-why"))));
+  }
+
+  function startBuildup() {
+    const d = getCurDrill();
+    if (!d) return;
+    stopPlayAnim();
+    app.phase = "buildup";
+    app.animProgress = 0;
+    app.chainIdx = 0;
+    app.selectedId = null;
+    app.wrongId = null;
+    app.lockedMs = null;
+    $("conceptCard").classList.add("hidden");
+    $("reveal3sBtn").disabled = true;
+    updatePlayOverlayUi();
+    renderPlayCanvas();
+
+    const durMs = (d.buildup?.duration || 2.5) * 1000;
+    let t0 = null;
+    function step(now) {
+      if (app.phase !== "buildup") return;
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / durMs);
+      app.animProgress = t;
+      $("hudClockChip").textContent = `:${String(Math.round(lerp(d.shotClockStart || 17, d.shotClockFreeze || 14, t))).padStart(2, "0")}`;
+      renderPlayCanvas();
+      if (t < 1) app.raf = requestAnimationFrame(step);
+      else enterFreeze();
+    }
+    app.raf = requestAnimationFrame(step);
+  }
+
+  function enterFreeze() {
+    app.phase = "occluded";
+    app.occludeAt = performance.now();
+    renderPlayOptions();
+    updatePlayOverlayUi();
+    renderPlayCanvas();
+    clearInterval(app.rtTimer);
+    app.rtTimer = setInterval(() => {
+      if (app.lockedMs !== null) return;
+      $("hudSpeedChip").textContent = `${((performance.now() - app.occludeAt) / 1000).toFixed(2)}s`;
+    }, 40);
+  }
+
+  function lockSpeed() {
+    if (app.lockedMs !== null) return;
+    clearInterval(app.rtTimer);
+    app.lockedMs = Math.max(180, Math.round(performance.now() - app.occludeAt));
+    $("hudSpeedChip").textContent = `${(app.lockedMs / 1000).toFixed(2)}s`;
+  }
+
+  function animateChainNext(d, idx) {
+    stopPlayAnim();
+    app.phase = "chain_anim";
+    app.chainIdx = idx;
+    app.animProgress = 0;
+    updatePlayOverlayUi();
+    let t0 = null;
+    function step(now) {
+      if (app.phase !== "chain_anim") return;
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / 800);
+      app.animProgress = t;
+      renderPlayCanvas();
+      if (t < 1) app.raf = requestAnimationFrame(step);
+      else {
+        app.chainIdx = idx + 1;
+        app.phase = "occluded";
+        app.selectedId = null;
+        renderPlayOptions();
+        updatePlayOverlayUi();
+        renderPlayCanvas();
+      }
+    }
+    app.raf = requestAnimationFrame(step);
+  }
+
+  function handleCapPick(id) {
+    if (app.phase !== "occluded") return;
+    const d = getCurDrill();
+    if (!d) return;
+
+    // Multi-click chain play (Move 1 -> animate shift -> Move 2 Goal finish!)
+    if (Array.isArray(d.chainSteps) && d.chainSteps.length >= 2) {
+      const step = d.chainSteps[app.chainIdx];
+      if (step && app.chainIdx < d.chainSteps.length - 1) {
+        if (id === step.correctId) {
+          lockSpeed();
+          playSfx("win");
+          toast(`Move ${app.chainIdx + 1}/${d.chainSteps.length} right — defense shifted!`);
+          animateChainNext(d, app.chainIdx);
+          return;
+        }
+      } else if (step && app.chainIdx === d.chainSteps.length - 1) {
+        const matched = (step.correctId === "GOAL" && (id === "GOAL" || id === step.carrierId)) || id === step.correctId;
+        app.selectedId = matched ? d.correctTargetId : id;
+        $("qPickedLabel").textContent = id === "GOAL" ? "Goal Cage — Shoot" : id;
+        updatePlayOverlayUi();
+        renderPlayCanvas();
+        return;
+      }
+    }
+
+    lockSpeed();
+    const resolved = (id === "GOAL" && d.side !== "defense") ? d.ballCarrierAtFreeze : id;
+    app.selectedId = resolved;
+    const lbl = id === "GOAL" ? "Goal Cage — Shoot" : ((d.targetOptions || []).find(o => o.id === resolved)?.label || resolved);
+    $("qPickedLabel").textContent = lbl;
+    updatePlayOverlayUi();
+    renderPlayCanvas();
+  }
+
+  function handleWhyPick(whyId) {
+    const d = getCurDrill();
+    if (!d || !app.selectedId) return;
+    const tOk = app.selectedId === d.correctTargetId;
+    const dOk = whyId === d.correctDefenseId;
+    const rtMs = app.lockedMs || 1800;
+    const score = (tOk ? 50 : 0) + (dOk ? 50 : 0);
+
+    markCompleted(d.id, score, tOk && dOk);
+    // Log attempt to server silently if online
+    fetch("/api/attempts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(app.token ? { Authorization: `Bearer ${app.token}` } : {}) },
+      body: JSON.stringify({ mode: "Play", category: d.pillar || d.category, clipId: d.id, clipTitle: d.title, score, correct: tOk && dOk, reactionMs: rtMs })
+    }).catch(() => {});
+
+    // Gamified FX + XP + Streak + Sound
+    const stage = $("poolStage");
+    if (tOk && dOk) {
+      app.gamify.streak += 1;
+      app.gamify.bestStreak = Math.max(app.gamify.bestStreak, app.gamify.streak);
+      const earned = app.gamify.streak >= 3 ? 75 : 50;
+      app.gamify.xp += earned;
+      saveGamify(); updateHud();
+      playSfx("win");
+      fireConfetti();
+      popXp(app.gamify.streak >= 3 ? `+${earned} XP · ${app.gamify.streak}x STREAK` : `+${earned} XP`, true);
+      stage.classList.remove("anim-win"); void stage.offsetWidth; stage.classList.add("anim-win");
+    } else if (tOk) {
+      app.gamify.xp += 20; saveGamify(); updateHud();
+      playSfx("win");
+      popXp("+20 XP · RIGHT CAP", true);
+    } else {
+      app.gamify.streak = 0; saveGamify(); updateHud();
+      playSfx("miss");
+      popXp("TURNOVER", false);
+      stage.classList.remove("anim-shake"); void stage.offsetWidth; stage.classList.add("anim-shake");
+    }
+
+    // Populate Always-On Concept Card
+    const card = $("conceptCard");
+    card.className = `concept-card ${tOk && dOk ? "win" : "miss"}`;
+    $("conceptVerdictBadge").textContent = tOk && dOk ? "NICE READ · 100%" : (tOk ? "RIGHT CAP · CHECK WHY" : "TURNOVER");
+    $("conceptVerdictBadge").style.background = tOk && dOk ? "var(--success)" : (tOk ? "var(--warning)" : "var(--error)");
+    $("conceptVerdictBadge").style.color = tOk ? "#031522" : "#ffffff";
+    $("conceptSpeedBadge").textContent = `${(rtMs / 1000).toFixed(2)}s`;
+
+    if (!tOk) {
+      $("conceptWrongBox").classList.remove("hidden");
+      $("conceptWrongText").textContent = d.wrongReasons?.[app.selectedId] || "That pass/shot is covered by the defender — see why the open read works below.";
+    } else {
+      $("conceptWrongBox").classList.add("hidden");
+    }
+    $("conceptNameText").textContent = d.conceptName || d.title;
+    $("conceptWhyText").textContent = d.whyExplanation || d.actualPlaySummary || "";
+    $("conceptKeyText").textContent = d.coachingNote ? `Pool Key: ${d.coachingNote}` : "";
+
+    $("reveal3sBtn").disabled = false;
+    if (!tOk) startWrongAnim(app.selectedId);
+    else startReveal3s();
+  }
+
+  function startWrongAnim(wrongId) {
+    stopPlayAnim();
+    app.phase = "wrong_reveal";
+    app.wrongId = wrongId;
+    app.animProgress = 0;
+    updatePlayOverlayUi();
+    let t0 = null;
+    function step(now) {
+      if (app.phase !== "wrong_reveal") return;
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / 1200);
+      app.animProgress = t;
+      renderPlayCanvas();
+      if (t < 1) app.raf = requestAnimationFrame(step);
+    }
+    app.raf = requestAnimationFrame(step);
+  }
+
+  function startReveal3s() {
+    stopPlayAnim();
+    app.phase = "reveal";
+    app.animProgress = 0;
+    updatePlayOverlayUi();
+    let t0 = null;
+    function step(now) {
+      if (app.phase !== "reveal") return;
+      if (t0 === null) t0 = now;
+      const t = Math.min(1, (now - t0) / 2600);
+      app.animProgress = t;
+      renderPlayCanvas();
+      if (t < 1) app.raf = requestAnimationFrame(step);
+      else { app.phase = "complete"; renderPlayCanvas(); }
+    }
+    app.raf = requestAnimationFrame(step);
+  }
+
+  function fireConfetti() {
+    const c = $("fxCanvas");
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const ctx = c.getContext("2d");
+    const parts = Array.from({ length: 44 }, () => {
+      const a = Math.random() * Math.PI * 2, s = 2.6 + Math.random() * 5.8;
+      return { x: r.width / 2, y: r.height * 0.36, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, sz: 5 + Math.random() * 5, col: ACCENTS[Math.floor(Math.random() * ACCENTS.length)], life: 1 };
+    });
+    function tick() {
+      ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
+      let alive = false;
+      for (const p of parts) {
+        p.x += p.vx; p.y += p.vy; p.vy += 0.17; p.life -= 0.022;
+        if (p.life > 0) { alive = true; ctx.globalAlpha = p.life; ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, p.sz, p.sz * 0.65); }
+      }
+      ctx.restore();
+      if (alive) requestAnimationFrame(tick);
+      else ctx.clearRect(0, 0, c.width, c.height);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function popXp(txt, good) {
+    const layer = $("xpPopLayer");
+    if (!layer) return;
+    const el = document.createElement("div");
+    el.className = "xp-pop";
+    el.style.background = good ? "var(--success)" : "var(--error)";
+    el.style.color = good ? "#031a0d" : "#ffffff";
+    el.textContent = txt;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1450);
+  }
+
+  function renderPlayCanvas() {
+    const canvas = $("poolCanvas");
+    const d = getCurDrill();
+    if (!canvas || !d?.buildup) return;
+    const ctx = canvas.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(canvas, 0.66);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(13, Math.min(18, geom.pw * 0.026));
+
+    let off, def, ball;
+    if (app.phase === "idle") {
+      off = d.buildup.offenseStart; def = d.buildup.defenseStart;
+      ball = computeBallPos(off, d.buildup.ballEvents, 0);
+    } else if (app.phase === "buildup") {
+      off = interpPlayers(d.buildup.offenseStart, d.buildup.offenseFreeze, app.animProgress);
+      def = interpPlayers(d.buildup.defenseStart, d.buildup.defenseFreeze, app.animProgress);
+      ball = computeBallPos(off, d.buildup.ballEvents, app.animProgress);
+    } else if (app.phase === "chain_anim" && d.chainSteps?.[app.chainIdx]) {
+      const st = d.chainSteps[app.chainIdx];
+      off = interpPlayers(st.offenseStart, st.offenseAfter, app.animProgress);
+      def = interpPlayers(st.defenseStart, st.defenseAfter, app.animProgress);
+      const pf = off.find(p => p.id === st.carrierId) || off[0];
+      const pt = st.passEvent?.to ? (off.find(p => p.id === st.passEvent.to) || off[0]) : (st.shotPoint || { x: 50, y: 6.5 });
+      ball = { x: lerp(pf.x, pt.x, ease(app.animProgress)), y: lerp(pf.y, pt.y, ease(app.animProgress)) - Math.sin(app.animProgress * Math.PI) * 2.5 };
+    } else if (app.phase === "occluded") {
+      const st = d.chainSteps?.[app.chainIdx];
+      off = st ? st.offenseStart : d.buildup.offenseFreeze;
+      def = st ? st.defenseStart : d.buildup.defenseFreeze;
+      const car = off.find(p => p.id === (st ? st.carrierId : d.ballCarrierAtFreeze)) || off[0];
+      ball = { x: car.x + 2.4, y: car.y - 2.2 };
+    } else if (app.phase === "wrong_reveal") {
+      off = d.buildup.offenseFreeze; def = d.buildup.defenseFreeze;
+      const car = off.find(p => p.id === d.ballCarrierAtFreeze) || off[0];
+      const tgt = off.find(p => p.id === app.wrongId) || { x: 50, y: 12 };
+      const ix = lerp(car.x, tgt.x, 0.72), iy = lerp(car.y, tgt.y, 0.72);
+      ball = { x: lerp(car.x, ix, ease(Math.min(1, app.animProgress * 1.3))), y: lerp(car.y, iy, ease(Math.min(1, app.animProgress * 1.3))) };
+    } else {
+      const rt = app.phase === "complete" ? 1 : app.animProgress;
+      off = interpPlayers(d.buildup.offenseFreeze, d.reveal.offenseEnd, rt);
+      def = interpPlayers(d.buildup.defenseFreeze, d.reveal.defenseEnd, rt);
+      ball = computeBallPos(off, d.reveal.ballEvents, rt);
+    }
+
+    renderPlayCanvas._hits = [];
+    ctx.save(); ctx.scale(dpr, dpr);
+    const isDef = d.side === "defense";
+
+    // Tappable Goal Cage hitbox on offense
+    if (!isDef && app.phase === "occluded") {
+      const gx1 = geom.toX(38), gx2 = geom.toX(62), gy1 = geom.toY(1.5), gy2 = geom.toY(11);
+      const hov = app.hoveredId === "GOAL";
+      const wantShoot = d.chainSteps?.[app.chainIdx]?.correctId === "GOAL";
+      renderPlayCanvas._hits.push({ id: "GOAL", rect: true, x1: gx1 - 6, y1: gy1 - 6, x2: gx2 + 6, y2: gy2 + 6 });
+      ctx.beginPath(); ctx.roundRect(gx1, gy1, gx2 - gx1, gy2 - gy1, 8);
+      ctx.fillStyle = hov || wantShoot ? "rgba(0,212,255,0.22)" : "rgba(255,255,255,0.06)"; ctx.fill();
+      ctx.strokeStyle = hov || wantShoot ? "#00d4ff" : "rgba(255,255,255,0.45)"; ctx.lineWidth = hov || wantShoot ? 3 : 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("SHOOT", (gx1 + gx2) / 2, gy2 + 14);
+    }
+
+    // GK
+    const gkX = geom.toX(50 + (ball.x - 50) * 0.14), gkY = geom.toY(8.5);
+    if (isDef && app.phase === "occluded") renderPlayCanvas._hits.push({ id: "GK", x: gkX, y: gkY, r: capR + 10 });
+    ctx.beginPath(); ctx.arc(gkX, gkY, capR * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("GK", gkX, gkY);
+
+    // Defense
+    def.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      if (isDef && app.phase === "occluded") renderPlayCanvas._hits.push({ id: p.id, x: cx, y: cy, r: capR + 12 });
+      if (isDef && app.phase === "occluded") {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = app.hoveredId === p.id ? "#00d4ff" : "rgba(250,204,21,0.55)"; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.fillStyle = pal.defText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Offense
+    const carId = d.chainSteps?.[app.chainIdx]?.carrierId || d.ballCarrierAtFreeze;
+    off.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      if (!isDef && app.phase === "occluded") {
+        renderPlayCanvas._hits.push({ id: p.id, x: cx, y: cy, r: capR + 12 });
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = app.hoveredId === p.id ? "#00d4ff" : "rgba(255,255,255,0.55)"; ctx.lineWidth = app.hoveredId === p.id ? 3.5 : 2; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offFill; ctx.fill();
+      ctx.strokeStyle = p.id === carId ? "#facc15" : pal.offStroke; ctx.lineWidth = p.id === carId ? 3.5 : 2.2; ctx.stroke();
+      ctx.fillStyle = pal.offText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Ball
+    ctx.beginPath(); ctx.arc(geom.toX(ball.x), geom.toY(ball.y), Math.max(7, capR * 0.46), 0, Math.PI * 2);
+    ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+
+  $("poolCanvas").addEventListener("pointermove", (e) => {
+    if (app.phase !== "occluded") return;
+    const r = $("poolCanvas").getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const hit = (renderPlayCanvas._hits || []).find(h => h.rect ? (x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2) : Math.hypot(h.x - x, h.y - y) <= h.r);
+    const nid = hit ? hit.id : null;
+    if (nid !== app.hoveredId) { app.hoveredId = nid; renderPlayCanvas(); }
+  });
+  $("poolCanvas").addEventListener("click", (e) => {
+    if (app.phase === "idle") { startBuildup(); return; }
+    if (app.phase !== "occluded") return;
+    const r = $("poolCanvas").getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const hit = (renderPlayCanvas._hits || []).find(h => h.rect ? (x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2) : Math.hypot(h.x - x, h.y - y) <= h.r + 4);
+    if (hit) handleCapPick(hit.id);
+  });
+
+  function goRelativePlay(delta) {
+    const list = getFilteredDrills();
+    if (!list.length) return;
+    const idx = list.findIndex(d => d.id === app.curId);
+    const nextIdx = (idx < 0 ? 0 : (idx + delta + list.length) % list.length);
+    loadPlay(list[nextIdx].id);
+  }
+
+  $("centerPlayBtn").addEventListener("click", startBuildup);
+  $("replayPlayBtn").addEventListener("click", startBuildup);
+  $("reveal3sBtn").addEventListener("click", startReveal3s);
+  $("prevPlayBtn").addEventListener("click", () => goRelativePlay(-1));
+  $("nextPlayBtn").addEventListener("click", () => goRelativePlay(1));
+  $("conceptNextBtn").addEventListener("click", () => goRelativePlay(1));
+  $("qChangePickBtn").addEventListener("click", () => { app.selectedId = null; updatePlayOverlayUi(); });
+  $("shuffleBtn").addEventListener("click", () => {
+    const list = getFilteredDrills();
+    if (!list.length) return;
+    loadPlay(list[Math.floor(Math.random() * list.length)].id);
+  });
+
+  // Filter Sheet
+  $("openFilterBtn").addEventListener("click", () => $("filterModal").classList.remove("hidden"));
+  $("closeFilterBtn").addEventListener("click", () => $("filterModal").classList.add("hidden"));
+  $("filterModal").addEventListener("click", (e) => { if (e.target === $("filterModal")) $("filterModal").classList.add("hidden"); });
+  document.querySelectorAll(".flt-opt").forEach(btn => btn.addEventListener("click", () => {
+    app.filter = btn.getAttribute("data-flt");
+    $("activeFilterLabel").textContent = btn.textContent;
+    document.querySelectorAll(".flt-opt").forEach(b => b.className = b === btn ? "btn-3d sm primary flt-opt" : "btn-3d sm ghost flt-opt");
+    $("filterModal").classList.add("hidden");
+    const list = getFilteredDrills();
+    if (list.length) loadPlay(list[0].id);
+  }));
+
+  // =========================================================================
+  // SCREEN 2: PLAYBOOK & INTERACTIVE ZONE-BLOCKING LAB
+  // =========================================================================
+  function stopPbAnim() {
+    app.pb.playing = false;
+    if (app.pb.raf) cancelAnimationFrame(app.pb.raf);
+    app.pb.raf = null;
+    $("pbPlaySeqLabel").textContent = "Animate";
+  }
+
+  async function initPlaybook(force = false) {
+    if (!app.pb.loaded || force) {
+      try {
+        const res = await fetch("/api/playbook");
+        const data = await res.json();
+        app.pb.plays = data.plays || [];
+        app.pb.techniques = data.techniques || [];
+        app.pb.loaded = true;
+      } catch (_) {}
+    }
+    if (app.pb.plays.length && !app.pb.plays.some(p => p.id === app.pb.activeId)) {
+      app.pb.activeId = app.pb.plays[0].id;
+    }
+    renderPbStrip();
+    renderPbActive();
+    renderZbCanvas();
+    renderTechGrid();
+  }
+
+  function getPbPlay() { return app.pb.plays.find(p => p.id === app.pb.activeId) || app.pb.plays[0] || null; }
+
+  function renderPbStrip() {
+    $("pbCardStrip").innerHTML = app.pb.plays.map(p => `
+      <button type="button" data-pb="${esc(p.id)}" class="pb-card ${p.id === app.pb.activeId ? "active" : ""}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+          <span class="hud-pill primary" style="height:26px;font-size:12px;padding:0 10px;">${esc(p.teamCallName)}</span>
+          <span style="font-size:12px;font-weight:800;color:var(--muted);">${esc(p.category)}</span>
+        </div>
+        <div style="font-size:15px;font-weight:900;line-height:1.25;">${esc(p.traditionalName)}</div>
+      </button>
+    `).join("");
+    $("pbCardStrip").querySelectorAll("[data-pb]").forEach(b => b.addEventListener("click", () => {
+      stopPbAnim();
+      app.pb.activeId = b.getAttribute("data-pb");
+      app.pb.stepIdx = 0;
+      app.pb.highlightId = null;
+      renderPbStrip(); renderPbActive();
+    }));
+  }
+
+  function renderPbCanvas(frame = null) {
+    const c = $("pbCanvas"), play = getPbPlay();
+    if (!c || !play || !play.steps?.length) return;
+    const st = play.steps[Math.min(app.pb.stepIdx, play.steps.length - 1)];
+    const ctx = c.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(c, 0.64);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(12, Math.min(16, geom.pw * 0.024));
+    const off = frame ? frame.off : (st.offense || []);
+    const def = frame ? frame.def : (st.defense || []);
+    const bp = frame?.bp || (() => { const car = off.find(p => p.id === st.ballHolder) || off[0]; return car ? { x: car.x + 2.4, y: car.y - 2.2 } : { x: 50, y: 30 }; })();
+
+    ctx.save(); ctx.scale(dpr, dpr);
+    if (!frame && st.passFrom && st.passTo) {
+      const a = off.find(p => p.id === st.passFrom), b = off.find(p => p.id === st.passTo);
+      if (a && b) drawArrow(ctx, geom.toX(a.x), geom.toY(a.y), geom.toX(b.x), geom.toY(b.y), "#facc15", true);
+    }
+    if (!frame && st.shotTo) {
+      const a = off.find(p => p.id === st.ballHolder) || off[0];
+      if (a) drawArrow(ctx, geom.toX(a.x), geom.toY(a.y), geom.toX(st.shotTo.x), geom.toY(st.shotTo.y), "#00e676", true);
+    }
+
+    const drawC = (id, num, x, y, fill, stroke, txt) => {
+      const cx = geom.toX(x), cy = geom.toY(y);
+      if (app.pb.highlightId === id) {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 3.5; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.fillStyle = txt; ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(num, cx, cy);
+    };
+    drawC("GK", "GK", 50, 8.5, pal.gkFill, pal.gkStroke, "#fff");
+    def.forEach(p => drawC(p.id, p.num, p.x, p.y, pal.defFill, pal.defStroke, pal.defText));
+    off.forEach(p => drawC(p.id, p.num, p.x, p.y, pal.offFill, p.id === st.ballHolder ? "#facc15" : pal.offStroke, pal.offText));
+    ctx.beginPath(); ctx.arc(geom.toX(bp.x), geom.toY(bp.y), 7, 0, Math.PI * 2);
+    ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderPbActive() {
+    const play = getPbPlay();
+    if (!play) return;
+    $("pbCallBadge").textContent = play.teamCallName;
+    $("pbCatBadge").textContent = play.category;
+    $("pbTradTitle").textContent = play.traditionalName;
+    $("pbDescText").textContent = play.overallDescription || "";
+    $("pbWhenText").textContent = play.whenToUse || "";
+    $("pbBestText").textContent = play.bestAgainst || "";
+    const notes = (() => { try { return JSON.parse(localStorage.getItem(KEYS.pbNotes) || "{}"); } catch (_) { return {}; } })();
+    $("pbNoteInput").value = notes[play.id] || "";
+
+    const steps = play.steps || [];
+    const st = steps[Math.min(app.pb.stepIdx, Math.max(0, steps.length - 1))];
+    $("pbStepHeading").textContent = st ? st.title : "Setup";
+    $("pbStepBody").textContent = st ? st.description : "";
+    $("pbStepDots").innerHTML = steps.map((_, i) => `
+      <button type="button" data-pbst="${i}" class="icon-btn" style="width:34px;height:34px;font-weight:900;${i === app.pb.stepIdx ? "background:var(--primary);color:var(--primary-fg);border-color:var(--primary);" : ""}">${i + 1}</button>
+    `).join("");
+    $("pbStepDots").querySelectorAll("[data-pbst]").forEach(b => b.addEventListener("click", () => {
+      stopPbAnim(); app.pb.stepIdx = Number(b.getAttribute("data-pbst")); renderPbActive();
+    }));
+    renderPbPositions();
+    renderPbCanvas();
+  }
+
+  function renderPbPositions() {
+    const play = getPbPlay();
+    if (!play) return;
+    const list = play.positionBreakdown?.[app.pb.side] || [];
+    if (!list.length) {
+      $("pbPosChips").innerHTML = "";
+      $("pbPosDetail").innerHTML = `<div style="color:var(--muted);">No ${app.pb.side} notes for this play yet.</div>`;
+      return;
+    }
+    if (!app.pb.highlightId || !list.some(x => x.id === app.pb.highlightId)) app.pb.highlightId = list[0].id;
+    $("pbPosChips").innerHTML = list.map(p => `
+      <button type="button" data-ppos="${esc(p.id)}" class="btn-3d sm ${p.id === app.pb.highlightId ? "primary" : "ghost"}">${esc(p.label)}</button>
+    `).join("");
+    $("pbPosChips").querySelectorAll("[data-ppos]").forEach(b => b.addEventListener("click", () => {
+      app.pb.highlightId = b.getAttribute("data-ppos"); renderPbPositions(); renderPbCanvas();
+    }));
+    const sel = list.find(x => x.id === app.pb.highlightId) || list[0];
+    $("pbPosDetail").innerHTML = `
+      <div style="font-size:17px;font-weight:900;color:var(--primary);margin-bottom:8px;">${esc(sel.label)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;font-size:14px;">
+        <div><strong style="color:var(--muted);display:block;font-size:12px;text-transform:uppercase;">Positioning</strong>${esc(sel.positioning)}</div>
+        <div><strong style="color:var(--muted);display:block;font-size:12px;text-transform:uppercase;">Assignment</strong>${esc(sel.assignment)}</div>
+        <div><strong style="color:var(--success);display:block;font-size:12px;text-transform:uppercase;">Key Technique</strong>${esc(sel.technique)}</div>
+      </div>
+    `;
+  }
+
+  // Interactive Zone-Blocking Canvas
+  const ZB_SPOTS = {
+    O1: { label: "#1 Left Wing", sx: 16, sy: 20, bx: 23, by: 18 },
+    O2: { label: "#2 Left Flat", sx: 30, sy: 36, bx: 34, by: 30 },
+    O3: { label: "#3 Point", sx: 50, sy: 44, bx: 50, by: 36 },
+    O4: { label: "#4 Right Flat", sx: 70, sy: 36, bx: 66, by: 30 },
+    O5: { label: "#5 Right Wing", sx: 84, sy: 20, bx: 77, by: 18 }
+  };
+
+  function renderZbCanvas() {
+    const c = $("zbCanvas");
+    if (!c) return;
+    const spot = ZB_SPOTS[app.pb.zbSpot] || ZB_SPOTS.O2;
+    const righty = app.pb.zbHand === "right";
+    const blockLeft = (app.pb.zbSpot === "O1" || app.pb.zbSpot === "O2") ? true : (app.pb.zbSpot === "O4" || app.pb.zbSpot === "O5") ? false : righty;
+    const arm = blockLeft ? "RIGHT ARM UP" : "LEFT ARM UP";
+
+    const ctx = c.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(c, 0.62);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    ctx.save(); ctx.scale(dpr, dpr);
+
+    const cone = (x1, x2, fill, stroke) => {
+      ctx.beginPath(); ctx.moveTo(geom.toX(spot.sx), geom.toY(spot.sy));
+      ctx.lineTo(geom.toX(x1), geom.toY(7)); ctx.lineTo(geom.toX(x2), geom.toY(7)); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke();
+    };
+    const bR = blockLeft ? [40, 50] : [50, 60];
+    const gR = blockLeft ? [50, 60] : [40, 50];
+    cone(bR[0], bR[1], "rgba(0,212,255,0.26)", "#00d4ff");
+    cone(gR[0], gR[1], "rgba(0,230,118,0.24)", "#00e676");
+
+    const gkX = blockLeft ? 54 : 46;
+    ctx.beginPath(); ctx.arc(geom.toX(gkX), geom.toY(9.5), 14, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = "#00e676"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("GK", geom.toX(gkX), geom.toY(9.5));
+
+    const bx = geom.toX(spot.bx), by = geom.toY(spot.by);
+    const aOff = blockLeft ? -16 : 16;
+    ctx.beginPath(); ctx.moveTo(bx + aOff * 0.5, by); ctx.lineTo(bx + aOff, by - 24);
+    ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2);
+    ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.fillText("X", bx, by);
+
+    const sx = geom.toX(spot.sx), sy = geom.toY(spot.sy);
+    ctx.beginPath(); ctx.arc(sx, sy, 15, 0, Math.PI * 2);
+    ctx.fillStyle = pal.offFill; ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = pal.offText; ctx.fillText(app.pb.zbSpot.slice(1), sx, sy);
+    ctx.restore();
+
+    $("zbInfoCard").innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <span class="hud-pill primary">${arm}</span>
+        <strong style="font-size:16px;">${spot.label} · ${righty ? "Righty" : "Lefty"}</strong>
+      </div>
+      <p style="margin:0;font-size:15px;color:var(--muted);">
+        Lock your <strong>${blockLeft ? "RIGHT" : "LEFT"}</strong> arm straight up at 12 o'clock to seal the <strong>${blockLeft ? "Left Half (Cyan)" : "Right Half (Cyan)"}</strong> of the cage. Your goalkeeper owns the <strong>${blockLeft ? "Right Half (Green)" : "Left Half (Green)"}</strong>.
+      </p>
+    `;
+  }
+
+  function renderTechGrid() {
+    $("pbTechGrid").innerHTML = app.pb.techniques.map(t => `
+      <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+        <span class="hud-pill" style="height:26px;font-size:12px;width:fit-content;color:var(--primary);">${esc(t.category)}</span>
+        <h3 style="margin:0;font-size:17px;font-weight:900;">${esc(t.title)}</h3>
+        <p style="margin:0;font-size:14px;color:var(--muted);">${esc(t.summary)}</p>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:4px;">
+          ${(t.keyPoints || []).map(k => `<li>${esc(k)}</li>`).join("")}
+        </ul>
+      </div>
+    `).join("");
+  }
+
+  // Playbook Events
+  $("pbTabPlays").addEventListener("click", () => {
+    $("pbPlaysPane").classList.remove("hidden"); $("pbZonePane").classList.add("hidden");
+    $("pbTabPlays").classList.add("active"); $("pbTabZone").classList.remove("active");
+    renderPbCanvas();
+  });
+  $("pbTabZone").addEventListener("click", () => {
+    stopPbAnim();
+    $("pbPlaysPane").classList.add("hidden"); $("pbZonePane").classList.remove("hidden");
+    $("pbTabZone").classList.add("active"); $("pbTabPlays").classList.remove("active");
+    renderZbCanvas();
+  });
+  $("pbNewPlayBtn").addEventListener("click", () => switchView("coach"));
+  $("pbInfoTabOverview").addEventListener("click", () => {
+    $("pbOverviewBox").classList.remove("hidden"); $("pbPositionsBox").classList.add("hidden");
+    $("pbInfoTabOverview").classList.add("active"); $("pbInfoTabPositions").classList.remove("active");
+    app.pb.highlightId = null; renderPbCanvas();
+  });
+  $("pbInfoTabPositions").addEventListener("click", () => {
+    $("pbOverviewBox").classList.add("hidden"); $("pbPositionsBox").classList.remove("hidden");
+    $("pbInfoTabPositions").classList.add("active"); $("pbInfoTabOverview").classList.remove("active");
+    renderPbPositions(); renderPbCanvas();
+  });
+  $("pbSideOff").addEventListener("click", () => { app.pb.side = "offense"; $("pbSideOff").classList.add("active"); $("pbSideDef").classList.remove("active"); renderPbPositions(); renderPbCanvas(); });
+  $("pbSideDef").addEventListener("click", () => { app.pb.side = "defense"; $("pbSideDef").classList.add("active"); $("pbSideOff").classList.remove("active"); renderPbPositions(); renderPbCanvas(); });
+  $("pbPrevStep").addEventListener("click", () => { const p = getPbPlay(); if (!p) return; stopPbAnim(); app.pb.stepIdx = (app.pb.stepIdx - 1 + p.steps.length) % p.steps.length; renderPbActive(); });
+  $("pbNextStep").addEventListener("click", () => { const p = getPbPlay(); if (!p) return; stopPbAnim(); app.pb.stepIdx = (app.pb.stepIdx + 1) % p.steps.length; renderPbActive(); });
+  $("pbPlaySeqBtn").addEventListener("click", () => {
+    if (app.pb.playing) { stopPbAnim(); renderPbCanvas(); return; }
+    const play = getPbPlay();
+    if (!play || play.steps.length < 2) return;
+    app.pb.playing = true; $("pbPlaySeqLabel").textContent = "Stop";
+    const segMs = 1600, total = play.steps.length - 1;
+    let t0 = null;
+    function tick(now) {
+      if (!app.pb.playing) return;
+      if (t0 === null) t0 = now;
+      const el = now - t0, idx = Math.min(total - 1, Math.floor(el / segMs)), lt = Math.min(1, (el - idx * segMs) / segMs);
+      const a = play.steps[idx], b = play.steps[idx + 1];
+      if (app.pb.stepIdx !== idx + 1 && lt > 0.15) { app.pb.stepIdx = idx + 1; $("pbStepHeading").textContent = b.title; $("pbStepBody").textContent = b.description; }
+      const off = interpPlayers(a.offense, b.offense, lt), def = interpPlayers(a.defense, b.defense, lt);
+      let bp = null;
+      if (b.passFrom && b.passTo) {
+        const pf = off.find(x => x.id === b.passFrom) || off[0], pt = off.find(x => x.id === b.passTo) || off[0];
+        bp = { x: lerp(pf.x, pt.x, ease(lt)), y: lerp(pf.y, pt.y, ease(lt)) - Math.sin(lt * Math.PI) * 2.5 };
+      } else if (b.shotTo) {
+        const sh = off.find(x => x.id === b.ballHolder) || off[0];
+        bp = { x: lerp(sh.x, b.shotTo.x, ease(lt)), y: lerp(sh.y, b.shotTo.y, ease(lt)) };
+      }
+      renderPbCanvas({ off, def, bp });
+      if (el < total * segMs) app.pb.raf = requestAnimationFrame(tick);
+      else { stopPbAnim(); app.pb.stepIdx = play.steps.length - 1; renderPbActive(); }
+    }
+    app.pb.raf = requestAnimationFrame(tick);
+  });
+  $("pbNoteInput").addEventListener("input", (e) => {
+    const p = getPbPlay(); if (!p) return;
+    try { const m = JSON.parse(localStorage.getItem(KEYS.pbNotes) || "{}"); m[p.id] = e.target.value; localStorage.setItem(KEYS.pbNotes, JSON.stringify(m)); } catch (_) {}
+    $("pbNoteSaved").style.opacity = "1";
+    clearTimeout($("pbNoteSaved")._t); $("pbNoteSaved")._t = setTimeout(() => $("pbNoteSaved").style.opacity = "0", 1200);
+  });
+  $("pbEditCallBtn").addEventListener("click", async () => {
+    const p = getPbPlay(); if (!p) return;
+    const next = prompt("Set your team's call name:", p.teamCallName || "");
+    if (!next) return;
+    const res = await fetch(`/api/playbook/${encodeURIComponent(p.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ teamCallName: next.trim() }) });
+    if (res.ok) { p.teamCallName = next.trim(); renderPbStrip(); renderPbActive(); toast(`Renamed to "${p.teamCallName}"`); }
+  });
+  document.querySelectorAll(".zb-btn").forEach(b => b.addEventListener("click", () => {
+    app.pb.zbSpot = b.getAttribute("data-zb");
+    document.querySelectorAll(".zb-btn").forEach(x => x.className = x === b ? "btn-3d sm primary zb-btn" : "btn-3d sm ghost zb-btn");
+    renderZbCanvas();
+  }));
+  $("zbRightBtn").addEventListener("click", () => { app.pb.zbHand = "right"; $("zbRightBtn").classList.add("active"); $("zbLeftBtn").classList.remove("active"); renderZbCanvas(); });
+  $("zbLeftBtn").addEventListener("click", () => { app.pb.zbHand = "left"; $("zbLeftBtn").classList.add("active"); $("zbRightBtn").classList.remove("active"); renderZbCanvas(); });
+
+  // =========================================================================
+  // SCREEN 3: RANKS (LIVE TEAM LEADERBOARD)
+  // =========================================================================
+  async function renderRanks() {
+    try {
+      const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(app.lb.category)}`);
+      const data = await res.json();
+      const list = app.lb.mode === "speed" ? (data.bySpeed || []) : (data.byCorrect || []);
+      const metric = (r) => app.lb.mode === "speed" ? `${(r.avgRtMs / 1000).toFixed(2)}s` : `${r.correctCount} correct`;
+      const p3 = [list[1], list[0], list[2]];
+      const cls = ["second", "first", "third"];
+      const lbl = ["2ND", "1ST", "3RD"];
+      $("lbPodium").innerHTML = p3.map((p, i) => p ? `
+        <div class="podium-card ${cls[i]}">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="hud-pill primary" style="height:26px;font-size:12px;">${lbl[i]}</span>
+            <span style="font-size:13px;font-weight:800;color:var(--muted);">Cap #${esc(p.capNum)}</span>
+          </div>
+          <div>
+            <div style="font-size:19px;font-weight:900;">${esc(p.name)}</div>
+            <div style="font-size:13px;color:var(--muted);">${esc(p.position)}</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;">
+            <span style="font-size:20px;font-weight:900;">${metric(p)}</span>
+            <span style="font-size:13px;font-weight:800;color:var(--success);">${p.accuracy}%</span>
+          </div>
+        </div>
+      ` : "<div></div>").join("");
+
+      $("lbMyRankBadge").textContent = `${list.length} Teammates`;
+      $("lbList").innerHTML = list.map((p, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:16px;background:var(--bg);border:1.5px solid ${i === 0 ? "#facc15" : "var(--border)"};">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="width:34px;height:34px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:900;background:var(--surface);border:1.5px solid var(--border);">${i + 1}</span>
+            <div>
+              <div style="font-size:16px;font-weight:900;">${esc(p.name)}</div>
+              <div style="font-size:13px;color:var(--muted);">Cap #${esc(p.capNum)} · ${esc(p.position)}</div>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:16px;font-weight:900;">${metric(p)}</div>
+            <div style="font-size:13px;color:var(--muted);">${p.accuracy}% · ${p.avgRtMs ? (p.avgRtMs / 1000).toFixed(2) + "s" : "—"}</div>
+          </div>
+        </div>
+      `).join("");
+    } catch (_) {}
+  }
+
+  $("lbCorrectBtn").addEventListener("click", () => { app.lb.mode = "correct"; $("lbCorrectBtn").classList.add("active"); $("lbSpeedBtn").classList.remove("active"); renderRanks(); });
+  $("lbSpeedBtn").addEventListener("click", () => { app.lb.mode = "speed"; $("lbSpeedBtn").classList.add("active"); $("lbCorrectBtn").classList.remove("active"); renderRanks(); });
+  $("lbCatSelect").addEventListener("change", (e) => { app.lb.category = e.target.value; renderRanks(); });
+  $("resetStatsBtn").addEventListener("click", () => {
+    if (!confirm("Reset all your XP, streak, and completed plays?")) return;
+    localStorage.removeItem(KEYS.completed); localStorage.removeItem(KEYS.gamify); localStorage.removeItem(KEYS.lastDrill);
+    app.gamify = { xp: 0, streak: 0, bestStreak: 0 };
+    updateHud(); updatePlayProgressUi(); toast("Stats reset!");
+  });
+
+  // =========================================================================
+  // SCREEN 4: FILM (UNIFIED 1-BUTTON WATCH & LEARN + GEMINI HUD)
+  // =========================================================================
+  let hudInt = null, hudHide = null;
+  async function runGemini({ title, sub, eta = "Est. ~12–20s", targetView, fn }) {
+    const hud = $("geminiHud");
+    clearInterval(hudInt); clearTimeout(hudHide);
+    const t0 = Date.now();
+    $("geminiHudTitle").textContent = title;
+    $("geminiHudSub").textContent = sub;
+    $("geminiHudTime").textContent = "0s";
+    $("geminiHudEta").textContent = eta;
+    $("geminiHudNote").textContent = "Safe to switch tabs — we'll notify you";
+    $("geminiHudGoBtn").classList.add("hidden");
+    hud.classList.remove("hidden");
+    hudInt = setInterval(() => { $("geminiHudTime").textContent = `${Math.floor((Date.now() - t0) / 1000)}s`; }, 500);
+    try {
+      const res = await fn();
+      clearInterval(hudInt);
+      $("geminiHudTitle").textContent = `Ready: ${title}`;
+      $("geminiHudSub").textContent = `Done in ${Math.max(1, Math.round((Date.now() - t0) / 1000))}s`;
+      if (targetView && app.view !== targetView) {
+        $("geminiHudNote").textContent = "Result ready!";
+        $("geminiHudGoBtn").classList.remove("hidden");
+        $("geminiHudGoBtn").onclick = () => { switchView(targetView); hud.classList.add("hidden"); };
+      } else {
+        hudHide = setTimeout(() => hud.classList.add("hidden"), 2400);
+      }
+      return res;
+    } catch (err) {
+      clearInterval(hudInt);
+      $("geminiHudTitle").textContent = "Error";
+      $("geminiHudSub").textContent = err.message;
+      hudHide = setTimeout(() => hud.classList.add("hidden"), 5500);
+      throw err;
+    }
+  }
+
+  function renderFilmBoard() {
+    const c = $("filmBoardCanvas");
+    if (!c) return;
+    const kf = app.film.timeline?.keyframes?.[app.film.activeIdx];
+    const ctx = c.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(c, 0.62);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    if (!kf) return;
+    ctx.save(); ctx.scale(dpr, dpr);
+    const capR = 13;
+    (kf.defense || []).forEach(p => {
+      ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
+    });
+    (kf.offense || []).forEach(p => {
+      ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offFill; ctx.fill(); ctx.strokeStyle = p.id === kf.ballHolder ? "#facc15" : pal.offStroke; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = pal.offText; ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
+    });
+    ctx.restore();
+  }
+
+  $("analyzeFilmBtn").addEventListener("click", async () => {
+    const url = $("filmUrlInput").value.trim();
+    if (!url) return toast("Paste a YouTube URL first");
+    $("filmStatusMsg").classList.remove("hidden");
+    $("filmStatusMsg").textContent = "Analyzing YouTube game...";
+    $("filmReadyBar").classList.add("hidden");
+    try {
+      const data = await runGemini({
+        title: "Analyzing Game Film",
+        sub: "Building synced 2D board & extracting drills...",
+        eta: "Est. ~20–45s",
+        targetView: "film",
+        fn: async () => {
+          const r = await fetch("/api/ai/youtube-tactical-timeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 16 }) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j;
+        }
+      });
+      app.film.timeline = data;
+      app.film.activeIdx = 0;
+      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?rel=0&playsinline=1`;
+      $("filmStatusMsg").textContent = data.note || `Loaded ${data.keyframes.length} synced moments from "${data.title}".`;
+      $("filmCalloutBox").classList.remove("hidden");
+      $("filmCalloutText").textContent = data.keyframes[0]?.callout || "";
+      $("filmMomentChips").innerHTML = data.keyframes.map((k, i) => `
+        <button type="button" data-kf="${i}" class="btn-3d sm ${i === 0 ? "primary" : "ghost"}">${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.formation)}</button>
+      `).join("");
+      $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
+        app.film.activeIdx = Number(b.getAttribute("data-kf"));
+        const k = data.keyframes[app.film.activeIdx];
+        $("filmCalloutText").textContent = k.callout || "";
+        $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
+        renderFilmBoard();
+      }));
+      renderFilmBoard();
+
+      // Background drill extraction
+      fetch("/api/ai/youtube-to-drills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, side: "both", maxDrills: 8 }) })
+        .then(r => r.json()).then(async ex => {
+          if (Array.isArray(ex?.drills) && ex.drills.length) {
+            await fetchDrills();
+            $("filmReadyText").textContent = `${ex.drills.length} interactive plays ready in Play!`;
+            $("filmReadyBar").classList.remove("hidden");
+            $("filmOpenTrainBtn").onclick = () => { switchView("play"); loadPlay(ex.drills[0].id); };
+          }
+        }).catch(() => {});
+    } catch (err) {
+      $("filmStatusMsg").textContent = `Film analysis failed: ${err.message}`;
+    }
+  });
+
+  // =========================================================================
+  // SCREEN 5: COACH (IPAD POOL-DECK WHITEBOARD + VOICE AI + TEAMS)
+  // =========================================================================
+  function loadWbPreset(type) {
+    stopWbAnim();
+    if (type === "4-2") {
+      app.wb.offense = [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:15}];
+      app.wb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:39,y:30},{id:"X3",num:"X3",x:63,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:47,y:16}];
+      app.wb.ballHolder = "O4";
+      app.wb.actions = [
+        { id: "a1", beat: 1, kind: "pass", actorId: "O4", toId: "O5", passType: "dry", points: [{x:33,y:36},{x:66,y:36}] },
+        { id: "a2", beat: 1, kind: "move", actorId: "X5", points: [{x:47,y:16},{x:59,y:15}] },
+        { id: "a3", beat: 2, kind: "pass", actorId: "O5", toId: "O2", passType: "skip", points: [{x:66,y:36},{x:38,y:15}] },
+        { id: "a4", beat: 3, kind: "shot", actorId: "O2", toId: "GOAL", passType: "shot", points: [{x:38,y:15},{x:47,y:6.5}] }
+      ];
+    } else if (type === "3-3-manup") {
+      app.wb.offense = [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:71,y:36},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:49,y:16}];
+      app.wb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:33,y:30},{id:"X3",num:"X3",x:48,y:22},{id:"X4",num:"X4",x:65,y:30},{id:"X5",num:"X5",x:66,y:17}];
+      app.wb.ballHolder = "O2"; app.wb.actions = [];
+    } else if (type === "counter") {
+      app.wb.offense = [{id:"O1",num:"1",x:24,y:48},{id:"O3",num:"3",x:50,y:46},{id:"O5",num:"5",x:76,y:48}];
+      app.wb.defense = [{id:"X3",num:"X3",x:50,y:34},{id:"X5",num:"X5",x:66,y:30}];
+      app.wb.ballHolder = "O3"; app.wb.actions = [];
+    } else {
+      app.wb.offense = [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}];
+      app.wb.defense = [{id:"X1",num:"X1",x:21,y:22},{id:"X2",num:"X2",x:31,y:36},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:69,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:50,y:13}];
+      app.wb.ballHolder = "O3"; app.wb.actions = [];
+    }
+    renderWbCanvas();
+  }
+
+  function smoothPts(raw) {
+    if (!raw || raw.length <= 2) return raw || [];
+    const dec = [raw[0]];
+    for (let i = 1; i < raw.length - 1; i++) {
+      if (Math.hypot(raw[i].x - dec[dec.length - 1].x, raw[i].y - dec[dec.length - 1].y) >= 3) dec.push(raw[i]);
+    }
+    dec.push(raw[raw.length - 1]);
+    let pts = dec;
+    for (let p = 0; p < 2; p++) {
+      const nxt = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        nxt.push({ x: +(0.75 * pts[i].x + 0.25 * pts[i + 1].x).toFixed(1), y: +(0.75 * pts[i].y + 0.25 * pts[i + 1].y).toFixed(1) });
+        nxt.push({ x: +(0.25 * pts[i].x + 0.75 * pts[i + 1].x).toFixed(1), y: +(0.25 * pts[i].y + 0.75 * pts[i + 1].y).toFixed(1) });
+      }
+      nxt.push(pts[pts.length - 1]);
+      pts = nxt;
+    }
+    return pts;
+  }
+
+  function stopWbAnim() {
+    app.wb.playing = false;
+    if (app.wb.raf) cancelAnimationFrame(app.wb.raf);
+    app.wb.raf = null;
+    if ($("wbAnimateBtn")) $("wbAnimateBtn").textContent = "Animate";
+  }
+
+  function renderWbCanvas(frame = null) {
+    const c = $("wbCanvas");
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(c, 0.64);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(13, Math.min(17, geom.pw * 0.025));
+    const off = frame ? frame.off : app.wb.offense;
+    const def = frame ? frame.def : app.wb.defense;
+
+    ctx.save(); ctx.scale(dpr, dpr);
+    const acts = app.wb.liveStroke ? [...app.wb.actions, app.wb.liveStroke] : app.wb.actions;
+    acts.forEach(a => {
+      if (!a.points || a.points.length < 2) return;
+      const col = a.kind === "move" ? (BEAT_COLORS[a.beat] || "#00d4ff") : "#facc15";
+      ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3; ctx.lineCap = "round";
+      if (a.kind !== "move") ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      const p0 = a.points[0], pEnd = a.points[a.points.length - 1];
+      if (a.passType === "lob") {
+        ctx.moveTo(geom.toX(p0.x), geom.toY(p0.y));
+        ctx.quadraticCurveTo(geom.toX((p0.x + pEnd.x) / 2), geom.toY(Math.min(p0.y, pEnd.y) - 11), geom.toX(pEnd.x), geom.toY(pEnd.y));
+      } else {
+        ctx.moveTo(geom.toX(p0.x), geom.toY(p0.y));
+        for (let i = 1; i < a.points.length; i++) ctx.lineTo(geom.toX(a.points[i].x), geom.toY(a.points[i].y));
+      }
+      ctx.stroke(); ctx.setLineDash([]);
+      const prev = a.points[a.points.length - 2];
+      drawArrow(ctx, geom.toX(prev.x), geom.toY(prev.y), geom.toX(pEnd.x), geom.toY(pEnd.y), col, false);
+      ctx.restore();
+    });
+
+    const drawCap = (p, isOff) => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      const sel = app.wb.selectedId === p.id;
+      const snp = app.wb.snap?.id === p.id;
+      if (sel || snp) {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#00d4ff"; ctx.lineWidth = 3.5; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = isOff ? pal.offFill : pal.defFill; ctx.fill();
+      ctx.strokeStyle = (isOff && p.id === app.wb.ballHolder) ? "#facc15" : (isOff ? pal.offStroke : pal.defStroke);
+      ctx.lineWidth = (isOff && p.id === app.wb.ballHolder) ? 3.5 : 2.2; ctx.stroke();
+      ctx.fillStyle = isOff ? pal.offText : pal.defText;
+      ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(p.num, cx, cy);
+    };
+    ctx.beginPath(); ctx.arc(geom.toX(50), geom.toY(8.5), capR * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("GK", geom.toX(50), geom.toY(8.5));
+    def.forEach(p => drawCap(p, false));
+    off.forEach(p => drawCap(p, true));
+
+    const bp = frame?.bp || (() => { const h = off.find(p => p.id === app.wb.ballHolder) || off[0]; return h ? { x: h.x + 2.8, y: h.y - 2.4 } : null; })();
+    if (bp) {
+      ctx.beginPath(); ctx.arc(geom.toX(bp.x), geom.toY(bp.y), 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function wbPt(e) {
+    const r = $("wbCanvas").getBoundingClientRect();
+    const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    return { sx, sy, lx: Math.max(8, Math.min(92, ((sx - padX) / pw) * 100)), ly: Math.max(6, Math.min(60, ((sy - padY) / ph) * 68)), padX, padY, pw, ph };
+  }
+
+  let wbLpTimer = null, wbCtxId = null;
+  function openWbCtx(x, y, id) {
+    wbCtxId = id; app.wb.selectedId = id;
+    $("wbSelChip").textContent = `Selected: ${id}`;
+    $("wbCtxHeader").textContent = `Cap ${id}`;
+    const m = $("wbCtxMenu"); m.classList.remove("hidden");
+    m.style.left = `${Math.max(8, Math.min(window.innerWidth - 220, x))}px`;
+    m.style.top = `${Math.max(8, Math.min(window.innerHeight - 230, y))}px`;
+    renderWbCanvas();
+  }
+  document.addEventListener("click", (e) => { if (!e.target.closest?.("#wbCtxMenu")) $("wbCtxMenu").classList.add("hidden"); });
+  $("wbCanvas").addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const pt = wbPt(e);
+    const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= 26);
+    if (hit) openWbCtx(e.clientX, e.clientY, hit.id);
+  });
+  document.querySelectorAll("[data-ctx]").forEach(b => b.addEventListener("click", () => {
+    const act = b.getAttribute("data-ctx"), id = wbCtxId;
+    $("wbCtxMenu").classList.add("hidden");
+    if (!id) return;
+    if (act === "ball" && !id.startsWith("X")) { app.wb.ballHolder = id; renderWbCanvas(); }
+    else if (act === "draw") setWbTool("draw");
+    else if (act === "move") setWbTool("move");
+    else if (act === "pass") setWbTool("pass");
+    else if (act === "clear") { app.wb.actions = app.wb.actions.filter(a => a.actorId !== id); renderWbCanvas(); }
+  }));
+
+  function setWbTool(t) {
+    app.wb.tool = t;
+    $("wbDrawBtn").classList.toggle("active", t === "draw");
+    $("wbPassBtn").classList.toggle("active", t === "pass");
+    $("wbMoveBtn").classList.toggle("active", t === "move");
+  }
+  $("wbDrawBtn").addEventListener("click", () => setWbTool("draw"));
+  $("wbPassBtn").addEventListener("click", () => setWbTool("pass"));
+  $("wbMoveBtn").addEventListener("click", () => setWbTool("move"));
+  document.querySelectorAll(".wb-beat").forEach(b => b.addEventListener("click", () => {
+    app.wb.beat = Number(b.getAttribute("data-beat"));
+    document.querySelectorAll(".wb-beat").forEach(x => x.classList.toggle("active", x === b));
+  }));
+  document.querySelectorAll(".wb-arc").forEach(b => b.addEventListener("click", () => {
+    app.wb.arc = b.getAttribute("data-arc");
+    document.querySelectorAll(".wb-arc").forEach(x => x.classList.toggle("active", x === b));
+    setWbTool("pass");
+  }));
+  $("wbPresetSelect").addEventListener("change", (e) => loadWbPreset(e.target.value));
+  $("wbUndoBtn").addEventListener("click", () => { stopWbAnim(); app.wb.actions.pop(); renderWbCanvas(); });
+  $("wbClearBtn").addEventListener("click", () => { stopWbAnim(); app.wb.actions = []; renderWbCanvas(); });
+
+  $("wbCanvas").addEventListener("pointerdown", (e) => {
+    if (e.button === 2) return;
+    e.preventDefault(); stopWbAnim();
+    const pt = wbPt(e);
+    const hr = e.pointerType === "touch" ? 32 : 24;
+    const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hr);
+    clearTimeout(wbLpTimer);
+    if (e.pointerType === "touch" && hit) {
+      const cx = e.clientX, cy = e.clientY;
+      wbLpTimer = setTimeout(() => { app.wb.liveStroke = null; app.wb.dragging = null; openWbCtx(cx, cy, hit.id); }, 520);
+    }
+    if (!hit) return;
+    app.wb.selectedId = hit.id;
+    $("wbSelChip").textContent = `Selected: ${hit.id} · Beat ${app.wb.beat}`;
+    if (app.wb.tool === "move" || e.shiftKey) {
+      app.wb.dragging = hit; $("wbCanvas").setPointerCapture?.(e.pointerId); renderWbCanvas(); return;
+    }
+    const isPass = app.wb.tool === "pass" && !hit.id.startsWith("X");
+    app.wb.liveStroke = {
+      id: `a-${Date.now()}`, beat: app.wb.beat,
+      kind: isPass ? (app.wb.arc === "shot" ? "shot" : "pass") : "move",
+      actorId: hit.id, toId: null, passType: isPass ? app.wb.arc : null,
+      points: [{ x: hit.x, y: hit.y }]
+    };
+    $("wbCanvas").setPointerCapture?.(e.pointerId);
+    renderWbCanvas();
+  });
+
+  $("wbCanvas").addEventListener("pointermove", (e) => {
+    if (!app.wb.dragging && !app.wb.liveStroke) return;
+    clearTimeout(wbLpTimer);
+    const pt = wbPt(e);
+    if (app.wb.dragging) { app.wb.dragging.x = +pt.lx.toFixed(1); app.wb.dragging.y = +pt.ly.toFixed(1); renderWbCanvas(); return; }
+    const last = app.wb.liveStroke.points[app.wb.liveStroke.points.length - 1];
+    if (Math.hypot(pt.lx - last.x, pt.ly - last.y) >= 1.6) {
+      app.wb.liveStroke.points.push({ x: +pt.lx.toFixed(1), y: +pt.ly.toFixed(1) });
+      if (app.wb.liveStroke.kind !== "move") {
+        let snap = null;
+        if (pt.lx >= 36 && pt.lx <= 64 && pt.ly <= 13) snap = { id: "GOAL", x: 50, y: 6.5 };
+        else {
+          for (const p of app.wb.offense) {
+            if (p.id !== app.wb.liveStroke.actorId && Math.hypot(p.x - pt.lx, p.y - pt.ly) <= 13) { snap = p; break; }
+          }
+        }
+        app.wb.snap = snap;
+        $("wbSnapChip").classList.toggle("hidden", !snap);
+        if (snap) $("wbSnapChip").textContent = snap.id === "GOAL" ? "Snap: Goal" : `Snap: ${snap.id}`;
+      }
+      renderWbCanvas();
+    }
+  });
+
+  $("wbCanvas").addEventListener("pointerup", () => {
+    clearTimeout(wbLpTimer);
+    if (app.wb.dragging) { app.wb.dragging = null; return; }
+    if (!app.wb.liveStroke) return;
+    const s = app.wb.liveStroke, sn = app.wb.snap;
+    app.wb.liveStroke = null; app.wb.snap = null; $("wbSnapChip").classList.add("hidden");
+    if (s.points.length < 2) return renderWbCanvas();
+    if (s.kind === "move") s.points = smoothPts(s.points);
+    else if (sn) { s.toId = sn.id; if (sn.id === "GOAL") s.kind = "shot"; s.points = [s.points[0], { x: sn.x, y: sn.y }]; }
+    app.wb.actions.push(s);
+    renderWbCanvas();
+  });
+
+  $("wbAnimateBtn").addEventListener("click", () => {
+    if (app.wb.playing) { stopWbAnim(); renderWbCanvas(); return; }
+    const beats = [...new Set(app.wb.actions.map(a => a.beat))].sort((a, b) => a - b);
+    if (!beats.length) return toast("Draw a path or pass first!");
+    app.wb.playing = true; $("wbAnimateBtn").textContent = "Stop";
+    const bMs = 1200; let t0 = null;
+    function tick(now) {
+      if (!app.wb.playing) return;
+      if (t0 === null) t0 = now;
+      const el = now - t0, bi = Math.min(beats.length - 1, Math.floor(el / bMs)), lt = Math.min(1, (el - bi * bMs) / bMs);
+      const off = app.wb.offense.map(p => ({ ...p })), def = app.wb.defense.map(p => ({ ...p }));
+      let bp = null;
+      app.wb.actions.filter(a => a.beat <= beats[bi]).forEach(a => {
+        const f = a.beat < beats[bi] ? 1 : ease(lt);
+        if (a.kind === "move") {
+          const p = [...off, ...def].find(x => x.id === a.actorId);
+          if (p) { const p0 = a.points[0], p1 = a.points[a.points.length - 1]; p.x = lerp(p0.x, p1.x, f); p.y = lerp(p0.y, p1.y, f); }
+        } else if (a.beat === beats[bi]) {
+          const p0 = a.points[0], p1 = a.points[a.points.length - 1];
+          bp = { x: lerp(p0.x, p1.x, f), y: lerp(p0.y, p1.y, f) - (a.passType === "lob" ? Math.sin(f * Math.PI) * 10 : 0) };
+        }
+      });
+      renderWbCanvas({ off, def, bp });
+      if (el < beats.length * bMs) app.wb.raf = requestAnimationFrame(tick);
+      else { stopWbAnim(); renderWbCanvas(); }
+    }
+    app.wb.raf = requestAnimationFrame(tick);
+  });
+
+  // Voice / Text-to-Play AI
+  $("wbOpenAiSheetBtn").addEventListener("click", () => $("wbAiDrawer").classList.toggle("hidden"));
+  let rec = null, recOn = false;
+  $("wbMicBtn").addEventListener("click", () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast("Use Chrome/Safari for voice dictation, or type directly.");
+    if (recOn && rec) { rec.stop(); return; }
+    rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = "en-US";
+    const base = $("wbAiText").value ? $("wbAiText").value.trim() + " " : "";
+    recOn = true; $("wbMicBtn").classList.add("mic-live"); $("wbMicLabel").textContent = "Listening...";
+    rec.onresult = (ev) => { let t = ""; for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript; $("wbAiText").value = (base + t).trim(); };
+    rec.onend = rec.onerror = () => { recOn = false; $("wbMicBtn").classList.remove("mic-live"); $("wbMicLabel").textContent = "Voice"; };
+    rec.start();
+  });
+
+  $("wbBuildAiBtn").addEventListener("click", async () => {
+    const desc = $("wbAiText").value.trim();
+    if (!desc) return toast("Describe or dictate your play first.");
+    try {
+      const d = await runGemini({
+        title: "Building Animated Play",
+        sub: "Mapping USA numbering, Beats 1–4 & passes...",
+        eta: "Est. ~10–18s",
+        targetView: "coach",
+        fn: async () => {
+          const r = await fetch("/api/coach/text-to-play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: desc }) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j;
+        }
+      });
+      app.wb.offense = d.offense; app.wb.defense = d.defense; app.wb.ballHolder = d.initialBallHolder || "O1";
+      app.wb.actions = d.actions || [];
+      $("wbTitleInput").value = d.title || "AI Coach Play";
+      $("wbAiOutput").classList.remove("hidden");
+      $("wbAiOutput").innerHTML = `<strong>${esc(d.title)}</strong><p style="margin:6px 0 0;color:var(--muted);">${esc(d.coachingNote || "")}</p>`;
+      renderWbCanvas();
+      toast(`Built "${d.title}"!`);
+      setTimeout(() => $("wbAnimateBtn").click(), 250);
+    } catch (err) { toast(err.message); }
+  });
+
+  $("wbCritiqueAiBtn").addEventListener("click", async () => {
+    try {
+      const d = await runGemini({
+        title: "AI Coach Review",
+        sub: "Checking spacing & Beat timing...",
+        eta: "Est. ~8–15s",
+        targetView: "coach",
+        fn: async () => {
+          const r = await fetch("/api/coach/review-play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: $("wbTitleInput").value, offense: app.wb.offense, defense: app.wb.defense, actions: app.wb.actions }) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j;
+        }
+      });
+      $("wbAiOutput").classList.remove("hidden");
+      $("wbAiOutput").innerHTML = `<strong>AI Suggestions</strong><ul style="margin:6px 0 0;padding-left:18px;">${(d.suggestions || []).map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+    } catch (err) { toast(err.message); }
+  });
+
+  $("wbSavePbBtn").addEventListener("click", async () => {
+    const title = $("wbTitleInput").value.trim() || "Coach Play";
+    const call = prompt("Team Call Name (e.g. 'California', 'Blue-2'):", title.split(":")[0]) || "Team Call";
+    const steps = [{ title: "Step 1: Setup", description: "Starting formation.", ballHolder: app.wb.ballHolder, offense: app.wb.offense, defense: app.wb.defense }];
+    const r = await fetch("/api/playbook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ traditionalName: title, teamCallName: call.trim(), category: $("wbPresetSelect").value === "4-2" ? "6-on-5" : "half-court", steps }) });
+    if (r.ok) { const j = await r.json(); app.pb.loaded = false; app.pb.activeId = j.play.id; switchView("playbook"); toast(`Saved "${call}" to Playbook!`); }
+  });
+
+  $("wbPublishBtn").addEventListener("click", async () => {
+    const demo = await fetch("/api/auth/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "admin" }) }).then(r => r.json());
+    if (demo.token) app.token = demo.token;
+    const frames = [
+      { label: "Setup", ballHolder: app.wb.ballHolder, isShot: false, offense: app.wb.offense, defense: app.wb.defense },
+      { label: "Finish", ballHolder: app.wb.actions.find(a => a.toId && a.toId !== "GOAL")?.toId || app.wb.ballHolder, isShot: true, offense: app.wb.offense, defense: app.wb.defense }
+    ];
+    const r = await fetch("/api/coach/slice-play", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${app.token}` }, body: JSON.stringify({ playTitle: $("wbTitleInput").value, side: "offense", category: "6-on-5", frames, publish: true }) });
+    if (r.ok) { await fetchDrills(); toast("Published to Play!"); switchView("play"); }
+  });
+
+  // Coach Teams
+  $("coachTabWb").addEventListener("click", () => { $("coachWbPane").classList.remove("hidden"); $("coachTeamsPane").classList.add("hidden"); $("coachTabWb").classList.add("active"); $("coachTabTeams").classList.remove("active"); renderWbCanvas(); });
+  $("coachTabTeams").addEventListener("click", () => { $("coachWbPane").classList.add("hidden"); $("coachTeamsPane").classList.remove("hidden"); $("coachTabTeams").classList.add("active"); $("coachTabWb").classList.remove("active"); loadTeams(); });
+
+  async function loadTeams() {
+    try {
+      const r = await fetch("/api/coach/teams"); const d = await r.json();
+      app.teams.list = d.teams || [];
+      if (app.teams.list.length && !app.teams.list.some(t => t.id === app.teams.activeId)) app.teams.activeId = app.teams.list[0].id;
+      $("teamTabsWrap").innerHTML = app.teams.list.map(t => `<button type="button" data-tm="${esc(t.id)}" class="btn-3d sm ${t.id === app.teams.activeId ? "primary" : "ghost"}">${esc(t.name)} (${(t.players || []).length})</button>`).join("");
+      $("teamTabsWrap").querySelectorAll("[data-tm]").forEach(b => b.addEventListener("click", () => { app.teams.activeId = b.getAttribute("data-tm"); loadTeams(); }));
+      const cur = app.teams.list.find(t => t.id === app.teams.activeId);
+      $("teamPlayersList").innerHTML = (cur?.players || []).map(p => `
+        <div style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-size:16px;font-weight:900;">#${esc(p.capNum)} ${esc(p.name)}</div>
+            <div style="font-size:13px;color:var(--muted);">${esc(p.position)} · IQ ${p.iqRating || 1240}</div>
+          </div>
+          <div style="text-align:right;font-size:14px;font-weight:800;color:var(--primary);">${p.accuracy != null ? p.accuracy + "%" : "—"}</div>
+        </div>
+      `).join("");
+    } catch (_) {}
+  }
+  $("addTeamBtn").addEventListener("click", async () => {
+    const name = $("newTeamInput").value.trim(); if (!name) return;
+    await fetch("/api/coach/teams", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    $("newTeamInput").value = ""; loadTeams(); toast(`Created ${name}`);
+  });
+  $("addPlayerBtn").addEventListener("click", async () => {
+    const name = $("newPlayerName").value.trim(), capNum = $("newPlayerCap").value.trim() || "—";
+    if (!name || !app.teams.activeId) return;
+    await fetch(`/api/coach/teams/${encodeURIComponent(app.teams.activeId)}/players`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, capNum, position: "Driver" }) });
+    $("newPlayerName").value = ""; $("newPlayerCap").value = ""; loadTeams(); toast(`Added ${name}`);
+  });
+
+  // =========================================================================
+  // 1-TAP ROLE WELCOME & LIVE SPOTLIGHT WALKTHROUGH (?)
+  // =========================================================================
+  const TOURS = {
+    play: [
+      { sel: "#centerPlayBtn", fallback: "#replayPlayBtn", title: "1. Hit PLAY", body: "Watch the quick play buildup before it freezes." },
+      { sel: "#poolStage", title: "2. Tap the Open Player or Goal", body: "Tap a cap to pass, or tap the Goal Cage to shoot! Many plays chain 2 moves." },
+      { sel: "#openFilterBtn", title: "3. Filter & Track Progress", body: "Filter by 6-on-5, Defense, or Unplayed Only — every play you finish is saved." }
+    ],
+    playbook: [
+      { sel: "#pbCardStrip", title: "1. Team Plays", body: "Scroll through plays with your Coach's Team Call Name and traditional name." },
+      { sel: "#pbPlaySeqBtn", title: "2. Step-by-Step Animation", body: "Animate the full play with live coaching narration on every beat." },
+      { sel: "#pbTabZone", title: "3. Zone Blocking Lab", body: "Interactive demo showing which arm to raise and how you split the cage with your goalie." }
+    ],
+    ranks: [
+      { sel: "#lbPodium", title: "Team Podium", body: "Compete for Most Correct or Fastest Reads overall or by game situation." }
+    ],
+    film: [
+      { sel: "#analyzeFilmBtn", title: "1-Tap Game Film Analysis", body: "Paste any YouTube match — Gemini builds a synced 2D board AND extracts drills into Play." }
+    ],
+    coach: [
+      { sel: "#wbCanvas", title: "1. Pool-Deck Whiteboard", body: "Drag any cap to draw smooth paths, drag passes to snap to teammates, or right-click / long-press any cap." },
+      { sel: "#wbOpenAiSheetBtn", title: "2. Voice or Text-to-Play AI", body: "Speak or type a play sequence and Gemini builds the full animated play on your board." },
+      { sel: "#wbSavePbBtn", title: "3. Save to Team Playbook", body: "Push plays straight to your team's Playbook or Publish to Play as quizzes." }
+    ]
+  };
+
+  const tour = { active: false, view: "play", steps: [], idx: 0 };
+  function getTourEl(s) {
+    const el = document.querySelector(s.sel) || (s.fallback ? document.querySelector(s.fallback) : null);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return (r.width > 0 && r.height > 0) ? el : null;
+  }
+  function posTour() {
+    if (!tour.active) return;
+    const el = getTourEl(tour.steps[tour.idx]);
+    if (!el) return closeTour();
+    const r = el.getBoundingClientRect(), p = 8;
+    const sp = $("tourSpotlight"), pop = $("tourPopover");
+    sp.style.top = `${Math.max(4, r.top - p)}px`; sp.style.left = `${Math.max(4, r.left - p)}px`;
+    sp.style.width = `${Math.min(window.innerWidth - 8, r.width + p * 2)}px`; sp.style.height = `${Math.min(window.innerHeight - 8, r.height + p * 2)}px`;
+    const pw = Math.min(320, window.innerWidth - 24), ph = pop.offsetHeight || 160;
+    let top = r.bottom + 14;
+    if (top + ph > window.innerHeight - 14) top = Math.max(14, r.top - ph - 14);
+    pop.style.top = `${top}px`;
+    pop.style.left = `${Math.max(12, Math.min(window.innerWidth - pw - 12, r.left + r.width / 2 - pw / 2))}px`;
+  }
+  function renderTour() {
+    const s = tour.steps[tour.idx];
+    const el = getTourEl(s);
+    if (!el) return closeTour();
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("tourCount").textContent = `${tour.idx + 1} / ${tour.steps.length}`;
+    $("tourTitle").textContent = s.title;
+    $("tourBody").textContent = s.body;
+    $("tourPrev").disabled = tour.idx === 0;
+    $("tourNext").textContent = tour.idx === tour.steps.length - 1 ? "Got It" : "Next →";
+    posTour(); setTimeout(posTour, 260);
+  }
+  function startTour(v, force = false) {
+    const steps = (TOURS[v] || []).filter(getTourEl);
+    if (!steps.length) return;
+    tour.active = true; tour.view = v; tour.steps = steps; tour.idx = 0;
+    $("tourOverlay").classList.remove("hidden");
+    renderTour();
+  }
+  function closeTour() {
+    if (!tour.active) return;
+    try { const m = JSON.parse(localStorage.getItem(KEYS.tours) || "{}"); m[tour.view] = true; localStorage.setItem(KEYS.tours, JSON.stringify(m)); } catch (_) {}
+    tour.active = false; $("tourOverlay").classList.add("hidden");
+  }
+  $("tourBtn").addEventListener("click", () => startTour(app.view, true));
+  $("tourSkip").addEventListener("click", closeTour);
+  $("tourBackdrop").addEventListener("click", closeTour);
+  $("tourPrev").addEventListener("click", () => { if (tour.idx > 0) { tour.idx--; renderTour(); } });
+  $("tourNext").addEventListener("click", () => { if (tour.idx < tour.steps.length - 1) { tour.idx++; renderTour(); } else closeTour(); });
+
+  $("welcomePlayerBtn").addEventListener("click", () => {
+    try { localStorage.setItem(KEYS.onboard, "player"); } catch (_) {}
+    $("welcomeModal").classList.add("hidden");
+    switchView("play");
+    setTimeout(() => startTour("play", true), 250);
+  });
+  $("welcomeCoachBtn").addEventListener("click", () => {
+    try { localStorage.setItem(KEYS.onboard, "coach"); } catch (_) {}
+    $("welcomeModal").classList.add("hidden");
+    switchView("coach");
+    setTimeout(() => startTour("coach", true), 250);
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (e.key === "Escape") { closeTour(); $("filterModal").classList.add("hidden"); $("wbCtxMenu").classList.add("hidden"); }
+    if (app.view === "play") {
+      if (e.key === " ") { e.preventDefault(); startBuildup(); }
+      else if (e.key === "ArrowRight") goRelativePlay(1);
+      else if (e.key === "ArrowLeft") goRelativePlay(-1);
+    }
+  });
+  window.addEventListener("resize", () => { renderCurrentViewCanvases(); if (tour.active) posTour(); });
+
+  // ---------- BOOT ----------
+  async function fetchDrills() {
+    const r = await fetch("/api/drills");
+    const d = await r.json();
+    app.drills = Array.isArray(d.drills) ? d.drills : [];
+    return app.drills;
+  }
+
+  async function boot() {
+    applyTheme(localStorage.getItem(KEYS.theme) || "dark");
+    updateSfxUi();
+    updateHud();
+    loadWbPreset("4-2");
+    await fetchDrills();
+    const m = getCompletedMap();
+    const last = localStorage.getItem(KEYS.lastDrill);
+    const resume = (last && app.drills.some(d => d.id === last) && !m[last]?.done)
+      ? last
+      : (app.drills.find(d => !m[d.id]?.done)?.id || app.drills[0]?.id);
+    if (resume) loadPlay(resume);
+    if (!localStorage.getItem(KEYS.onboard)) {
+      $("welcomeModal").classList.remove("hidden");
+    }
+  }
+  boot();
+})();
