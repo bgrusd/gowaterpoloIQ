@@ -653,7 +653,7 @@ SCOPE: ${focusInstructions}
 
 Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video; NEVER exceed the actual video end time).
 PRIORITIZE:
-1. EVERY goal scored in this clip. IMPORTANT FOR 5m PENALTIES: Do NOT log the static penalty shot itself — instead log the live play 5-12 seconds BEFORE the whistle that DREW the 5m penalty (e.g., 2m center seal, inside-water drive, or counterattack foul), label outcome "5m Penalty Drawn -> Goal" (or "Save"), and explain HOW offense drew the penalty and what defense did wrong!
+1. EVERY goal scored in this clip. IMPORTANT FOR 5m PENALTIES: Do NOT log the static penalty shot itself — instead rewind to the START of the live possession (often 15-28 seconds BEFORE the penalty shot, since clearing out after the whistle takes 10-15s) that DREW the 5m penalty (e.g., 2m center seal, inside-water drive, or counterattack foul), label outcome "5m Penalty Drawn -> Goal" (or "Save"), and explain HOW offense drew the penalty and what defense did wrong!
 2. EVERY 6-on-5 man-up / power play (both goals AND stops) — AND whenever visible, also log the play that DREW the exclusion (label outcome "Exclusion Drawn (6-on-5)" and note whether it came from 2m center seal/bad hole-D positioning, inside-water drive, or counterattack foul!)
 3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
 
@@ -820,13 +820,13 @@ export async function deepAnalyzePlayClip(video, { tSec, apiKey = "", projectId 
   const key = resolveGeminiApiKey(apiKey);
   if (!key) throw new Error("GEMINI_API_KEY is not configured.");
   const centerSec = Math.max(4, Number(tSec) || 10);
-  const startSec = Math.max(0, Math.floor(centerSec - 12));
-  const endSec = Math.ceil(centerSec + 4);
+  const startSec = Math.max(0, Math.floor(centerSec - 24));
+  const endSec = Math.ceil(centerSec + 6);
 
   const prompt = `
-You are an Olympic water polo video analyst converting a 16-second game clip (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
+You are an Olympic water polo video analyst converting a full 30-second possession window (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
 
-Watch ALL frames of this 16-second clip carefully (do NOT guess):
+Watch ALL frames of this 30-second possession window carefully (do NOT guess):
 1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
 2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: If an exclusion is drawn in this clip, explain HOW it was drawn (e.g., hole set sealing inside water / bad hole-D positioning, wing beating a press inside, or counter foul) AND show the sequence of steps!
 3. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6") and TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
@@ -858,7 +858,7 @@ Return STRICT JSON (no markdown fences):
           parts: [
             {
               fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
-              videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 1.0 }
+              videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 0.75 }
             },
             { text: prompt }
           ]
