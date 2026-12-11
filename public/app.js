@@ -1559,37 +1559,59 @@
       const m = Math.floor(cur.tSec / 60), s = String(Math.floor(cur.tSec % 60)).padStart(2, "0");
       const qTag = cur.quarter ? `${cur.quarter} · ` : "";
       const oTag = cur.outcome ? ` · ${cur.outcome}` : "";
-      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${qTag}${m}:${s} · ${cur.formation || "Half-Court"}${oTag}`;
+      const hdTag = cur.hdVerified ? " · HD Verified" : cur._hdLoading ? " · Upgrading to 30s HD..." : "";
+      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${qTag}${m}:${s} · ${cur.formation || "Half-Court"}${oTag}${hdTag}`;
       $("filmCalloutText").textContent = cur.callout || "";
     }
 
     $("filmMomentChips").innerHTML = matched.map(({ k, origIdx }) => `
       <button type="button" data-kf="${origIdx}" class="btn-3d sm ${origIdx === app.film.activeIdx ? "primary" : "ghost"}">
-        ${k.quarter ? `${esc(k.quarter)} · ` : ""}${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.outcome || k.formation || "Play")}
+        ${k.quarter ? `${esc(k.quarter)} · ` : ""}${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.outcome || k.formation || "Play")}${k.hdVerified ? " · HD" : ""}
       </button>
     `).join("") || `<div style="color:var(--muted);font-size:14px;font-weight:700;">No plays match this filter.</div>`;
 
     $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
-      app.film.activeIdx = Number(b.getAttribute("data-kf"));
-      const k = data.keyframes[app.film.activeIdx];
+      const idx = Number(b.getAttribute("data-kf"));
+      app.film.activeIdx = idx;
+      const k = data.keyframes[idx];
       $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
       renderFilmMomentChips();
       renderFilmBoard();
+      // Hybrid Auto-HD on click: seamlessly upgrade any non-HD play in background & cache forever
+      if (k && !k.hdVerified && !k._hdLoading && data.aiMode === "live-gemini") {
+        k._hdLoading = true;
+        renderFilmMomentChips();
+        fetch("/api/ai/deep-analyze-play", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ youtubeUrl: data.youtubeUrl, tSec: k.tSec, keyframeIdx: idx })
+        })
+          .then(r => r.ok ? r.json() : null)
+          .then(j => {
+            k._hdLoading = false;
+            if (j?.play && data.keyframes[idx]) {
+              data.keyframes[idx] = { ...data.keyframes[idx], ...j.play, hdVerified: true };
+              renderFilmMomentChips();
+              if (app.film.activeIdx === idx) renderFilmBoard();
+            }
+          })
+          .catch(() => { k._hdLoading = false; });
+      }
     }));
   }
 
   $("filmPlaySearch")?.addEventListener("input", renderFilmMomentChips);
 
-  // 1-Click Pass-2 HD Deep-Analyze Play (12s @ fps:1.5 + bounding boxes + cap colors + 2D homography!)
+  // 1-Click Pass-2 HD Deep-Analyze Play (30s full possession window -> clean animated 2D whiteboard!)
   $("filmHdTrackBtn")?.addEventListener("click", async () => {
     const data = app.film.timeline;
     const kf = data?.keyframes?.[app.film.activeIdx];
     if (!kf) return toast("Analyze a video first.");
     try {
       const res = await runGemini({
-        title: "HD Tracking Play (Pass 2)",
-        sub: "Inspecting 12s clip at 1.5 fps + bounding boxes & 2D homography...",
-        eta: "Est. ~8–15s",
+        title: "30s HD Play Recognition (Pass 2)",
+        sub: "Inspecting full 30-second possession window for exact formation, defense, and animated 2D steps...",
+        eta: "Est. ~10–15s",
         targetView: "film",
         fn: async () => {
           const r = await fetch("/api/ai/deep-analyze-play", {
@@ -1602,12 +1624,12 @@
           return j.play;
         }
       });
-      data.keyframes[app.film.activeIdx] = { ...kf, ...res };
+      data.keyframes[app.film.activeIdx] = { ...kf, ...res, hdVerified: true };
       renderFilmMomentChips();
       renderFilmBoard();
-      toast(`HD Verified: ${res.formation} · ${res.defenseScheme}${res.homographyUsed ? " (2D Homography Mapped!)" : ""}`);
+      toast(`HD Verified: ${res.formation} · ${res.defenseScheme} (${(res.actions || []).length} steps)`);
     } catch (err) {
-      toast(err.message || "HD tracking failed.");
+      toast(err.message || "HD analysis failed.");
     }
   });
 
