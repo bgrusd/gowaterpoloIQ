@@ -358,7 +358,8 @@ function createSeedDatabase() {
     },
     sessions: {}, // token -> { uid, idToken, createdAt }
     drills: seedDrills,
-    jobs: []      // automated YouTube -> Gemini ingestion jobs
+    jobs: [],     // automated YouTube -> Gemini ingestion jobs
+    videoAnalyses: {} // youtubeVideoId -> cached Gemini parse results (0-token reuse)
   };
 }
 

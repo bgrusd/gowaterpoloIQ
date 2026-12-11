@@ -123,6 +123,11 @@ test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & 
     const demoAthlete = team.athletes.find(a => a.uid === "demo_athlete");
     assert.equal(demoAthlete.totalAttempts, 1);
     assert.equal(demoAthlete.avgRtMs, 1420);
+
+    // 8. AI video parse cache endpoint responds cleanly
+    const cacheInfo = await fetch(`${base}/api/ai/cache`).then(r => r.json());
+    assert.equal(typeof cacheInfo.cachedCount, "number");
+    assert.ok(Array.isArray(cacheInfo.items));
   } finally {
     if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
     if (prevGoogleAiKey !== undefined) process.env.GOOGLE_AI_KEY = prevGoogleAiKey;

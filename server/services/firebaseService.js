@@ -119,3 +119,92 @@ export async function pushPublishedDrillToFirestore(drill, idToken, cfgOverride 
     return { synced: false };
   }
 }
+
+/**
+ * Fetches a previously parsed YouTube video analysis from Cloud Firestore
+ * (`videoAnalyses/{videoId}`) so we never waste Gemini tokens re-parsing the same video.
+ */
+export async function fetchVideoAnalysisFromFirestore(videoId, idToken = "", cfgOverride = {}) {
+  const cfg = getFirebaseConfig(cfgOverride);
+  if (!cfg.enabled || !videoId) return { found: false, reason: "not-configured" };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/videoAnalyses/${encodeURIComponent(videoId)}`;
+  const headers = {};
+  if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+  else if (cfg.apiKey) headers["X-Goog-Api-Key"] = cfg.apiKey;
+
+  try {
+    const res = await fetch(url, { headers });
+    if (res.status === 404) return { found: false };
+    if (!res.ok) {
+      const txt = await res.text();
+      return { found: false, error: `Firestore HTTP ${res.status}: ${txt.slice(0, 140)}` };
+    }
+    const doc = await res.json();
+    const f = doc.fields || {};
+    const drills = JSON.parse(f.drillsJson?.stringValue || "[]");
+    if (!Array.isArray(drills) || !drills.length) return { found: false };
+
+    return {
+      found: true,
+      entry: {
+        videoId: f.videoId?.stringValue || videoId,
+        youtubeUrl: f.youtubeUrl?.stringValue || `https://www.youtube.com/watch?v=${videoId}`,
+        title: f.title?.stringValue || "",
+        channelTitle: f.channelTitle?.stringValue || "YouTube",
+        thumbnail: f.thumbnail?.stringValue || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        modelUsed: f.modelUsed?.stringValue || "gemini-3.8-flash",
+        aiProvider: f.aiProvider?.stringValue || "ai-studio",
+        analyzedAt: Number(f.analyzedAt?.integerValue || Date.now()),
+        drills
+      }
+    };
+  } catch (err) {
+    return { found: false, error: err.message };
+  }
+}
+
+/**
+ * Persists a Gemini YouTube video analysis into Cloud Firestore (`videoAnalyses/{videoId}`)
+ * so every future request for the same video is served from Firestore with 0 Gemini tokens.
+ */
+export async function saveVideoAnalysisToFirestore(entry, idToken = "", cfgOverride = {}) {
+  const cfg = getFirebaseConfig(cfgOverride);
+  if (!cfg.enabled || !entry?.videoId) return { synced: false, reason: "not-configured" };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/videoAnalyses/${encodeURIComponent(entry.videoId)}`;
+  const headers = { "Content-Type": "application/json" };
+  if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+  else if (cfg.apiKey) headers["X-Goog-Api-Key"] = cfg.apiKey;
+
+  const body = {
+    fields: {
+      videoId: { stringValue: String(entry.videoId) },
+      youtubeUrl: { stringValue: String(entry.youtubeUrl || `https://www.youtube.com/watch?v=${entry.videoId}`) },
+      title: { stringValue: String(entry.title || "") },
+      channelTitle: { stringValue: String(entry.channelTitle || "YouTube") },
+      thumbnail: { stringValue: String(entry.thumbnail || `https://i.ytimg.com/vi/${entry.videoId}/mqdefault.jpg`) },
+      modelUsed: { stringValue: String(entry.modelUsed || "gemini-3.8-flash") },
+      aiProvider: { stringValue: String(entry.aiProvider || "ai-studio") },
+      drillCount: { integerValue: String((entry.drills || []).length) },
+      analyzedAt: { integerValue: String(entry.analyzedAt || Date.now()) },
+      drillsJson: { stringValue: JSON.stringify(entry.drills || []) },
+      updatedAt: { timestampValue: new Date().toISOString() }
+    }
+  };
+
+  try {
+    const res = await fetch(url, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      return { synced: false, reason: `Firestore HTTP ${res.status}: ${txt.slice(0, 140)}` };
+    }
+    return { synced: true };
+  } catch (err) {
+    return { synced: false, reason: err.message };
+  }
+}

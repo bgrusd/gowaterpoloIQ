@@ -26,7 +26,9 @@ import {
   firebaseSignUp,
   firebaseSignIn,
   pushUserDocumentToFirestore,
-  pushPublishedDrillToFirestore
+  pushPublishedDrillToFirestore,
+  fetchVideoAnalysisFromFirestore,
+  saveVideoAnalysisToFirestore
 } from "./services/firebaseService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -128,49 +130,123 @@ export function createAppServer({ dbPath } = {}) {
     return sess;
   }
 
+  function ensureVideoCacheMap() {
+    if (!db.data.videoAnalyses || typeof db.data.videoAnalyses !== "object") {
+      db.data.videoAnalyses = {};
+    }
+    return db.data.videoAnalyses;
+  }
+
+  async function getCachedVideoAnalysis(videoId, firebaseIdToken = "") {
+    if (!videoId) return null;
+    const cacheMap = ensureVideoCacheMap();
+    if (cacheMap[videoId] && Array.isArray(cacheMap[videoId].drills) && cacheMap[videoId].drills.length) {
+      return { source: "local-cache", entry: cacheMap[videoId] };
+    }
+    const fbCfg = getActiveFirebaseCfg();
+    if (fbCfg.enabled) {
+      const remote = await fetchVideoAnalysisFromFirestore(videoId, firebaseIdToken, fbCfg);
+      if (remote.found && remote.entry) {
+        cacheMap[videoId] = remote.entry;
+        db.save();
+        return { source: "firestore", entry: remote.entry };
+      }
+    }
+    return null;
+  }
+
+  async function storeCachedVideoAnalysis(video, hydratedDrills, meta, firebaseIdToken = "") {
+    if (!video?.videoId || !hydratedDrills?.length) return { firestoreSaved: false };
+    const cacheMap = ensureVideoCacheMap();
+    const entry = {
+      videoId: video.videoId,
+      youtubeUrl: video.youtubeUrl,
+      title: video.title,
+      channelTitle: video.channelTitle || "YouTube",
+      thumbnail: video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`,
+      modelUsed: meta.modelUsed || DEFAULT_GEMINI_MODEL,
+      aiProvider: meta.aiProvider || "ai-studio",
+      aiMode: meta.aiMode || "live-gemini",
+      analyzedAt: Date.now(),
+      drills: hydratedDrills
+    };
+    cacheMap[video.videoId] = entry;
+    db.save();
+
+    const fbCfg = getActiveFirebaseCfg();
+    if (!fbCfg.enabled) return { firestoreSaved: false, firestoreReason: "firebase-not-configured" };
+    const fsRes = await saveVideoAnalysisToFirestore(entry, firebaseIdToken, fbCfg);
+    return { firestoreSaved: Boolean(fsRes.synced), firestoreReason: fsRes.reason || "" };
+  }
+
   async function runIngestionJob(jobId, videos, opts, adminSession) {
     const job = db.data.jobs.find(j => j.id === jobId);
     if (!job) return;
 
     job.status = "running";
-    job.stage = "Connecting to YouTube & Gemini Multimodal Pipeline...";
+    job.stage = "Checking Firestore AI cache & connecting to Gemini Pipeline...";
     job.progress = 10;
     db.save();
 
     const generatedDrillIds = [];
     const warnings = [];
+    let cacheHits = 0;
 
     try {
       for (let i = 0; i < videos.length; i++) {
         const vid = videos[i];
-        job.stage = `Analyzing video ${i + 1}/${videos.length}: ${vid.title.slice(0, 48)}...`;
+        job.stage = `Checking cache / analyzing video ${i + 1}/${videos.length}: ${vid.title.slice(0, 48)}...`;
         job.progress = Math.round(15 + (i / Math.max(1, videos.length)) * 70);
         db.save();
 
-        const res = await analyzeYouTubeVideoToDrills(vid, {
-          apiKey: getActiveGeminiKey(),
-          projectId: getActiveFirebaseCfg().projectId,
-          model: opts.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
-          maxDrills: opts.maxDrillsPerVideo || 3,
-          allowSimulation: Boolean(opts.allowSimulation)
-        });
+        const cached = !opts.forceReanalyze
+          ? await getCachedVideoAnalysis(vid.videoId, adminSession.firebaseIdToken)
+          : null;
+
+        let res;
+        let fromCache = false;
+        if (cached) {
+          fromCache = true;
+          cacheHits += 1;
+          res = {
+            aiMode: `cached-${cached.source}`,
+            aiProvider: cached.entry.aiProvider,
+            modelUsed: cached.entry.modelUsed,
+            drills: cached.entry.drills
+          };
+        } else {
+          res = await analyzeYouTubeVideoToDrills(vid, {
+            apiKey: getActiveGeminiKey(),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: opts.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
+            maxDrills: opts.maxDrillsPerVideo || 3,
+            allowSimulation: Boolean(opts.allowSimulation)
+          });
+        }
 
         job.aiMode = res.aiMode;
         if (res.warning) warnings.push(res.warning);
 
+        const hydratedBatch = [];
         for (const rawDrill of res.drills) {
-          const hydrated = hydrateDrillWith2D({
+          const existing = db.data.drills.find(d => d.id === rawDrill.id);
+          const hydrated = existing || hydrateDrillWith2D({
             ...rawDrill,
             status: opts.autoPublish ? "published" : "draft",
             createdBy: adminSession.user.uid,
-            createdAt: Date.now()
+            createdAt: rawDrill.createdAt || Date.now()
           });
-          db.data.drills.unshift(hydrated);
+          if (!existing) db.data.drills.unshift(hydrated);
+          hydratedBatch.push(hydrated);
           generatedDrillIds.push(hydrated.id);
 
           if (hydrated.status === "published" && adminSession.firebaseIdToken) {
             await pushPublishedDrillToFirestore(hydrated, adminSession.firebaseIdToken, getActiveFirebaseCfg());
           }
+        }
+
+        if (!fromCache && res.aiMode === "live-gemini") {
+          await storeCachedVideoAnalysis(vid, hydratedBatch, res, adminSession.firebaseIdToken);
         }
         db.save();
       }
@@ -178,8 +254,9 @@ export function createAppServer({ dbPath } = {}) {
       job.status = "completed";
       job.progress = 100;
       job.generatedDrillIds = generatedDrillIds;
+      job.cacheHits = cacheHits;
       job.warnings = warnings;
-      job.stage = `Done — generated ${generatedDrillIds.length} occlusion drill(s) (${opts.autoPublish ? "published live" : "ready for review"}).`;
+      job.stage = `Done — ${generatedDrillIds.length} occlusion drill(s)${cacheHits ? ` (${cacheHits} loaded from cache · 0 tokens)` : ""}.`;
       job.completedAt = Date.now();
       db.save();
     } catch (err) {
@@ -511,7 +588,25 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, data);
       }
 
-      // ---------- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AUTO-SETUP ----------
+      // ---------- LIST CACHED AI VIDEO ANALYSES (0-TOKEN REUSE) ----------
+      if (req.method === "GET" && p === "/api/ai/cache") {
+        const cacheMap = ensureVideoCacheMap();
+        const items = Object.values(cacheMap)
+          .sort((a, b) => (b.analyzedAt || 0) - (a.analyzedAt || 0))
+          .map(e => ({
+            videoId: e.videoId,
+            youtubeUrl: e.youtubeUrl,
+            title: e.title,
+            channelTitle: e.channelTitle,
+            thumbnail: e.thumbnail,
+            modelUsed: e.modelUsed,
+            drillCount: (e.drills || []).length,
+            analyzedAt: e.analyzedAt
+          }));
+        return sendJson(res, 200, { cachedCount: items.length, items });
+      }
+
+      // ---------- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AUTO-SETUP (WITH FIRESTORE CACHE) ----------
       if (req.method === "POST" && p === "/api/ai/youtube-to-drills") {
         const sess = db.getSession(getBearerToken(req));
         const body = await readJsonBody(req);
@@ -527,11 +622,43 @@ export function createAppServer({ dbPath } = {}) {
           return sendJson(res, 400, { error: err.message });
         }
 
+        const forceReanalyze = Boolean(body.forceReanalyze);
         const model = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
         const maxDrills = Math.max(1, Math.min(8, Number(body.maxDrills) || 4));
         const apiKey = getActiveGeminiKey(body.apiKey);
 
         try {
+          // 1. Check L1 Local Cache + L2 Cloud Firestore BEFORE calling Gemini (0 tokens!)
+          if (!forceReanalyze) {
+            const cached = await getCachedVideoAnalysis(video.videoId, sess?.firebaseIdToken || "");
+            if (cached) {
+              const savedDrills = cached.entry.drills.map(raw => {
+                const existing = db.data.drills.find(d => d.id === raw.id);
+                if (existing) return existing;
+                const hydrated = hydrateDrillWith2D({
+                  ...raw,
+                  status: "published",
+                  createdBy: raw.createdBy || (sess ? sess.user.uid : "guest"),
+                  createdAt: raw.createdAt || cached.entry.analyzedAt || Date.now()
+                });
+                db.data.drills.unshift(hydrated);
+                return hydrated;
+              });
+              db.save();
+
+              return sendJson(res, 200, {
+                video: { ...video, title: cached.entry.title || video.title },
+                aiMode: `cached-${cached.source}`,
+                modelUsed: cached.entry.modelUsed || model,
+                cached: true,
+                cacheSource: cached.source,
+                tokensSaved: true,
+                drills: savedDrills
+              });
+            }
+          }
+
+          // 2. Cache miss (or forceReanalyze) -> call real Gemini AI
           const result = await analyzeYouTubeVideoToDrills(video, {
             apiKey,
             projectId: getActiveFirebaseCfg().projectId,
@@ -550,6 +677,14 @@ export function createAppServer({ dbPath } = {}) {
             db.data.drills.unshift(hydrated);
             return hydrated;
           });
+
+          // 3. Persist parsed results to Local Cache + Cloud Firestore (`videoAnalyses/{videoId}`)
+          const cacheWrite = await storeCachedVideoAnalysis(
+            video,
+            savedDrills,
+            result,
+            sess?.firebaseIdToken || ""
+          );
 
           if (sess) {
             const clipKey = `yt-${video.videoId}`;
@@ -573,6 +708,9 @@ export function createAppServer({ dbPath } = {}) {
             video,
             aiMode: result.aiMode,
             modelUsed: result.modelUsed,
+            cached: false,
+            firestoreSaved: cacheWrite.firestoreSaved,
+            firestoreReason: cacheWrite.firestoreReason || "",
             drills: savedDrills
           });
         } catch (err) {

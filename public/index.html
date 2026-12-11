@@ -369,6 +369,10 @@
               <option value="3" selected>3 Clips</option>
               <option value="5">5 Clips</option>
             </select>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] cursor-pointer shrink-0" title="By default, previously parsed videos load from Firestore/cache using 0 Gemini tokens.">
+              <input id="quickYtForceChk" type="checkbox" class="accent-[var(--primary)]" />
+              <span>Re-analyze</span>
+            </label>
             <button id="quickYtAutoBuildBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 disabled:opacity-50 transition shrink-0">
               AI: Find Clips &amp; Build Drills
             </button>
@@ -4476,6 +4480,7 @@
     const rawUrl = document.getElementById("quickYtUrlInput").value.trim();
     const model = document.getElementById("quickYtModelSelect").value;
     const maxDrills = parseInt(document.getElementById("quickYtCountSelect").value, 10) || 3;
+    const forceReanalyze = Boolean(document.getElementById("quickYtForceChk")?.checked);
     const statusEl = document.getElementById("quickYtStatusMsg");
     const btn = document.getElementById("quickYtAutoBuildBtn");
 
@@ -4489,14 +4494,19 @@
 
     const canonicalUrl = `https://www.youtube.com/watch?v=${vidId}`;
     btn.disabled = true;
-    btn.textContent = "Gemini Watching Video...";
+    btn.textContent = forceReanalyze ? "Gemini Re-Analyzing..." : "Checking Cache / AI...";
     statusEl.classList.remove("hidden");
     statusEl.style.color = "var(--muted-foreground)";
-    statusEl.textContent = `Sending YouTube video (${vidId}) to real ${model} — detecting 6-on-5 & half-court clips, pause timestamps, and 3.0s reveals...`;
+    statusEl.textContent = forceReanalyze
+      ? `Re-analyzing YouTube video (${vidId}) with real ${model}...`
+      : `Checking Firestore & local cache for (${vidId}) first (0 tokens if already parsed), otherwise running real ${model}...`;
 
     try {
       let generatedDrills = [];
       let videoTitle = `YouTube Water Polo Match (${vidId})`;
+      let wasCached = false;
+      let cacheSource = "";
+      let firestoreSaved = false;
 
       if (backendApiAvailable) {
         const res = await fetch("/api/ai/youtube-to-drills", {
@@ -4509,6 +4519,7 @@
             youtubeUrl: canonicalUrl,
             model,
             maxDrills,
+            forceReanalyze,
             apiKey: store.geminiApiKey || undefined
           })
         });
@@ -4516,50 +4527,107 @@
         if (!res.ok) throw new Error(data.error || `Server HTTP ${res.status}`);
         generatedDrills = data.drills || [];
         videoTitle = data.video?.title || videoTitle;
+        wasCached = Boolean(data.cached);
+        cacheSource = data.cacheSource || "";
+        firestoreSaved = Boolean(data.firestoreSaved);
       } else {
-        // Standalone client mode: requires user's Gemini API key (NO fake simulation)
-        if (!store.geminiApiKey) {
-          throw new Error("No Gemini API key configured yet. Add your free Google AI Studio key in Account & Firebase (or start the full-stack server with GEMINI_API_KEY) to run real AI clip extraction.");
+        // Standalone client mode: check browser local cache + direct Firestore cache BEFORE calling Gemini!
+        if (!store.videoAnalyses) store.videoAnalyses = {};
+        if (!forceReanalyze && store.videoAnalyses[vidId]?.drills?.length) {
+          generatedDrills = store.videoAnalyses[vidId].drills;
+          videoTitle = store.videoAnalyses[vidId].title || videoTitle;
+          wasCached = true;
+          cacheSource = "local-cache";
+        } else if (!forceReanalyze && hasFirebaseConfig()) {
+          try {
+            const uCur = getCurrentUser();
+            const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(store.firebaseConfig.projectId)}/databases/(default)/documents/videoAnalyses/${encodeURIComponent(vidId)}`;
+            const fsHeaders = uCur?.idToken ? { Authorization: `Bearer ${uCur.idToken}` } : { "X-Goog-Api-Key": store.firebaseConfig.apiKey };
+            const fsRes = await fetch(fsUrl, { headers: fsHeaders });
+            if (fsRes.ok) {
+              const doc = await fsRes.json();
+              const parsedDrills = JSON.parse(doc?.fields?.drillsJson?.stringValue || "[]");
+              if (Array.isArray(parsedDrills) && parsedDrills.length) {
+                generatedDrills = parsedDrills;
+                videoTitle = doc?.fields?.title?.stringValue || videoTitle;
+                wasCached = true;
+                cacheSource = "firestore";
+                store.videoAnalyses[vidId] = { videoId: vidId, title: videoTitle, drills: generatedDrills, analyzedAt: Date.now() };
+                saveGlobalStore();
+              }
+            }
+          } catch (_) {}
         }
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-        const prompt = `You are an Olympic/NCAA water polo analyst. Watch this YouTube water polo video and extract ${maxDrills} real Pause-and-Predict (Temporal Occlusion) drills. Return STRICT JSON {"drills":[...]} where each drill has: title, category ("6-on-5"|"half-court"|"transition"), pillar, filmFreezeSec (exact second right before pass/shot), revealEndSec (filmFreezeSec + 3.0), shotClockFreeze, context, question ("Where is the open pass, and what is the defense giving up?"), correctTargetId ("O1"|"O2"|"O3"|"O4"|"O5"|"O6"), targetOptions ([{id,label} x4]), correctDefenseId, defenseOptions ([{id,label} x3]), keywords (string[]), actualPlaySummary, coachingNote.`;
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": store.geminiApiKey
-          },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ fileData: { fileUri: canonicalUrl, mimeType: "video/*" } }, { text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        });
-        if (!res.ok) {
-          const errTxt = await res.text();
-          throw new Error(`Gemini API (${model}) HTTP ${res.status}: ${errTxt.slice(0, 220)}`);
+
+        if (!wasCached) {
+          if (!store.geminiApiKey) {
+            throw new Error("No Gemini API key configured yet. Add your Google AI key in Account & Firebase (or use the Live Full-Stack App) to run real AI clip extraction.");
+          }
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          const prompt = `You are an Olympic/NCAA water polo analyst. Watch this YouTube water polo video and extract ${maxDrills} real Pause-and-Predict (Temporal Occlusion) drills. Return STRICT JSON {"drills":[...]} where each drill has: title, category ("6-on-5"|"half-court"|"transition"), pillar, filmFreezeSec (exact second right before pass/shot), revealEndSec (filmFreezeSec + 3.0), shotClockFreeze, context, question ("Where is the open pass, and what is the defense giving up?"), correctTargetId ("O1"|"O2"|"O3"|"O4"|"O5"|"O6"), targetOptions ([{id,label} x4]), correctDefenseId, defenseOptions ([{id,label} x3]), keywords (string[]), actualPlaySummary, coachingNote.`;
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": store.geminiApiKey
+            },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ fileData: { fileUri: canonicalUrl, mimeType: "video/*" } }, { text: prompt }] }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+          if (!res.ok) {
+            const errTxt = await res.text();
+            throw new Error(`Gemini API (${model}) HTTP ${res.status}: ${errTxt.slice(0, 220)}`);
+          }
+          const data = await res.json();
+          const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json|```/g, "").trim();
+          const parsed = JSON.parse(rawText);
+          if (!Array.isArray(parsed.drills) || !parsed.drills.length) {
+            throw new Error("Gemini did not find any water polo clips in that video.");
+          }
+          generatedDrills = parsed.drills.map((d, i) => {
+            const base = JSON.parse(JSON.stringify(DEFAULT_DRILLS[i % DEFAULT_DRILLS.length]));
+            return {
+              ...base,
+              ...d,
+              id: `live-${vidId}-${Date.now()}-${i}`,
+              source: `YouTube (${model} · LIVE AI)`,
+              youtubeVideoId: vidId,
+              youtubeUrl: canonicalUrl,
+              youtubeTitle: videoTitle,
+              filmFreezeSec: Number(d.filmFreezeSec || 30),
+              revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 30) + 3.0)),
+              isCustom: true,
+              status: "published"
+            };
+          });
+          store.videoAnalyses[vidId] = { videoId: vidId, title: videoTitle, modelUsed: model, drills: generatedDrills, analyzedAt: Date.now() };
+          saveGlobalStore();
+
+          if (hasFirebaseConfig()) {
+            try {
+              const uCur = getCurrentUser();
+              const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(store.firebaseConfig.projectId)}/databases/(default)/documents/videoAnalyses/${encodeURIComponent(vidId)}`;
+              const fsHeaders = { "Content-Type": "application/json", ...(uCur?.idToken ? { Authorization: `Bearer ${uCur.idToken}` } : { "X-Goog-Api-Key": store.firebaseConfig.apiKey }) };
+              const saveRes = await fetch(fsUrl, {
+                method: "PATCH",
+                headers: fsHeaders,
+                body: JSON.stringify({
+                  fields: {
+                    videoId: { stringValue: vidId },
+                    youtubeUrl: { stringValue: canonicalUrl },
+                    title: { stringValue: videoTitle },
+                    modelUsed: { stringValue: model },
+                    analyzedAt: { integerValue: String(Date.now()) },
+                    drillsJson: { stringValue: JSON.stringify(generatedDrills) }
+                  }
+                })
+              });
+              firestoreSaved = saveRes.ok;
+            } catch (_) {}
+          }
         }
-        const data = await res.json();
-        const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json|```/g, "").trim();
-        const parsed = JSON.parse(rawText);
-        if (!Array.isArray(parsed.drills) || !parsed.drills.length) {
-          throw new Error("Gemini did not find any water polo clips in that video.");
-        }
-        generatedDrills = parsed.drills.map((d, i) => {
-          const base = JSON.parse(JSON.stringify(DEFAULT_DRILLS[i % DEFAULT_DRILLS.length]));
-          return {
-            ...base,
-            ...d,
-            id: `live-${vidId}-${Date.now()}-${i}`,
-            source: `YouTube (${model} · LIVE AI)`,
-            youtubeVideoId: vidId,
-            youtubeUrl: canonicalUrl,
-            youtubeTitle: videoTitle,
-            filmFreezeSec: Number(d.filmFreezeSec || 30),
-            revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 30) + 3.0)),
-            isCustom: true,
-            status: "published"
-          };
-        });
       }
 
       const u = getCurrentUser();
@@ -4571,14 +4639,23 @@
       }
       logWatchedVideoOnly(`yt-${vidId}`, videoTitle, "Real Match Film");
 
-      // Load the first REAL AI-extracted clip right into the Film Room!
       if (state.filmUrl) { URL.revokeObjectURL(state.filmUrl); state.filmUrl = null; state.filmFileName = ""; }
       renderDrillStrip();
       loadDrillIntoArena(generatedDrills[0].id);
 
       statusEl.style.color = "var(--success)";
-      statusEl.textContent = `✓ Real ${model} found ${generatedDrills.length} clip(s) in "${videoTitle}" and loaded Clip #1 (Freeze @ ${Number(generatedDrills[0].filmFreezeSec).toFixed(1)}s → +3.0s reveal). Press Play Build-Up!`;
-      showToast(`Real AI built ${generatedDrills.length} drills from YouTube!`);
+      if (wasCached) {
+        const srcLabel = cacheSource === "firestore" ? "Firestore cloud cache" : "saved cache";
+        statusEl.textContent = `⚡ Cache Hit (0 Gemini tokens used!) — Loaded ${generatedDrills.length} saved clip(s) for "${videoTitle}" from ${srcLabel}. Press Play Build-Up!`;
+        showToast(`Loaded ${generatedDrills.length} cached drills (0 tokens used)!`);
+      } else {
+        const saveNote = firestoreSaved
+          ? "Saved to Cloud Firestore + local cache (future runs use 0 tokens!)."
+          : "Saved to local server cache (publish Firestore rules to also share in cloud).";
+        statusEl.textContent = `✓ Real ${model} found ${generatedDrills.length} clip(s) in "${videoTitle}" (Clip #1 Freeze @ ${Number(generatedDrills[0].filmFreezeSec).toFixed(1)}s → +3.0s reveal). ${saveNote}`;
+        showToast(`Real AI built ${generatedDrills.length} drills & cached them!`);
+      }
+      if (document.getElementById("quickYtForceChk")) document.getElementById("quickYtForceChk").checked = false;
     } catch (err) {
       statusEl.style.color = "var(--error)";
       statusEl.textContent = `Live AI Error: ${err.message}`;

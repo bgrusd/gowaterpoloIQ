@@ -38,5 +38,13 @@ service cloud.firestore {
     match /ingestionJobs/{jobId} {
       allow read, write: if isAdmin();
     }
+
+    // Shared Gemini YouTube video parse cache (keyed by 11-char YouTube videoId)
+    // Prevents duplicate AI video parsing and saves tokens across all athletes & coaches.
+    match /videoAnalyses/{videoId} {
+      allow read: if true;
+      allow create, update: if isSignedIn();
+      allow delete: if isAdmin();
+    }
   }
 }
