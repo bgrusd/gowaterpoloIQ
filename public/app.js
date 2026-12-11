@@ -1484,6 +1484,20 @@
     } catch (_) {}
   }
 
+  app.film.quarter = "all";
+  app.film.outcome = "all";
+
+  document.querySelectorAll(".film-q-btn").forEach(b => b.addEventListener("click", () => {
+    app.film.quarter = b.getAttribute("data-fq");
+    document.querySelectorAll(".film-q-btn").forEach(x => x.classList.toggle("active", x === b));
+    renderFilmMomentChips();
+  }));
+  document.querySelectorAll(".film-o-btn").forEach(b => b.addEventListener("click", () => {
+    app.film.outcome = b.getAttribute("data-fo");
+    document.querySelectorAll(".film-o-btn").forEach(x => x.classList.toggle("active", x === b));
+    renderFilmMomentChips();
+  }));
+
   function renderFilmMomentChips() {
     const data = app.film.timeline;
     if (!data?.keyframes?.length) return;
@@ -1491,22 +1505,29 @@
     const matched = data.keyframes
       .map((k, origIdx) => ({ k, origIdx }))
       .filter(({ k }) => {
-        if (!q) return true;
-        return `${k.formation || ""} ${k.defenseScheme || ""} ${k.callout || ""}`.toLowerCase().includes(q);
+        if (app.film.quarter !== "all" && String(k.quarter || "").toUpperCase() !== app.film.quarter) return false;
+        const txt = `${k.outcome || ""} ${k.formation || ""} ${k.defenseScheme || ""} ${k.callout || ""}`.toLowerCase();
+        if (app.film.outcome === "goal" && !/goal|scores|scored|converts|conversion|finish/.test(txt)) return false;
+        if (app.film.outcome === "6on5" && !/6-on-5|6\/5|man-up|extra-man|4-2/.test(txt)) return false;
+        if (app.film.outcome === "stop" && !/stop|save|block|steal|turnover|denies|intercept/.test(txt)) return false;
+        if (q && !txt.includes(q)) return false;
+        return true;
       });
 
     const cur = data.keyframes[app.film.activeIdx];
     if (cur) {
       const m = Math.floor(cur.tSec / 60), s = String(Math.floor(cur.tSec % 60)).padStart(2, "0");
-      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${m}:${s} · ${cur.formation || "Half-Court"} · ${cur.defenseScheme || ""}`;
+      const qTag = cur.quarter ? `${cur.quarter} · ` : "";
+      const oTag = cur.outcome ? ` · ${cur.outcome}` : "";
+      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${qTag}${m}:${s} · ${cur.formation || "Half-Court"}${oTag}`;
       $("filmCalloutText").textContent = cur.callout || "";
     }
 
     $("filmMomentChips").innerHTML = matched.map(({ k, origIdx }) => `
       <button type="button" data-kf="${origIdx}" class="btn-3d sm ${origIdx === app.film.activeIdx ? "primary" : "ghost"}">
-        ${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.formation || "Play")}
+        ${k.quarter ? `${esc(k.quarter)} · ` : ""}${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.outcome || k.formation || "Play")}
       </button>
-    `).join("") || `<div style="color:var(--muted);font-size:14px;font-weight:700;">No plays in this video match "${esc(q)}".</div>`;
+    `).join("") || `<div style="color:var(--muted);font-size:14px;font-weight:700;">No plays match this filter.</div>`;
 
     $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
       app.film.activeIdx = Number(b.getAttribute("data-kf"));
@@ -1583,7 +1604,8 @@
         eta: "Est. ~1–30s",
         targetView: "film",
         fn: async () => {
-          const r = await fetch("/api/ai/youtube-tactical-timeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, allowDemo: true, maxKeyframes: 20 }) });
+          const depth = $("filmDepthSelect")?.value || "full";
+          const r = await fetch("/api/ai/youtube-tactical-timeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtubeUrl: url, depth, allowDemo: true, maxKeyframes: 20 }) });
           const j = await r.json();
           if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
           return j;

@@ -1341,15 +1341,18 @@ Return ONLY valid JSON with keys:
           db.data.tacticalTimelines = {};
         }
         const forceReanalyze = Boolean(body.forceReanalyze);
+        const depth = body.depth === "quick" ? "quick" : "full";
         const cached = !forceReanalyze ? db.data.tacticalTimelines[video.videoId] : null;
-        if (cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length) {
+        const cacheSufficient = cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length && (depth === "quick" || cached.depth === "full" || cached.keyframes.length >= 28);
+        if (cacheSufficient) {
           return sendJson(res, 200, { ...cached, cached: true, cacheSource: "local-shared-repo" });
         }
 
         // Check Cloud Firestore shared system-wide repo before spending any Gemini tokens!
         if (!forceReanalyze) {
           const fsHit = await fetchTacticalTimelineFromFirestore(video.videoId, "", getActiveFirebaseCfg());
-          if (fsHit.found && fsHit.timeline) {
+          const fsSufficient = fsHit.found && fsHit.timeline && (depth === "quick" || fsHit.timeline.keyframes.length >= 28);
+          if (fsSufficient) {
             db.data.tacticalTimelines[video.videoId] = fsHit.timeline;
             db.save();
             return sendJson(res, 200, { ...fsHit.timeline, cached: true, cacheSource: "firestore-shared-repo" });
@@ -1361,6 +1364,7 @@ Return ONLY valid JSON with keys:
             apiKey: getActiveGeminiKey(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            depth,
             maxKeyframes: Math.max(8, Math.min(40, Number(body.maxKeyframes) || 20)),
             allowDemo: body.allowDemo !== false
           });

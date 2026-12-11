@@ -380,6 +380,10 @@
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
           <input id="filmUrlInput" type="url" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" placeholder="Paste YouTube game URL..." style="flex:1;min-width:220px;min-height:50px;padding:10px 14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;font-weight:700;" />
+          <select id="filmDepthSelect" style="min-height:50px;padding:8px 12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:800;">
+            <option value="full" selected>Full Game (4 Quarters · 50–60 plays)</option>
+            <option value="quick">Highlights (Quick · 20 plays)</option>
+          </select>
           <button id="analyzeFilmBtn" type="button" class="btn-3d primary">Analyze Game Film</button>
         </div>
         <div id="filmStatusMsg" class="hidden" style="padding:12px 14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;"></div>
@@ -416,7 +420,22 @@
             <button id="filmRiffWbBtn" type="button" class="btn-3d sm ghost">Riff / Edit on Whiteboard</button>
           </div>
         </div>
-        <input id="filmPlaySearch" type="search" placeholder="Search plays in this video (e.g. 6-on-5, M-drop, counter, skip, player name)..." style="width:100%;min-height:44px;padding:8px 14px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <div class="seg-control">
+            <button type="button" data-fq="all" class="seg-btn active film-q-btn">All</button>
+            <button type="button" data-fq="Q1" class="seg-btn film-q-btn">Q1</button>
+            <button type="button" data-fq="Q2" class="seg-btn film-q-btn">Q2</button>
+            <button type="button" data-fq="Q3" class="seg-btn film-q-btn">Q3</button>
+            <button type="button" data-fq="Q4" class="seg-btn film-q-btn">Q4</button>
+          </div>
+          <div class="seg-control">
+            <button type="button" data-fo="all" class="seg-btn active film-o-btn">All Plays</button>
+            <button type="button" data-fo="goal" class="seg-btn film-o-btn">Goals</button>
+            <button type="button" data-fo="6on5" class="seg-btn film-o-btn">6-on-5</button>
+            <button type="button" data-fo="stop" class="seg-btn film-o-btn">Stops &amp; Steals</button>
+          </div>
+          <input id="filmPlaySearch" type="search" placeholder="Search plays (e.g. M-drop, skip, Bockler, lob)..." style="flex:1;min-width:200px;min-height:42px;padding:8px 14px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
+        </div>
         <div id="filmMomentChips" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
       </div>
     </section>

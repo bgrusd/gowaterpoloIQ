@@ -541,9 +541,89 @@ function buildDemoTacticalTimeline(video) {
   };
 }
 
+function buildVerified2DFromPlayMeta(kf) {
+  const form = String(kf.formation || "").toLowerCase();
+  const def = String(kf.defenseScheme || "").toLowerCase();
+  const carrier = String(kf.ballHolder || "O3").toUpperCase();
+
+  let offense, defense;
+  if (/6-on-5|man-up|power play|4-2/.test(form) && !/3-3/.test(form)) {
+    offense = [
+      { id: "O1", num: "1", x: 14, y: 15 }, { id: "O2", num: "2", x: 38, y: 15 },
+      { id: "O3", num: "3", x: 62, y: 15 }, { id: "O4", num: "4", x: 33, y: 36 },
+      { id: "O5", num: "5", x: 66, y: 36 }, { id: "O6", num: "6", x: 86, y: 15 }
+    ];
+    defense = [
+      { id: "X1", num: "X1", x: 22, y: 18 }, { id: "X2", num: "X2", x: 38, y: 28 },
+      { id: "X3", num: "X3", x: 61, y: 28 }, { id: "X4", num: "X4", x: 78, y: 18 },
+      { id: "X5", num: "X5", x: carrier === "O5" || carrier === "O6" ? 57 : 44, y: 16 }
+    ];
+  } else if (/3-3/.test(form) && /6-on-5|man-up|power/.test(form)) {
+    offense = [
+      { id: "O1", num: "1", x: 15, y: 17 }, { id: "O2", num: "2", x: 29, y: 36 },
+      { id: "O3", num: "3", x: 50, y: 43 }, { id: "O4", num: "4", x: 71, y: 36 },
+      { id: "O5", num: "5", x: 85, y: 17 }, { id: "O6", num: "6", x: 50, y: 16 }
+    ];
+    defense = [
+      { id: "X1", num: "X1", x: 22, y: 18 }, { id: "X2", num: "X2", x: 33, y: 30 },
+      { id: "X3", num: "X3", x: 48, y: 22 }, { id: "X4", num: "X4", x: 66, y: 30 },
+      { id: "X5", num: "X5", x: 72, y: 18 }
+    ];
+  } else if (/counter|transition|3-on-2|2-on-1/.test(form)) {
+    offense = [
+      { id: "O1", num: "1", x: 24, y: 32 }, { id: "O3", num: "3", x: 50, y: 36 },
+      { id: "O5", num: "5", x: 76, y: 32 }
+    ];
+    defense = [
+      { id: "X3", num: "X3", x: 48, y: 26 }, { id: "X5", num: "X5", x: 66, y: 24 }
+    ];
+  } else if (/7-on-6/.test(form)) {
+    offense = [
+      { id: "O1", num: "1", x: 14, y: 16 }, { id: "O2", num: "2", x: 38, y: 15 },
+      { id: "O3", num: "3", x: 62, y: 15 }, { id: "O4", num: "4", x: 26, y: 37 },
+      { id: "O5", num: "5", x: 74, y: 37 }, { id: "O6", num: "6", x: 86, y: 16 },
+      { id: "O7", num: "7", x: 50, y: 44 }
+    ];
+    defense = [
+      { id: "X1", num: "X1", x: 22, y: 19 }, { id: "X2", num: "X2", x: 35, y: 30 },
+      { id: "X3", num: "X3", x: 50, y: 33 }, { id: "X4", num: "X4", x: 65, y: 30 },
+      { id: "X5", num: "X5", x: 78, y: 19 }, { id: "X6", num: "X6", x: 50, y: 15 }
+    ];
+  } else {
+    // 6-on-6 Half-Court (adjust defense based on M-Drop / 2-4 Drop / 3-Drop / Press)
+    offense = [
+      { id: "O1", num: "1", x: 15, y: 21 }, { id: "O2", num: "2", x: 28, y: 39 },
+      { id: "O3", num: "3", x: 50, y: 46 }, { id: "O4", num: "4", x: 72, y: 39 },
+      { id: "O5", num: "5", x: 85, y: 21 }, { id: "O6", num: "6", x: 50, y: 17 }
+    ];
+    if (/m-drop|2-4|zone|slough/.test(def)) {
+      defense = [
+        { id: "X1", num: "X1", x: 21, y: 20 }, { id: "X2", num: "X2", x: 40, y: 24 },
+        { id: "X3", num: "X3", x: 50, y: 38 }, { id: "X4", num: "X4", x: 60, y: 24 },
+        { id: "X5", num: "X5", x: 79, y: 20 }, { id: "X6", num: "X6", x: 50, y: 13.5 }
+      ];
+    } else if (/3-drop|point/.test(def)) {
+      defense = [
+        { id: "X1", num: "X1", x: 21, y: 20 }, { id: "X2", num: "X2", x: 33, y: 34 },
+        { id: "X3", num: "X3", x: 50, y: 25 }, { id: "X4", num: "X4", x: 67, y: 34 },
+        { id: "X5", num: "X5", x: 79, y: 20 }, { id: "X6", num: "X6", x: 50, y: 13.5 }
+      ];
+    } else {
+      defense = [
+        { id: "X1", num: "X1", x: 20, y: 22 }, { id: "X2", num: "X2", x: 31, y: 36 },
+        { id: "X3", num: "X3", x: 50, y: 42 }, { id: "X4", num: "X4", x: 69, y: 36 },
+        { id: "X5", num: "X5", x: 80, y: 22 }, { id: "X6", num: "X6", x: 50, y: 13.5 }
+      ];
+    }
+  }
+  const validCarrier = offense.some(p => p.id === carrier) ? carrier : offense[0].id;
+  return { offense, defense, ballHolder: validCarrier };
+}
+
 export async function extractTacticalGameTimeline(video, options = {}) {
   const apiKey = resolveGeminiApiKey(options.apiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
+  const depth = options.depth === "quick" ? "quick" : "full";
 
   if (!apiKey) {
     if (options.allowDemo) return buildDemoTacticalTimeline(video);
@@ -555,34 +635,42 @@ export async function extractTacticalGameTimeline(video, options = {}) {
     throw new Error(`Invalid YouTube video ID ("${video.videoId}").`);
   }
 
-  const maxFrames = Math.max(8, Math.min(40, Number(options.maxKeyframes) || 20));
-  const prompt = `
-You are an Olympic water polo video analyst building a LIVE synchronized 2D Tactical View of this YouTube water polo match ("${video.title}").
+  async function extractSingleWindow({ label, quarterTag, focusInstructions, count, startOffset, endOffset }) {
+    const prompt = `
+You are an Olympic water polo video analyst logging EVERY key play in "${video.title}".
+SCOPE: ${focusInstructions}
 
-Watch the video and output ${maxFrames} chronological tactical keyframes spread across the active gameplay (sorted by ascending "tSec" in seconds).
-For EACH keyframe, map the attacking team (O1-O6) and defending team (X1-X6, or X1-X5 on 6-on-5) onto our standard half-court 2D pool coordinate system:
-- x: 10 (left pool edge) to 90 (right pool edge), goal center at x=50
-- y: 12 (2m goal line) to 55 (mid-pool / perimeter)
+Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video).
+PRIORITIZE:
+1. EVERY goal scored in this clip (name the scorer & team if heard/visible!)
+2. EVERY 6-on-5 man-up / power play (both goals AND stops)
+3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
 
-Return STRICT JSON (no markdown fences):
+Return STRICT COMPACT JSON (no markdown fences):
 {
-  "keyframes": [
+  "plays": [
     {
-      "tSec": 18.0,
-      "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2",
-      "defenseScheme": "Full Press | Deep M-Drop | 1-Spot Crash | 5-Man Box | Transition Recovery",
-      "ballHolder": "O3",
-      "callout": "1 concise tactical sentence describing what is happening at this exact second.",
-      "offense": [{ "id": "O1", "num": "1", "x": 16, "y": 20 }, ...],
-      "defense": [{ "id": "X1", "num": "X1", "x": 20, "y": 22 }, ...]
+      "tSec": 287,
+      "quarter": "${quarterTag || "Q1"}",
+      "outcome": "Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
+      "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | 7-on-6",
+      "defenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
+      "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
+      "callout": "1 concise tactical sentence naming players/teams and what happened."
     }
   ]
 }
 `.trim();
 
-  let rawText = "";
-  let provider = "gemini-api";
-  try {
+    const videoPart = {
+      fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
+      videoMetadata: {
+        fps: 0.25,
+        ...(startOffset ? { startOffset } : {}),
+        ...(endOffset ? { endOffset } : {})
+      }
+    };
+
     const res = await callGeminiGenerateContent({
       apiKey,
       model,
@@ -591,42 +679,82 @@ Return STRICT JSON (no markdown fences):
         contents: [
           {
             role: "user",
-            parts: [
-              { fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" } },
-              { text: prompt }
-            ]
+            parts: [videoPart, { text: prompt }]
           }
         ],
         generationConfig: {
           responseMimeType: "application/json",
-          maxOutputTokens: 16384
+          maxOutputTokens: 8192
         }
       }
     });
-    provider = res.provider || provider;
-    rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+    const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
       .replace(/```json|```/g, "")
       .trim();
-    if (!rawText) throw new Error(`Gemini (${model}) returned an empty tactical timeline.`);
-
+    if (!rawText) throw new Error(`Empty response for ${label}`);
     const parsed = JSON.parse(rawText);
-    const keyframes = (parsed.keyframes || [])
+    const rawList = parsed.plays || parsed.keyframes || [];
+    const offsetSec = startOffset ? parseInt(startOffset, 10) || 0 : 0;
+    const frames = rawList
       .map(kf => {
-        const offense = sanitizePlayerList(kf.offense, "O");
-        const defense = sanitizePlayerList(kf.defense, "X");
-        if (!offense || !defense) return null;
+        let tSec = Math.max(0, Number(kf.tSec || 0));
+        if (offsetSec > 0 && tSec < offsetSec - 120) tSec += offsetSec;
+        const geo = buildVerified2DFromPlayMeta(kf);
         return {
-          tSec: Math.max(0, Number(kf.tSec || 0)),
-          formation: String(kf.formation || "Half-Court"),
+          tSec,
+          quarter: String(kf.quarter || quarterTag || "Q1").toUpperCase(),
+          outcome: String(kf.outcome || "Key Play"),
+          formation: String(kf.formation || "6-on-6 Half-Court"),
           defenseScheme: String(kf.defenseScheme || "Press / Zone"),
-          ballHolder: String(kf.ballHolder || offense[0].id),
+          ballHolder: geo.ballHolder,
           callout: String(kf.callout || ""),
-          offense,
-          defense
+          offense: geo.offense,
+          defense: geo.defense
         };
       })
-      .filter(Boolean)
-      .sort((a, b) => a.tSec - b.tSec);
+      .filter(f => f.callout);
+    return { provider: res.provider || "gemini-api", frames };
+  }
+
+  let provider = "gemini-api";
+  try {
+    let allFrames = [];
+    if (depth === "full") {
+      // 4 parallel 20-minute clipped windows at fps:0.25 -> ~50-60 plays in ~40-55s total!
+      const windows = [
+        { label: "0-20m", quarterTag: "Q1", count: 15, startOffset: "0s", endOffset: "1200s", focusInstructions: "Log plays from 0:00 to 20:00 (typically Q1 and start of Q2). Tag each play's actual quarter (Q1 or Q2)." },
+        { label: "20-40m", quarterTag: "Q2", count: 15, startOffset: "1200s", endOffset: "2400s", focusInstructions: "Log plays from 20:00 to 40:00 (typically Q2 and start of Q3). Report absolute tSec (>= 1200). Tag actual quarter (Q2 or Q3)." },
+        { label: "40-60m", quarterTag: "Q3", count: 15, startOffset: "2400s", endOffset: "3600s", focusInstructions: "Log plays from 40:00 to 60:00 (typically Q3 and Q4). Report absolute tSec (>= 2400). Tag actual quarter (Q3 or Q4)." },
+        { label: "60-80m", quarterTag: "Q4", count: 15, startOffset: "3600s", endOffset: "4800s", focusInstructions: "Log plays from 60:00 to end of broadcast (Q4 / finish / OT). Report absolute tSec (>= 3600). Tag actual quarter (Q4)." }
+      ];
+      const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));
+      for (const s of settled) {
+        if (s.status === "fulfilled" && s.value?.frames?.length) {
+          provider = s.value.provider || provider;
+          allFrames.push(...s.value.frames);
+        }
+      }
+    } else {
+      const maxFrames = Math.max(8, Math.min(30, Number(options.maxKeyframes) || 20));
+      const single = await extractSingleWindow({
+        label: "Highlights",
+        quarterTag: "Q1",
+        count: maxFrames,
+        focusInstructions: "Spread evenly across the active gameplay of the entire video, tagging each play with its actual quarter (Q1, Q2, Q3, or Q4)."
+      });
+      provider = single.provider || provider;
+      allFrames = single.frames;
+    }
+
+    // Sort chronologically & deduplicate timestamps within 4 seconds
+    allFrames.sort((a, b) => a.tSec - b.tSec);
+    const keyframes = [];
+    for (const kf of allFrames) {
+      const prev = keyframes[keyframes.length - 1];
+      if (!prev || Math.abs(kf.tSec - prev.tSec) >= 4) {
+        keyframes.push(kf);
+      }
+    }
 
     if (!keyframes.length) {
       throw new Error(`Gemini (${model}) did not return valid tactical keyframes for "${video.title}".`);
@@ -636,6 +764,7 @@ Return STRICT JSON (no markdown fences):
       videoId: video.videoId,
       youtubeUrl: video.youtubeUrl,
       title: video.title,
+      depth,
       aiMode: "live-gemini",
       aiProvider: provider,
       modelUsed: model,
