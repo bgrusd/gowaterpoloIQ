@@ -466,6 +466,17 @@
                   ></iframe>
                 </div>
                 <video id="matchVideo" playsinline preload="metadata" class="hidden absolute inset-0 w-full h-full object-contain bg-black"></video>
+                <div id="artifactCspNotice" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-4 gap-2.5" style="background: radial-gradient(circle at top, #132542 0%, #07111f 100%); color: #e2e8f0;">
+                  <div class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold" style="background: rgba(14,165,233,0.18); color: #7dd3fc;">Artifact Sandbox Mode</div>
+                  <div id="artifactCspClipTitle" class="text-xs sm:text-sm font-bold leading-snug max-w-xs">YouTube embeds are blocked in this artifact viewer</div>
+                  <p class="text-[11px] opacity-80 max-w-xs leading-relaxed">
+                    Chat HTML artifacts block external sites (including YouTube) via CSP. Upload any local <strong>MP4</strong> clip to train with real video here, or open the <strong>Live Full-Stack App</strong> / deploy <code>gowaterpoloIQ</code> for inline YouTube clips + live Gemini AI.
+                  </p>
+                  <div class="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
+                    <button id="artifactUploadMp4Btn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 transition">Upload Local MP4</button>
+                    <button id="artifactSwitch2dBtn" type="button" class="px-3 py-1.5 rounded-lg border border-white/20 hover:bg-white/10 font-medium transition">Focus 2D Pool</button>
+                  </div>
+                </div>
                 <div id="overlayCanvasSlot" class="hidden absolute inset-0 z-20 flex items-center justify-center"></div>
               </div>
 
@@ -2386,6 +2397,39 @@
     state.ytBlocked = false;
   }
 
+  let ytEmbedBlockedByCsp = !/^https?:$/.test(window.location.protocol) || window.location.origin === "null";
+  document.addEventListener("securitypolicyviolation", e => {
+    if (/youtube/i.test(e.blockedURI || "") || /frame-src/i.test(e.violatedDirective || "")) {
+      ytEmbedBlockedByCsp = true;
+      showArtifactCspFallbackIfNeeded();
+    }
+  });
+
+  function showArtifactCspFallbackIfNeeded() {
+    const notice = document.getElementById("artifactCspNotice");
+    if (!notice) return;
+    if (state.filmUrl) {
+      notice.classList.add("hidden");
+      return;
+    }
+    if (ytEmbedBlockedByCsp) {
+      const drill = getCurrentDrill();
+      const meta = getDrillVideoMeta(drill);
+      const titleEl = document.getElementById("artifactCspClipTitle");
+      if (titleEl) titleEl.textContent = `${meta.label} (${Math.max(0, meta.freezeSec - 4).toFixed(0)}s–${(meta.freezeSec + 3.5).toFixed(0)}s)`;
+      notice.classList.remove("hidden");
+    } else {
+      notice.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("artifactUploadMp4Btn").addEventListener("click", () => {
+    document.getElementById("filmFileInput")?.click();
+  });
+  document.getElementById("artifactSwitch2dBtn").addEventListener("click", () => {
+    setStageLayout("pool");
+  });
+
   function mountYouTubePlayerForCurrentDrill(opts = {}) {
     if (state.filmUrl) return; // Local MP4 overrides YouTube
     const drill = getCurrentDrill();
@@ -2393,7 +2437,7 @@
     const clipStart = Math.max(0, meta.freezeSec - 4.0);
     const clipEnd = meta.freezeSec + 3.5;
 
-    document.getElementById("videoSourcePill").textContent = "CLIP";
+    document.getElementById("videoSourcePill").textContent = ytEmbedBlockedByCsp ? "SANDBOX" : "CLIP";
     document.getElementById("videoClipLabel").textContent = meta.label;
     document.getElementById("videoTimecode").textContent = `${clipStart.toFixed(0)}s–${clipEnd.toFixed(0)}s`;
     document.getElementById("filmFreezeInput").value = meta.freezeSec.toFixed(1);
@@ -2401,10 +2445,11 @@
 
     document.getElementById("ytPlayerContainer").classList.remove("hidden");
     matchVideo.classList.add("hidden");
+    showArtifactCspFallbackIfNeeded();
 
     const iframe = document.getElementById("ytEmbedIframe");
     const targetSrc = buildClippedYouTubeEmbedUrl(meta.videoId, clipStart, clipEnd, Boolean(opts.autoplay));
-    if (iframe && (opts.forceReload || state.ytCurrentSrc !== targetSrc)) {
+    if (iframe && !ytEmbedBlockedByCsp && (opts.forceReload || state.ytCurrentSrc !== targetSrc)) {
       state.ytCurrentVideoId = meta.videoId;
       state.ytCurrentSrc = targetSrc;
       iframe.src = targetSrc;
@@ -3062,6 +3107,7 @@
     matchVideo.src = state.filmUrl;
     matchVideo.classList.remove("hidden");
     document.getElementById("ytPlayerContainer").classList.add("hidden");
+    document.getElementById("artifactCspNotice")?.classList.add("hidden");
     document.getElementById("videoSourcePill").textContent = "LOCAL MP4";
     document.getElementById("videoClipLabel").textContent = file.name;
     state.filmFreezeSec = 4.0;
