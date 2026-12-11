@@ -365,9 +365,16 @@
               <option value="gemini-4-neon">gemini-4-neon</option>
               <option value="gemini-4-carbon">gemini-4-carbon</option>
             </select>
+            <select id="quickYtSideSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="both" selected>Offense + Defense</option>
+              <option value="offense">Offense Only</option>
+              <option value="defense">Defense Only</option>
+            </select>
             <select id="quickYtCountSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
-              <option value="3" selected>3 Clips</option>
-              <option value="5">5 Clips</option>
+              <option value="5">5 Plays</option>
+              <option value="10" selected>10 Plays (Match Mix)</option>
+              <option value="15">15 Plays (Full Game)</option>
+              <option value="20">20 Plays (Deep Film)</option>
             </select>
             <label class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] cursor-pointer shrink-0" title="By default, previously parsed videos load from Firestore/cache using 0 Gemini tokens.">
               <input id="quickYtForceChk" type="checkbox" class="accent-[var(--primary)]" />
@@ -398,9 +405,12 @@
             </label>
 
             <select id="playlistFilter" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]">
-              <option value="all">All Categories</option>
+              <option value="all">All Plays (Offense + Defense)</option>
+              <option value="offense">Offense IQ Only</option>
+              <option value="defense">Defense IQ Only</option>
               <option value="due">Due for Review (SRS)</option>
               <option value="6-on-5">6-on-5 Powerplay</option>
+              <option value="5-on-6">5-on-6 Man-Down Defense</option>
               <option value="half-court">Half-Court 6-on-6</option>
               <option value="transition">Transition / Counter</option>
               <option value="custom">Custom / AI-Ingested</option>
@@ -423,6 +433,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                <span id="drillSideBadge" class="px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)]">OFFENSE</span>
                 <span id="drillCategoryBadge" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">6-on-5 Powerplay</span>
                 <span id="drillSourceBadge" class="text-xs text-[var(--muted-foreground)] truncate">Cal vs. Stanford — 2026 NCAA Semifinal</span>
               </div>
@@ -573,14 +584,14 @@
 
             <div class="space-y-2">
               <div class="flex items-center justify-between text-xs">
-                <label class="font-semibold">1. Click the open player cap on the pool/overlay <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span></label>
+                <label id="step1QuestionLabel" class="font-semibold">1. Click the open player cap on the pool/overlay <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span></label>
                 <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Waiting for tap...</span>
               </div>
               <div id="targetOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
             </div>
 
             <div class="space-y-2">
-              <label class="text-xs font-semibold block">2. What is the defense giving up?</label>
+              <label id="step2QuestionLabel" class="text-xs font-semibold block">2. What is the defense giving up?</label>
               <div id="defenseOptionsGrid" class="grid grid-cols-1 gap-1.5"></div>
             </div>
 
@@ -961,9 +972,10 @@
               <label class="block space-y-1">
                 <span class="font-medium">Drills per Video</span>
                 <select id="adminDrillsPerVideo" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
-                  <option value="2">2 Key Moments</option>
-                  <option value="3" selected>3 Key Moments</option>
-                  <option value="5">5 Full Breakdown</option>
+                  <option value="5">5 Plays (Offense + Defense)</option>
+                  <option value="10" selected>10 Plays (Match Mix)</option>
+                  <option value="15">15 Plays (Full Game)</option>
+                  <option value="20">20 Plays (Deep Film)</option>
                 </select>
               </label>
               <label class="flex items-center gap-2 pt-5 cursor-pointer">
@@ -1473,6 +1485,114 @@
         defenseEnd: [{id:"X1",num:"X1",x:33,y:18},{id:"X2",num:"X2",x:40,y:26},{id:"X3",num:"X3",x:63,y:27},{id:"X4",num:"X4",x:76,y:18},{id:"X5",num:"X5",x:58,y:17}],
         ballEvents: [{t:0,holder:"O4"},{t:0.12,from:"O4",to:"O3",duration:0.20},{t:0.35,from:"O3",to:"O2",duration:0.24},{t:0.65,from:"O2",toPoint:{x:55,y:6.5},duration:0.24,isShot:true}],
         highlightZone: {x:34,y:32,r:9.5,label:"5m Shooting Pocket"}
+      }
+    },
+    {
+      id: "wp-def-5on6-rotate", side: "defense", title: "5-on-6 Man-Down: Weak-Side Skip Rotation", category: "5-on-6", pillar: "5-on-6 Man-Down Defense",
+      source: "Waterpolo University — 5-on-6 Defensive Breakdown", shotClockStart: 14, shotClockFreeze: 11,
+      context: "DEFENSE IQ (5-on-6 Man-Down). Offense swings the ball to Left Flat (#2) while weak-side Right Wing (#5) creeps down the 2m line ready for the cross-cage skip.",
+      question: "Which defender must rotate out, and what offensive threat must you shut down?",
+      ballCarrierAtFreeze: "O2", correctTargetId: "X5",
+      targetOptions: [
+        { id: "X5", label: "Weak-Side Bottom (X5) — Explode out to block #5 skip shot" },
+        { id: "X1", label: "Ball-Side Wing (X1) — Leave #1 to double #2" },
+        { id: "X2", label: "Top Left (X2) — Drop straight back to 2m post" },
+        { id: "GK", label: "Goalkeeper (GK) — Step 3m out to intercept skip" }
+      ],
+      correctDefenseId: "block_skip_5",
+      defenseOptions: [
+        { id: "block_skip_5", label: "Uncontested cross-cage skip shot from Right Wing (#5) — X5 must recover out with hands high" },
+        { id: "point_lob", label: "Long lob from Point (#3) at 8 meters" },
+        { id: "near_wing_drive", label: "Baseline swim-through from Left Wing (#1)" }
+      ],
+      keywords: ["x5", "rotate", "skip", "wing", "block", "5-on-6", "man-down"],
+      actualPlaySummary: "As #2 cocks to skip cross-cage, X5 explodes off the post out to #5's shooting arm while X3 sinks back to cover the post pass, forcing a field block.",
+      coachingNote: "In 5-on-6 man-down, bottom weak-side defender (X5) reads the passer's shoulders and explodes out on the skip while top middle (X3) sinks to protect 2m.",
+      buildup: {
+        duration: 2.8,
+        offenseStart: [{id:"O1",num:"1",x:20,y:20},{id:"O2",num:"2",x:34,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:66,y:40},{id:"O5",num:"5",x:80,y:20},{id:"O6",num:"6",x:44,y:17}],
+        offenseFreeze: [{id:"O1",num:"1",x:19,y:18},{id:"O2",num:"2",x:33,y:37},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:67,y:37},{id:"O5",num:"5",x:81,y:18},{id:"O6",num:"6",x:45,y:16}],
+        defenseStart: [{id:"X1",num:"X1",x:29,y:22},{id:"X2",num:"X2",x:39,y:32},{id:"X3",num:"X3",x:55,y:33},{id:"X4",num:"X4",x:64,y:27},{id:"X5",num:"X5",x:58,y:18}],
+        defenseFreeze: [{id:"X1",num:"X1",x:27,y:20},{id:"X2",num:"X2",x:35,y:31},{id:"X3",num:"X3",x:50,y:31},{id:"X4",num:"X4",x:63,y:29},{id:"X5",num:"X5",x:62,y:18}],
+        ballEvents: [{t:0,holder:"O3"},{t:0.35,from:"O3",to:"O2",duration:0.25},{t:0.75,holder:"O2"}]
+      },
+      reveal: {
+        offenseEnd: [{id:"O1",num:"1",x:19,y:17},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:68,y:36},{id:"O5",num:"5",x:82,y:17},{id:"O6",num:"6",x:46,y:15}],
+        defenseEnd: [{id:"X1",num:"X1",x:28,y:20},{id:"X2",num:"X2",x:35,y:32},{id:"X3",num:"X3",x:49,y:24},{id:"X4",num:"X4",x:65,y:31},{id:"X5",num:"X5",x:76,y:18}],
+        ballEvents: [{t:0,holder:"O2",pump:true},{t:0.25,from:"O2",to:"O5",duration:0.35},{t:0.72,from:"O5",toPoint:{x:76,y:18},duration:0.2}],
+        highlightZone: {x:76,y:18,r:10,label:"X5 Wing Block"}
+      }
+    },
+    {
+      id: "wp-def-mdrop-2m", side: "defense", title: "2m Center Defense: Timely M-Drop Into Passing Lane", category: "half-court", pillar: "2m Center Defense & Drop Timing",
+      source: "UCLA vs. Cal — 2026 NCAA Championship Full Replay", shotClockStart: 17, shotClockFreeze: 14,
+      context: "DEFENSE IQ (6-on-6). Dominant 2m center (#6) has sealed inside position on X6 as the ball arrives at Point (#3) with an open look at the wet-pass window.",
+      question: "Which defender must drop into help, and what offensive threat must you shut down?",
+      ballCarrierAtFreeze: "O3", correctTargetId: "X3",
+      targetOptions: [
+        { id: "X3", label: "Point Defender (X3) — Drop hips to 4.5m to take away center entry" },
+        { id: "X1", label: "Left Wing (X1) — Sprint across pool from 1-spot" },
+        { id: "X6", label: "Center Defender (X6) — Grab #6's suit from behind (risking exclusion)" },
+        { id: "X5", label: "Right Wing (X5) — Leave shooter open on 5-spot" }
+      ],
+      correctDefenseId: "deny_2m_entry",
+      defenseOptions: [
+        { id: "deny_2m_entry", label: "Direct wet entry into sealed 2m center (#6) — X3 drops to steal/deter pass without conceding exclusion" },
+        { id: "wing_skip", label: "Skip pass to pressed Left Wing (#1)" },
+        { id: "corner_drive", label: "Backdoor drive from Right Wing (#5)" }
+      ],
+      keywords: ["x3", "drop", "m-drop", "center", "2m", "entry", "steal", "help"],
+      actualPlaySummary: "X3 drops immediately as #3 catches at the point, tipping the forced wet entry into 2m and launching the counterattack the other way.",
+      coachingNote: "Never leave your center defender isolated on a deep seal — point defender (X3) drops early to take away the passing lane and protect against an exclusion.",
+      buildup: {
+        duration: 2.8,
+        offenseStart: [{id:"O1",num:"1",x:17,y:22},{id:"O2",num:"2",x:30,y:43},{id:"O3",num:"3",x:50,y:50},{id:"O4",num:"4",x:70,y:43},{id:"O5",num:"5",x:83,y:22},{id:"O6",num:"6",x:50,y:19}],
+        offenseFreeze: [{id:"O1",num:"1",x:18,y:21},{id:"O2",num:"2",x:31,y:41},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:69,y:41},{id:"O5",num:"5",x:82,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defenseStart: [{id:"X1",num:"X1",x:22,y:24},{id:"X2",num:"X2",x:34,y:37},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:66,y:37},{id:"X5",num:"X5",x:78,y:24},{id:"X6",num:"X6",x:50,y:14}],
+        defenseFreeze: [{id:"X1",num:"X1",x:22,y:23},{id:"X2",num:"X2",x:34,y:37},{id:"X3",num:"X3",x:50,y:38},{id:"X4",num:"X4",x:66,y:37},{id:"X5",num:"X5",x:78,y:23},{id:"X6",num:"X6",x:52,y:15}],
+        ballEvents: [{t:0,holder:"O4"},{t:0.4,from:"O4",to:"O3",duration:0.28},{t:0.8,holder:"O3"}]
+      },
+      reveal: {
+        offenseEnd: [{id:"O1",num:"1",x:18,y:21},{id:"O2",num:"2",x:31,y:41},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:69,y:41},{id:"O5",num:"5",x:82,y:21},{id:"O6",num:"6",x:50,y:17}],
+        defenseEnd: [{id:"X1",num:"X1",x:22,y:23},{id:"X2",num:"X2",x:35,y:36},{id:"X3",num:"X3",x:50,y:27},{id:"X4",num:"X4",x:65,y:36},{id:"X5",num:"X5",x:78,y:23},{id:"X6",num:"X6",x:51,y:14}],
+        ballEvents: [{t:0,holder:"O3",pump:true},{t:0.35,from:"O3",to:"O6",duration:0.3},{t:0.7,holder:"X3"}],
+        highlightZone: {x:50,y:26,r:10,label:"X3 M-Drop Steal"}
+      }
+    },
+    {
+      id: "wp-def-counter-2on3", side: "defense", title: "Transition Defense: Shutting Down the 3-on-2 Weak Wing", category: "transition", pillar: "Transition & Counter Defense",
+      source: "UCLA vs. USC — 2025 NCAA Championship Highlights", shotClockStart: 23, shotClockFreeze: 20,
+      context: "DEFENSE IQ (Counterattack Recovery). Ball handler (#3) attacks the middle while X3 holds the ball and X5 covers Right Wing (#5). Trailing defender X1 sprints back toward the cage.",
+      question: "Which defender must shut down the danger lane, and what offensive threat must you eliminate?",
+      ballCarrierAtFreeze: "O3", correctTargetId: "X1",
+      targetOptions: [
+        { id: "X1", label: "Trailing Left Defender (X1) — Angle hard to cut off Left Wing (#1) pass lane" },
+        { id: "X5", label: "Right Defender (X5) — Abandon #5 to double the ball" },
+        { id: "X3", label: "Front Defender (X3) — Drop to goal line and concede 5m shot" },
+        { id: "GK", label: "Goalkeeper (GK) — Commit early to #5 before the pass" }
+      ],
+      correctDefenseId: "cutoff_weak_wing",
+      defenseOptions: [
+        { id: "cutoff_weak_wing", label: "1-on-0 dish to unmarked Left Wing (#1) — X1 sprints inside-out to jump the pass lane" },
+        { id: "trailer_shot", label: "8m heave from trailing #2 behind the play" },
+        { id: "right_wing_lob", label: "Contested lob from covered #5" }
+      ],
+      keywords: ["x1", "counter", "transition", "lane", "pass", "cutoff", "recovery"],
+      actualPlaySummary: "X1 takes an aggressive inside recovery angle and leaps vertically into the passing lane to deflect the cross-pass and kill the counterattack.",
+      coachingNote: "On transition defense, sprint inside-out toward the most dangerous unmarked attacker near the 5m line — eliminate the easy 1-on-0 pass first.",
+      buildup: {
+        duration: 2.6,
+        offenseStart: [{id:"O1",num:"1",x:23,y:54},{id:"O2",num:"2",x:40,y:64},{id:"O3",num:"3",x:50,y:55},{id:"O5",num:"5",x:77,y:53}],
+        offenseFreeze: [{id:"O1",num:"1",x:25,y:28},{id:"O2",num:"2",x:42,y:49},{id:"O3",num:"3",x:50,y:34},{id:"O5",num:"5",x:75,y:27}],
+        defenseStart: [{id:"X3",num:"X3",x:50,y:42},{id:"X5",num:"X5",x:63,y:38},{id:"X1",num:"X1",x:33,y:47}],
+        defenseFreeze: [{id:"X3",num:"X3",x:50,y:29},{id:"X5",num:"X5",x:65,y:24},{id:"X1",num:"X1",x:36,y:34}],
+        ballEvents: [{t:0,holder:"O3"},{t:0.9,holder:"O3"}]
+      },
+      reveal: {
+        offenseEnd: [{id:"O1",num:"1",x:28,y:19},{id:"O2",num:"2",x:44,y:43},{id:"O3",num:"3",x:50,y:30},{id:"O5",num:"5",x:73,y:21}],
+        defenseEnd: [{id:"X3",num:"X3",x:50,y:27},{id:"X5",num:"X5",x:69,y:21},{id:"X1",num:"X1",x:29,y:21}],
+        ballEvents: [{t:0,holder:"O3",pump:true},{t:0.28,from:"O3",to:"O1",duration:0.28},{t:0.65,holder:"X1"}],
+        highlightZone: {x:29,y:21,r:10,label:"X1 Lane Shutdown"}
       }
     }
   ];
@@ -2240,7 +2360,10 @@
     "wp-hc-center-seal": { videoId: "Zi5zIl62yQw", freezeSec: 140.0, label: "UCLA vs. Princeton — 2026 NCAA Semifinal" },
     "wp-hc-backdoor-drive": { videoId: "L_G5N0KJuk8", freezeSec: 36.0, label: "UCLA vs. USC — 2025 NCAA Championship" },
     "wp-counter-3on2": { videoId: "4UFeQSh3d3s", freezeSec: 64.0, label: "Hungary vs. Greece — World Cup Super Final" },
-    "wp-6on5-pocket-kick": { videoId: "HiAXQ18yCQQ", freezeSec: 128.0, label: "Cal vs. Stanford — Late Exclusion 6-on-5" }
+    "wp-6on5-pocket-kick": { videoId: "HiAXQ18yCQQ", freezeSec: 128.0, label: "Cal vs. Stanford — Late Exclusion 6-on-5" },
+    "wp-def-5on6-rotate": { videoId: "v5PklLhhRt0", freezeSec: 94.0, label: "Waterpolo University — 5-on-6 Defense" },
+    "wp-def-mdrop-2m": { videoId: "hbEvvT1xHHU", freezeSec: 185.0, label: "UCLA vs. Cal — 2026 NCAA Championship" },
+    "wp-def-counter-2on3": { videoId: "L_G5N0KJuk8", freezeSec: 248.0, label: "UCLA vs. USC — 2025 NCAA Championship" }
   };
 
   const poolCanvas = document.getElementById("poolCanvas");
@@ -2297,6 +2420,8 @@
   function getFilteredDrills() {
     const all = getAllDrillsForUser();
     if (state.filter === "all") return all;
+    if (state.filter === "offense") return all.filter(d => d.side !== "defense");
+    if (state.filter === "defense") return all.filter(d => d.side === "defense");
     if (state.filter === "due") return all.filter(d => isDue(d.id));
     if (state.filter === "custom") return all.filter(d => d.isCustom);
     return all.filter(d => d.category === state.filter);
@@ -2525,20 +2650,53 @@
       if (c && pk && c.id !== pk.id) drawArrow(poolCtx, geom.toX(c.x), geom.toY(c.y), geom.toX(pk.x), geom.toY(pk.y), "#38bdf8", true);
     }
 
-    // Goalkeeper
+    const isDefenseDrill = drill.side === "defense";
+
+    // Goalkeeper (clickable on Defense drills)
     const gkX = Math.max(44, Math.min(56, 50 + (ball.x - 50) * 0.16));
+    const gkCx = geom.toX(gkX), gkCy = geom.toY(8.5);
+    if (isDefenseDrill) {
+      renderArenaPool._caps.push({ id: "GK", num: "GK", x: gkCx, y: gkCy, r: capR + 8 });
+      const gkSel = state.selectedTargetId === "GK";
+      const gkHov = state.hoveredCapId === "GK" && state.phase === "occluded";
+      const gkCorr = (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && drill.correctTargetId === "GK";
+      if (state.phase === "occluded") {
+        poolCtx.beginPath(); poolCtx.arc(gkCx, gkCy, capR + (gkSel || gkHov ? 6 : 4), 0, Math.PI * 2);
+        poolCtx.strokeStyle = gkSel ? "#22c55e" : (gkHov ? "#38bdf8" : "rgba(250,204,21,0.55)");
+        poolCtx.lineWidth = gkSel || gkHov ? 3 : 1.5; poolCtx.stroke();
+      } else if (gkCorr) {
+        poolCtx.beginPath(); poolCtx.arc(gkCx, gkCy, capR + 6, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "#4ade80"; poolCtx.lineWidth = 3.2; poolCtx.stroke();
+      }
+    }
     poolCtx.save();
     poolCtx.shadowColor = "rgba(0,0,0,0.4)"; poolCtx.shadowBlur = 6;
-    poolCtx.beginPath(); poolCtx.arc(geom.toX(gkX), geom.toY(8.5), capR * 0.92, 0, Math.PI * 2);
+    poolCtx.beginPath(); poolCtx.arc(gkCx, gkCy, capR * 0.92, 0, Math.PI * 2);
     poolCtx.fillStyle = pal.gkFill; poolCtx.fill(); poolCtx.strokeStyle = pal.gkStroke; poolCtx.lineWidth = 2; poolCtx.stroke();
     poolCtx.restore();
     poolCtx.fillStyle = "#fff"; poolCtx.font = "700 12px system-ui, sans-serif"; poolCtx.textAlign = "center"; poolCtx.textBaseline = "middle";
-    poolCtx.fillText("GK", geom.toX(gkX), geom.toY(8.5));
+    poolCtx.fillText("GK", gkCx, gkCy);
 
-    // Defensive caps WITH directional hip/facing wedges toward ball
+    // Defensive caps WITH directional hip/facing wedges toward ball (clickable on Defense drills!)
     def.forEach(p => {
       const cx = geom.toX(p.x), cy = geom.toY(p.y);
       const ang = Math.atan2(geom.toY(ball.y) - cy, geom.toX(ball.x) - cx);
+      if (isDefenseDrill) {
+        renderArenaPool._caps.push({ id: p.id, num: p.num, x: cx, y: cy, r: capR + 9 });
+      }
+      const isSel = isDefenseDrill && state.selectedTargetId === p.id;
+      const isHov = isDefenseDrill && state.hoveredCapId === p.id && state.phase === "occluded";
+      const isCorr = isDefenseDrill && (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && p.id === drill.correctTargetId;
+
+      if (isDefenseDrill && state.phase === "occluded") {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + (isSel || isHov ? 6.5 : 4.5), 0, Math.PI * 2);
+        poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(250,204,21,0.6)");
+        poolCtx.lineWidth = isSel || isHov ? 3 : 1.7; poolCtx.stroke();
+      } else if (isCorr) {
+        poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + 6, 0, Math.PI * 2);
+        poolCtx.strokeStyle = "#4ade80"; poolCtx.lineWidth = 3.2; poolCtx.stroke();
+      }
+
       // Directional hip/facing indicator cone
       poolCtx.beginPath();
       poolCtx.moveTo(cx + Math.cos(ang) * (capR + 5), cy + Math.sin(ang) * (capR + 5));
@@ -2551,21 +2709,24 @@
       poolCtx.save();
       poolCtx.shadowColor = "rgba(0,0,0,0.42)"; poolCtx.shadowBlur = 6;
       poolCtx.beginPath(); poolCtx.arc(cx, cy, capR, 0, Math.PI * 2);
-      poolCtx.fillStyle = pal.defenseFill; poolCtx.fill(); poolCtx.strokeStyle = pal.defenseStroke; poolCtx.lineWidth = 2; poolCtx.stroke();
+      poolCtx.fillStyle = isSel ? "#15803d" : pal.defenseFill; poolCtx.fill();
+      poolCtx.strokeStyle = isSel ? "#86efac" : pal.defenseStroke; poolCtx.lineWidth = isSel ? 3 : 2; poolCtx.stroke();
       poolCtx.restore();
       poolCtx.fillStyle = pal.defenseText; poolCtx.fillText(p.num, cx, cy);
     });
 
-    // Offensive caps (clickable targets)
+    // Offensive caps (clickable on Offense drills)
     off.forEach(p => {
       const cx = geom.toX(p.x), cy = geom.toY(p.y);
-      renderArenaPool._caps.push({ id: p.id, num: p.num, x: cx, y: cy, r: capR + 9 });
-      const isSel = state.selectedTargetId === p.id;
-      const isHov = state.hoveredCapId === p.id && state.phase === "occluded";
+      if (!isDefenseDrill) {
+        renderArenaPool._caps.push({ id: p.id, num: p.num, x: cx, y: cy, r: capR + 9 });
+      }
+      const isSel = !isDefenseDrill && state.selectedTargetId === p.id;
+      const isHov = !isDefenseDrill && state.hoveredCapId === p.id && state.phase === "occluded";
       const isCar = p.id === drill.ballCarrierAtFreeze && (state.phase === "occluded" || state.phase === "graded");
-      const isCorr = (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && p.id === drill.correctTargetId;
+      const isCorr = !isDefenseDrill && (state.phase === "graded" || state.phase === "reveal" || state.phase === "complete") && p.id === drill.correctTargetId;
 
-      if (state.phase === "occluded") {
+      if (!isDefenseDrill && state.phase === "occluded") {
         poolCtx.beginPath(); poolCtx.arc(cx, cy, capR + (isSel || isHov ? 6.5 : 4.5), 0, Math.PI * 2);
         poolCtx.strokeStyle = isSel ? "#22c55e" : (isHov ? "#38bdf8" : "rgba(255,255,255,0.42)");
         poolCtx.lineWidth = isSel || isHov ? 3 : 1.5; poolCtx.stroke();
@@ -2876,6 +3037,23 @@
     resetRtPillVisual();
 
     const meta = getDrillVideoMeta(d);
+    const isDef = d.side === "defense";
+    const sideBadge = document.getElementById("drillSideBadge");
+    if (sideBadge) {
+      sideBadge.textContent = isDef ? "DEFENSE IQ" : "OFFENSE IQ";
+      sideBadge.style.backgroundColor = isDef ? "var(--warning)" : "var(--primary)";
+      sideBadge.style.color = "#04131f";
+    }
+    const s1Lbl = document.getElementById("step1QuestionLabel");
+    if (s1Lbl) {
+      s1Lbl.innerHTML = isDef
+        ? `1. Click the defender cap (X1–X6 / GK) who must rotate or drop <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span>`
+        : `1. Click the open player cap on the pool/overlay <span class="text-[var(--muted-foreground)] font-normal">(stops reaction clock immediately!)</span>`;
+    }
+    const s2Lbl = document.getElementById("step2QuestionLabel");
+    if (s2Lbl) {
+      s2Lbl.textContent = isDef ? "2. What offensive threat must your defense shut down?" : "2. What is the defense giving up?";
+    }
     document.getElementById("drillCategoryBadge").textContent = d.pillar || d.category;
     document.getElementById("drillSourceBadge").textContent = meta.label;
     document.getElementById("drillTitle").textContent = d.title;
@@ -2895,15 +3073,19 @@
     const strip = document.getElementById("drillStrip");
     strip.innerHTML = list.length ? list.map(d => {
       const meta = getDrillVideoMeta(d);
+      const isDef = d.side === "defense";
       return `
       <button type="button" data-dpick="${d.id}" class="w-full text-left p-2.5 rounded-xl border text-xs transition ${d.id===state.currentDrillId?"border-[var(--primary)] bg-[var(--secondary)]":"border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">
         <div class="flex items-center justify-between gap-2 mb-0.5">
           <span class="font-medium truncate">${escapeHtml(d.title)}</span>
           <span class="font-mono shrink-0 ${isDue(d.id)?"text-[var(--primary)] font-semibold":"text-[var(--muted-foreground)]"}">${meta.freezeSec.toFixed(0)}s</span>
         </div>
-        <div class="flex items-center justify-between text-[var(--muted-foreground)]">
+        <div class="flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
           <span class="truncate">${escapeHtml(meta.label)}</span>
-          <span class="shrink-0 ml-2">${escapeHtml(d.category)}</span>
+          <span class="shrink-0 flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase" style="background:${isDef ? "rgba(245,158,11,0.18)" : "rgba(14,165,233,0.18)"}; color:${isDef ? "var(--warning)" : "var(--primary)"};">${isDef ? "DEF" : "OFF"}</span>
+            <span>${escapeHtml(d.category)}</span>
+          </span>
         </div>
       </button>
     `;
@@ -4479,7 +4661,8 @@
   document.getElementById("quickYtAutoBuildBtn").addEventListener("click", async () => {
     const rawUrl = document.getElementById("quickYtUrlInput").value.trim();
     const model = document.getElementById("quickYtModelSelect").value;
-    const maxDrills = parseInt(document.getElementById("quickYtCountSelect").value, 10) || 3;
+    const side = document.getElementById("quickYtSideSelect")?.value || "both";
+    const maxDrills = parseInt(document.getElementById("quickYtCountSelect").value, 10) || 10;
     const forceReanalyze = Boolean(document.getElementById("quickYtForceChk")?.checked);
     const statusEl = document.getElementById("quickYtStatusMsg");
     const btn = document.getElementById("quickYtAutoBuildBtn");
@@ -4492,14 +4675,15 @@
       return;
     }
 
+    const sideLabel = side === "offense" ? "Offense" : side === "defense" ? "Defense" : "Offense + Defense";
     const canonicalUrl = `https://www.youtube.com/watch?v=${vidId}`;
     btn.disabled = true;
     btn.textContent = forceReanalyze ? "Gemini Re-Analyzing..." : "Checking Cache / AI...";
     statusEl.classList.remove("hidden");
     statusEl.style.color = "var(--muted-foreground)";
     statusEl.textContent = forceReanalyze
-      ? `Re-analyzing YouTube video (${vidId}) with real ${model}...`
-      : `Checking Firestore & local cache for (${vidId}) first (0 tokens if already parsed), otherwise running real ${model}...`;
+      ? `Re-analyzing full video (${vidId}) for ${maxDrills} ${sideLabel} plays with real ${model}...`
+      : `Checking Firestore & local cache for ${maxDrills} ${sideLabel} plays from (${vidId}) — 0 tokens if cached, otherwise real ${model}...`;
 
     try {
       let generatedDrills = [];
@@ -4518,6 +4702,7 @@
           body: JSON.stringify({
             youtubeUrl: canonicalUrl,
             model,
+            side,
             maxDrills,
             forceReanalyze,
             apiKey: store.geminiApiKey || undefined
@@ -4533,9 +4718,11 @@
       } else {
         // Standalone client mode: check browser local cache + direct Firestore cache BEFORE calling Gemini!
         if (!store.videoAnalyses) store.videoAnalyses = {};
-        if (!forceReanalyze && store.videoAnalyses[vidId]?.drills?.length) {
-          generatedDrills = store.videoAnalyses[vidId].drills;
-          videoTitle = store.videoAnalyses[vidId].title || videoTitle;
+        const matchesSide = d => side === "both" ? true : (d.side === "defense" ? "defense" : "offense") === side;
+        const cachedEntry = store.videoAnalyses[vidId];
+        if (!forceReanalyze && cachedEntry?.drills?.filter(matchesSide).length >= maxDrills) {
+          generatedDrills = cachedEntry.drills.filter(matchesSide).slice(0, maxDrills);
+          videoTitle = cachedEntry.title || videoTitle;
           wasCached = true;
           cacheSource = "local-cache";
         } else if (!forceReanalyze && hasFirebaseConfig()) {
@@ -4547,12 +4734,12 @@
             if (fsRes.ok) {
               const doc = await fsRes.json();
               const parsedDrills = JSON.parse(doc?.fields?.drillsJson?.stringValue || "[]");
-              if (Array.isArray(parsedDrills) && parsedDrills.length) {
-                generatedDrills = parsedDrills;
+              if (Array.isArray(parsedDrills) && parsedDrills.filter(matchesSide).length >= maxDrills) {
+                generatedDrills = parsedDrills.filter(matchesSide).slice(0, maxDrills);
                 videoTitle = doc?.fields?.title?.stringValue || videoTitle;
                 wasCached = true;
                 cacheSource = "firestore";
-                store.videoAnalyses[vidId] = { videoId: vidId, title: videoTitle, drills: generatedDrills, analyzedAt: Date.now() };
+                store.videoAnalyses[vidId] = { videoId: vidId, title: videoTitle, drills: parsedDrills, analyzedAt: Date.now() };
                 saveGlobalStore();
               }
             }
@@ -4564,7 +4751,12 @@
             throw new Error("No Gemini API key configured yet. Add your Google AI key in Account & Firebase (or use the Live Full-Stack App) to run real AI clip extraction.");
           }
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-          const prompt = `You are an Olympic/NCAA water polo analyst. Watch this YouTube water polo video and extract ${maxDrills} real Pause-and-Predict (Temporal Occlusion) drills. Return STRICT JSON {"drills":[...]} where each drill has: title, category ("6-on-5"|"half-court"|"transition"), pillar, filmFreezeSec (exact second right before pass/shot), revealEndSec (filmFreezeSec + 3.0), shotClockFreeze, context, question ("Where is the open pass, and what is the defense giving up?"), correctTargetId ("O1"|"O2"|"O3"|"O4"|"O5"|"O6"), targetOptions ([{id,label} x4]), correctDefenseId, defenseOptions ([{id,label} x3]), keywords (string[]), actualPlaySummary, coachingNote.`;
+          const sideRule = side === "defense"
+            ? `Extract ALL ${maxDrills} plays from the DEFENSIVE perspective ("side":"defense", clickable defender IDs X1-X6 or GK).`
+            : side === "offense"
+              ? `Extract ALL ${maxDrills} plays from the OFFENSIVE perspective ("side":"offense", clickable attacker IDs O1-O6).`
+              : `Extract a BALANCED ~50/50 mix of OFFENSE ("side":"offense", IDs O1-O6) AND DEFENSE ("side":"defense", IDs X1-X6/GK) plays spread evenly across the ENTIRE game.`;
+          const prompt = `You are an Olympic/NCAA water polo analyst. Watch this ENTIRE YouTube water polo video and extract ${maxDrills} Pause-and-Predict drills spread across the whole match timeline. ${sideRule} Return STRICT JSON {"drills":[...]} where each drill has: side ("offense"|"defense"), title, category ("6-on-5"|"5-on-6"|"half-court"|"transition"), pillar, filmFreezeSec, revealEndSec (filmFreezeSec + 3.0), shotClockFreeze, context, question, correctTargetId, targetOptions ([{id,label} x4]), correctDefenseId, defenseOptions ([{id,label} x3]), keywords (string[]), actualPlaySummary, coachingNote.`;
           const res = await fetch(endpoint, {
             method: "POST",
             headers: {
@@ -4573,7 +4765,7 @@
             },
             body: JSON.stringify({
               contents: [{ role: "user", parts: [{ fileData: { fileUri: canonicalUrl, mimeType: "video/*" } }, { text: prompt }] }],
-              generationConfig: { responseMimeType: "application/json" }
+              generationConfig: { responseMimeType: "application/json", maxOutputTokens: 16384 }
             })
           });
           if (!res.ok) {
@@ -4587,10 +4779,13 @@
             throw new Error("Gemini did not find any water polo clips in that video.");
           }
           generatedDrills = parsed.drills.map((d, i) => {
-            const base = JSON.parse(JSON.stringify(DEFAULT_DRILLS[i % DEFAULT_DRILLS.length]));
+            const isDef = d.side === "defense" || /^X\d|^GK$/i.test(String(d.correctTargetId || ""));
+            const poolTemplates = DEFAULT_DRILLS.filter(x => (isDef ? x.side === "defense" : x.side !== "defense"));
+            const base = JSON.parse(JSON.stringify(poolTemplates[i % poolTemplates.length] || DEFAULT_DRILLS[0]));
             return {
               ...base,
               ...d,
+              side: isDef ? "defense" : "offense",
               id: `live-${vidId}-${Date.now()}-${i}`,
               source: `YouTube (${model} · LIVE AI)`,
               youtubeVideoId: vidId,
@@ -4604,29 +4799,6 @@
           });
           store.videoAnalyses[vidId] = { videoId: vidId, title: videoTitle, modelUsed: model, drills: generatedDrills, analyzedAt: Date.now() };
           saveGlobalStore();
-
-          if (hasFirebaseConfig()) {
-            try {
-              const uCur = getCurrentUser();
-              const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(store.firebaseConfig.projectId)}/databases/(default)/documents/videoAnalyses/${encodeURIComponent(vidId)}`;
-              const fsHeaders = { "Content-Type": "application/json", ...(uCur?.idToken ? { Authorization: `Bearer ${uCur.idToken}` } : { "X-Goog-Api-Key": store.firebaseConfig.apiKey }) };
-              const saveRes = await fetch(fsUrl, {
-                method: "PATCH",
-                headers: fsHeaders,
-                body: JSON.stringify({
-                  fields: {
-                    videoId: { stringValue: vidId },
-                    youtubeUrl: { stringValue: canonicalUrl },
-                    title: { stringValue: videoTitle },
-                    modelUsed: { stringValue: model },
-                    analyzedAt: { integerValue: String(Date.now()) },
-                    drillsJson: { stringValue: JSON.stringify(generatedDrills) }
-                  }
-                })
-              });
-              firestoreSaved = saveRes.ok;
-            } catch (_) {}
-          }
         }
       }
 
@@ -4643,17 +4815,21 @@
       renderDrillStrip();
       loadDrillIntoArena(generatedDrills[0].id);
 
+      const offCount = generatedDrills.filter(d => d.side !== "defense").length;
+      const defCount = generatedDrills.filter(d => d.side === "defense").length;
+      const mixSummary = `${offCount} Offense · ${defCount} Defense`;
+
       statusEl.style.color = "var(--success)";
       if (wasCached) {
         const srcLabel = cacheSource === "firestore" ? "Firestore cloud cache" : "saved cache";
-        statusEl.textContent = `⚡ Cache Hit (0 Gemini tokens used!) — Loaded ${generatedDrills.length} saved clip(s) for "${videoTitle}" from ${srcLabel}. Press Play Build-Up!`;
-        showToast(`Loaded ${generatedDrills.length} cached drills (0 tokens used)!`);
+        statusEl.textContent = `⚡ Cache Hit (0 Gemini tokens!) — Loaded ${generatedDrills.length} plays (${mixSummary}) for "${videoTitle}" from ${srcLabel}. Press Play Build-Up!`;
+        showToast(`Loaded ${generatedDrills.length} cached plays (${mixSummary})!`);
       } else {
         const saveNote = firestoreSaved
           ? "Saved to Cloud Firestore + local cache (future runs use 0 tokens!)."
           : "Saved to local server cache (publish Firestore rules to also share in cloud).";
-        statusEl.textContent = `✓ Real ${model} found ${generatedDrills.length} clip(s) in "${videoTitle}" (Clip #1 Freeze @ ${Number(generatedDrills[0].filmFreezeSec).toFixed(1)}s → +3.0s reveal). ${saveNote}`;
-        showToast(`Real AI built ${generatedDrills.length} drills & cached them!`);
+        statusEl.textContent = `✓ Real ${model} extracted ${generatedDrills.length} plays (${mixSummary}) across "${videoTitle}". ${saveNote}`;
+        showToast(`Extracted ${generatedDrills.length} plays (${mixSummary})!`);
       }
       if (document.getElementById("quickYtForceChk")) document.getElementById("quickYtForceChk").checked = false;
     } catch (err) {

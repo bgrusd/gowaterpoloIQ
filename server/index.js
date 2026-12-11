@@ -623,51 +623,86 @@ export function createAppServer({ dbPath } = {}) {
         }
 
         const forceReanalyze = Boolean(body.forceReanalyze);
+        const side = body.side === "offense" || body.side === "defense" ? body.side : "both";
         const model = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
-        const maxDrills = Math.max(1, Math.min(8, Number(body.maxDrills) || 4));
+        const maxDrills = Math.max(1, Math.min(25, Number(body.maxDrills) || 10));
         const apiKey = getActiveGeminiKey(body.apiKey);
+
+        const matchesSide = d => {
+          const s = d.side === "defense" ? "defense" : "offense";
+          return side === "both" ? true : s === side;
+        };
 
         try {
           // 1. Check L1 Local Cache + L2 Cloud Firestore BEFORE calling Gemini (0 tokens!)
-          if (!forceReanalyze) {
-            const cached = await getCachedVideoAnalysis(video.videoId, sess?.firebaseIdToken || "");
-            if (cached) {
-              const savedDrills = cached.entry.drills.map(raw => {
-                const existing = db.data.drills.find(d => d.id === raw.id);
-                if (existing) return existing;
-                const hydrated = hydrateDrillWith2D({
-                  ...raw,
-                  status: "published",
-                  createdBy: raw.createdBy || (sess ? sess.user.uid : "guest"),
-                  createdAt: raw.createdAt || cached.entry.analyzedAt || Date.now()
-                });
-                db.data.drills.unshift(hydrated);
-                return hydrated;
-              });
-              db.save();
+          const cached = !forceReanalyze
+            ? await getCachedVideoAnalysis(video.videoId, sess?.firebaseIdToken || "")
+            : null;
 
-              return sendJson(res, 200, {
-                video: { ...video, title: cached.entry.title || video.title },
-                aiMode: `cached-${cached.source}`,
-                modelUsed: cached.entry.modelUsed || model,
-                cached: true,
-                cacheSource: cached.source,
-                tokensSaved: true,
-                drills: savedDrills
+          const existingAll = cached?.entry?.drills || [];
+          const existingMatching = existingAll.filter(matchesSide);
+          const hasDefense = existingAll.some(d => d.side === "defense");
+          const hasOffense = existingAll.some(d => d.side !== "defense");
+          const satisfiesSide = side === "both"
+            ? (maxDrills < 2 || (hasOffense && hasDefense))
+            : true;
+
+          if (cached && existingMatching.length >= maxDrills && satisfiesSide) {
+            const selected = existingMatching.slice(0, maxDrills).map(raw => {
+              const existing = db.data.drills.find(d => d.id === raw.id);
+              if (existing) return existing;
+              const hydrated = hydrateDrillWith2D({
+                ...raw,
+                status: "published",
+                createdBy: raw.createdBy || (sess ? sess.user.uid : "guest"),
+                createdAt: raw.createdAt || cached.entry.analyzedAt || Date.now()
               });
+              db.data.drills.unshift(hydrated);
+              return hydrated;
+            });
+            db.save();
+
+            return sendJson(res, 200, {
+              video: { ...video, title: cached.entry.title || video.title },
+              aiMode: `cached-${cached.source}`,
+              modelUsed: cached.entry.modelUsed || model,
+              side,
+              cached: true,
+              cacheSource: cached.source,
+              tokensSaved: true,
+              drills: selected
+            });
+          }
+
+          // 2. Determine whether we only need to fetch missing delta plays (e.g., user asked for Defense or more plays!)
+          let fetchSide = side;
+          let fetchCount = maxDrills;
+          let existingTimestamps = [];
+          if (!forceReanalyze && existingAll.length > 0) {
+            existingTimestamps = existingAll.map(d => Number(d.filmFreezeSec || 0)).filter(n => n > 0);
+            if (side === "both" && hasOffense && !hasDefense) {
+              fetchSide = "defense";
+              fetchCount = Math.max(Math.ceil(maxDrills / 2), maxDrills - existingAll.length);
+            } else if (side === "both" && hasDefense && !hasOffense) {
+              fetchSide = "offense";
+              fetchCount = Math.max(Math.ceil(maxDrills / 2), maxDrills - existingAll.length);
+            } else if (existingMatching.length > 0 && existingMatching.length < maxDrills) {
+              fetchCount = maxDrills - existingMatching.length;
             }
           }
 
-          // 2. Cache miss (or forceReanalyze) -> call real Gemini AI
+          // 3. Call real Gemini AI for fresh / delta plays
           const result = await analyzeYouTubeVideoToDrills(video, {
             apiKey,
             projectId: getActiveFirebaseCfg().projectId,
             model,
-            maxDrills,
+            maxDrills: Math.max(1, Math.min(25, fetchCount)),
+            side: fetchSide,
+            existingTimestamps,
             allowSimulation: false
           });
 
-          const savedDrills = result.drills.map(raw => {
+          const newDrills = result.drills.map(raw => {
             const hydrated = hydrateDrillWith2D({
               ...raw,
               status: "published",
@@ -678,10 +713,14 @@ export function createAppServer({ dbPath } = {}) {
             return hydrated;
           });
 
-          // 3. Persist parsed results to Local Cache + Cloud Firestore (`videoAnalyses/{videoId}`)
+          // Merge with any previously cached plays (unless forceReanalyze) and sort chronologically
+          const mergedAll = (forceReanalyze ? newDrills : [...existingAll, ...newDrills])
+            .sort((a, b) => Number(a.filmFreezeSec || 0) - Number(b.filmFreezeSec || 0));
+
+          // 4. Persist merged results to Local Cache + Cloud Firestore (`videoAnalyses/{videoId}`)
           const cacheWrite = await storeCachedVideoAnalysis(
             video,
-            savedDrills,
+            mergedAll,
             result,
             sess?.firebaseIdToken || ""
           );
@@ -704,14 +743,18 @@ export function createAppServer({ dbPath } = {}) {
           }
           db.save();
 
+          const returnedDrills = mergedAll.filter(matchesSide).slice(0, maxDrills);
           return sendJson(res, 201, {
             video,
             aiMode: result.aiMode,
             modelUsed: result.modelUsed,
+            side,
             cached: false,
+            mergedWithCache: !forceReanalyze && existingAll.length > 0,
+            totalCachedForVideo: mergedAll.length,
             firestoreSaved: cacheWrite.firestoreSaved,
             firestoreReason: cacheWrite.firestoreReason || "",
-            drills: savedDrills
+            drills: returnedDrills
           });
         } catch (err) {
           return sendJson(res, 400, { error: err.message, video });

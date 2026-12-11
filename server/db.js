@@ -132,14 +132,68 @@ export const TACTICAL_2D_TEMPLATES = {
       ballEvents: [{t:0,holder:"O3",pump:true},{t:0.24,from:"O3",to:"O1",duration:0.28},{t:0.68,from:"O1",toPoint:{x:47,y:6.5},duration:0.22,isShot:true}],
       highlightZone: {x:29,y:20,r:10,label:"Open 1-on-0 Lane"}
     }
+  },
+  "5on6-mandown-rotate": {
+    ballCarrierAtFreeze: "O2",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:20,y:20},{id:"O2",num:"2",x:34,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:66,y:40},{id:"O5",num:"5",x:80,y:20},{id:"O6",num:"6",x:44,y:17}],
+      offenseFreeze: [{id:"O1",num:"1",x:19,y:18},{id:"O2",num:"2",x:33,y:37},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:67,y:37},{id:"O5",num:"5",x:81,y:18},{id:"O6",num:"6",x:45,y:16}],
+      defenseStart: [{id:"X1",num:"X1",x:29,y:22},{id:"X2",num:"X2",x:39,y:32},{id:"X3",num:"X3",x:55,y:33},{id:"X4",num:"X4",x:64,y:27},{id:"X5",num:"X5",x:58,y:18}],
+      defenseFreeze: [{id:"X1",num:"X1",x:27,y:20},{id:"X2",num:"X2",x:35,y:31},{id:"X3",num:"X3",x:50,y:31},{id:"X4",num:"X4",x:63,y:29},{id:"X5",num:"X5",x:62,y:18}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.35,from:"O3",to:"O2",duration:0.25},{t:0.75,holder:"O2"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:19,y:17},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:68,y:36},{id:"O5",num:"5",x:82,y:17},{id:"O6",num:"6",x:46,y:15}],
+      defenseEnd: [{id:"X1",num:"X1",x:28,y:20},{id:"X2",num:"X2",x:35,y:32},{id:"X3",num:"X3",x:49,y:24},{id:"X4",num:"X4",x:65,y:31},{id:"X5",num:"X5",x:76,y:18}],
+      ballEvents: [{t:0,holder:"O2",pump:true},{t:0.25,from:"O2",to:"O5",duration:0.35},{t:0.72,from:"O5",toPoint:{x:76,y:18},duration:0.2}],
+      highlightZone: {x:76,y:18,r:10,label:"X5 Wing Block"}
+    }
+  },
+  "def-mdrop-help": {
+    ballCarrierAtFreeze: "O3",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:17,y:22},{id:"O2",num:"2",x:30,y:43},{id:"O3",num:"3",x:50,y:50},{id:"O4",num:"4",x:70,y:43},{id:"O5",num:"5",x:83,y:22},{id:"O6",num:"6",x:50,y:19}],
+      offenseFreeze: [{id:"O1",num:"1",x:18,y:21},{id:"O2",num:"2",x:31,y:41},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:69,y:41},{id:"O5",num:"5",x:82,y:21},{id:"O6",num:"6",x:50,y:17}],
+      defenseStart: [{id:"X1",num:"X1",x:22,y:24},{id:"X2",num:"X2",x:34,y:37},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:66,y:37},{id:"X5",num:"X5",x:78,y:24},{id:"X6",num:"X6",x:50,y:14}],
+      defenseFreeze: [{id:"X1",num:"X1",x:22,y:23},{id:"X2",num:"X2",x:34,y:37},{id:"X3",num:"X3",x:50,y:38},{id:"X4",num:"X4",x:66,y:37},{id:"X5",num:"X5",x:78,y:23},{id:"X6",num:"X6",x:52,y:15}],
+      ballEvents: [{t:0,holder:"O4"},{t:0.4,from:"O4",to:"O3",duration:0.28},{t:0.8,holder:"O3"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:18,y:21},{id:"O2",num:"2",x:31,y:41},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:69,y:41},{id:"O5",num:"5",x:82,y:21},{id:"O6",num:"6",x:50,y:17}],
+      defenseEnd: [{id:"X1",num:"X1",x:22,y:23},{id:"X2",num:"X2",x:35,y:36},{id:"X3",num:"X3",x:50,y:27},{id:"X4",num:"X4",x:65,y:36},{id:"X5",num:"X5",x:78,y:23},{id:"X6",num:"X6",x:51,y:14}],
+      ballEvents: [{t:0,holder:"O3",pump:true},{t:0.35,from:"O3",to:"O6",duration:0.3},{t:0.7,holder:"X3"}],
+      highlightZone: {x:50,y:26,r:10,label:"X3 M-Drop Steal"}
+    }
+  },
+  "def-counter-2on3": {
+    ballCarrierAtFreeze: "O3",
+    buildup: {
+      duration: 2.6,
+      offenseStart: [{id:"O1",num:"1",x:23,y:54},{id:"O2",num:"2",x:40,y:64},{id:"O3",num:"3",x:50,y:55},{id:"O5",num:"5",x:77,y:53}],
+      offenseFreeze: [{id:"O1",num:"1",x:25,y:28},{id:"O2",num:"2",x:42,y:49},{id:"O3",num:"3",x:50,y:34},{id:"O5",num:"5",x:75,y:27}],
+      defenseStart: [{id:"X3",num:"X3",x:50,y:42},{id:"X5",num:"X5",x:63,y:38},{id:"X1",num:"X1",x:33,y:47}],
+      defenseFreeze: [{id:"X3",num:"X3",x:50,y:29},{id:"X5",num:"X5",x:65,y:24},{id:"X1",num:"X1",x:36,y:34}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.9,holder:"O3"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:28,y:19},{id:"O2",num:"2",x:44,y:43},{id:"O3",num:"3",x:50,y:30},{id:"O5",num:"5",x:73,y:21}],
+      defenseEnd: [{id:"X3",num:"X3",x:50,y:27},{id:"X5",num:"X5",x:69,y:21},{id:"X1",num:"X1",x:29,y:21}],
+      ballEvents: [{t:0,holder:"O3",pump:true},{t:0.28,from:"O3",to:"O1",duration:0.28},{t:0.65,holder:"X1"}],
+      highlightZone: {x:29,y:21,r:10,label:"X1 Lane Shutdown"}
+    }
   }
 };
 
 export function hydrateDrillWith2D(drill) {
-  if (drill.buildup && drill.reveal) return drill;
-  const tpl = TACTICAL_2D_TEMPLATES[drill.templateKey] || TACTICAL_2D_TEMPLATES["6on5-skip-wing"];
+  const side = drill.side === "defense" ? "defense" : "offense";
+  if (drill.buildup && drill.reveal) return { ...drill, side };
+  const fallbackKey = side === "defense" ? "5on6-mandown-rotate" : "6on5-skip-wing";
+  const tpl = TACTICAL_2D_TEMPLATES[drill.templateKey] || TACTICAL_2D_TEMPLATES[fallbackKey];
   return {
     ...drill,
+    side,
     shotClockStart: drill.shotClockStart || Math.min(30, (drill.shotClockFreeze || 13) + 3),
     ballCarrierAtFreeze: drill.ballCarrierAtFreeze || tpl.ballCarrierAtFreeze,
     buildup: JSON.parse(JSON.stringify(tpl.buildup)),
@@ -313,6 +367,75 @@ function createSeedDatabase() {
       keywords: ["left", "1", "wing", "dish", "draw", "commit", "x3", "x5"],
       actualPlaySummary: "#3 holds one extra stroke to fully commit X3 and freeze the goalie, then dishes softly to #1 for an uncontested 1-on-0 finish.",
       coachingNote: "On a 3-on-2 counter, read which wing the deep defender shades and feed the opposite lane as soon as the front defender commits."
+    }),
+    hydrateDrillWith2D({
+      id: "wp-def-5on6-rotate", status: "published", side: "defense", title: "5-on-6 Man-Down: Weak-Side Skip Rotation", category: "5-on-6", pillar: "5-on-6 Man-Down Defense",
+      source: "Waterpolo University — 5-on-6 Defensive Breakdown", shotClockFreeze: 11, templateKey: "5on6-mandown-rotate",
+      youtubeVideoId: "v5PklLhhRt0", youtubeUrl: "https://www.youtube.com/watch?v=v5PklLhhRt0", filmFreezeSec: 94.0, revealEndSec: 97.0,
+      context: "DEFENSE IQ (5-on-6 Man-Down). Offense swings the ball to Left Flat (#2) while weak-side Right Wing (#5) creeps down the 2m line ready for the cross-cage skip.",
+      question: "Which defender must rotate out, and what offensive threat must you shut down?",
+      correctTargetId: "X5",
+      targetOptions: [
+        { id: "X5", label: "Weak-Side Bottom (X5) — Explode out to block #5 skip shot" },
+        { id: "X1", label: "Ball-Side Wing (X1) — Leave #1 to double #2" },
+        { id: "X2", label: "Top Left (X2) — Drop straight back to 2m post" },
+        { id: "GK", label: "Goalkeeper (GK) — Step 3m out to intercept skip" }
+      ],
+      correctDefenseId: "block_skip_5",
+      defenseOptions: [
+        { id: "block_skip_5", label: "Uncontested cross-cage skip shot from Right Wing (#5) — X5 must recover out with hands high" },
+        { id: "point_lob", label: "Long lob from Point (#3) at 8 meters" },
+        { id: "near_wing_drive", label: "Baseline swim-through from Left Wing (#1)" }
+      ],
+      keywords: ["x5", "rotate", "skip", "wing", "block", "5-on-6", "man-down"],
+      actualPlaySummary: "As #2 cocks to skip cross-cage, X5 explodes off the post out to #5's shooting arm while X3 sinks back to cover the post pass, forcing a field block.",
+      coachingNote: "In 5-on-6 man-down, bottom weak-side defender (X5) reads the passer's shoulders and explodes out on the skip while top middle (X3) sinks to protect 2m."
+    }),
+    hydrateDrillWith2D({
+      id: "wp-def-mdrop-2m", status: "published", side: "defense", title: "2m Center Defense: Timely M-Drop Into Passing Lane", category: "half-court", pillar: "2m Center Defense & Drop Timing",
+      source: "UCLA vs. Cal — 2026 NCAA Championship Full Replay", shotClockFreeze: 14, templateKey: "def-mdrop-help",
+      youtubeVideoId: "hbEvvT1xHHU", youtubeUrl: "https://www.youtube.com/watch?v=hbEvvT1xHHU", filmFreezeSec: 185.0, revealEndSec: 188.0,
+      context: "DEFENSE IQ (6-on-6). Dominant 2m center (#6) has sealed inside position on X6 as the ball arrives at Point (#3) with an open look at the wet-pass window.",
+      question: "Which defender must drop into help, and what offensive threat must you shut down?",
+      correctTargetId: "X3",
+      targetOptions: [
+        { id: "X3", label: "Point Defender (X3) — Drop hips to 4.5m to take away center entry" },
+        { id: "X1", label: "Left Wing (X1) — Sprint across pool from 1-spot" },
+        { id: "X6", label: "Center Defender (X6) — Grab #6's suit from behind (risking exclusion)" },
+        { id: "X5", label: "Right Wing (X5) — Leave shooter open on 5-spot" }
+      ],
+      correctDefenseId: "deny_2m_entry",
+      defenseOptions: [
+        { id: "deny_2m_entry", label: "Direct wet entry into sealed 2m center (#6) — X3 drops to steal/deter pass without conceding exclusion" },
+        { id: "wing_skip", label: "Skip pass to pressed Left Wing (#1)" },
+        { id: "corner_drive", label: "Backdoor drive from Right Wing (#5)" }
+      ],
+      keywords: ["x3", "drop", "m-drop", "center", "2m", "entry", "steal", "help"],
+      actualPlaySummary: "X3 drops immediately as #3 catches at the point, tipping the forced wet entry into 2m and launching the counterattack the other way.",
+      coachingNote: "Never leave your center defender isolated on a deep seal — point defender (X3) drops early to take away the passing lane and protect against an exclusion."
+    }),
+    hydrateDrillWith2D({
+      id: "wp-def-counter-2on3", status: "published", side: "defense", title: "Transition Defense: Shutting Down the 3-on-2 Weak Wing", category: "transition", pillar: "Transition & Counter Defense",
+      source: "UCLA vs. USC — 2025 NCAA Championship Highlights", shotClockFreeze: 20, templateKey: "def-counter-2on3",
+      youtubeVideoId: "L_G5N0KJuk8", youtubeUrl: "https://www.youtube.com/watch?v=L_G5N0KJuk8", filmFreezeSec: 248.0, revealEndSec: 251.0,
+      context: "DEFENSE IQ (Counterattack Recovery). Ball handler (#3) attacks the middle while X3 holds the ball and X5 covers Right Wing (#5). Trailing defender X1 sprints back toward the cage.",
+      question: "Which defender must shut down the danger lane, and what offensive threat must you eliminate?",
+      correctTargetId: "X1",
+      targetOptions: [
+        { id: "X1", label: "Trailing Left Defender (X1) — Angle hard to cut off Left Wing (#1) pass lane" },
+        { id: "X5", label: "Right Defender (X5) — Abandon #5 to double the ball" },
+        { id: "X3", label: "Front Defender (X3) — Drop to goal line and concede 5m shot" },
+        { id: "GK", label: "Goalkeeper (GK) — Commit early to #5 before the pass" }
+      ],
+      correctDefenseId: "cutoff_weak_wing",
+      defenseOptions: [
+        { id: "cutoff_weak_wing", label: "1-on-0 dish to unmarked Left Wing (#1) — X1 sprints inside-out to jump the pass lane" },
+        { id: "trailer_shot", label: "8m heave from trailing #2 behind the play" },
+        { id: "right_wing_lob", label: "Contested lob from covered #5" }
+      ],
+      keywords: ["x1", "counter", "transition", "lane", "pass", "cutoff", "recovery"],
+      actualPlaySummary: "X1 takes an aggressive inside recovery angle and leaps vertically into the passing lane to deflect the cross-pass and kill the counterattack.",
+      coachingNote: "On transition defense, sprint inside-out toward the most dangerous unmarked attacker near the 5m line — eliminate the easy 1-on-0 pass first."
     })
   ];
 
