@@ -965,9 +965,10 @@ export function createAppServer({ dbPath } = {}) {
 // Boot server when executed directly
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
+  const host = process.env.HOST || "0.0.0.0";
   const { server } = createAppServer();
-  server.listen(port, () => {
-    console.log(`[goWaterPolo IQ Full-Stack Server] Running on http://localhost:${port}`);
+  server.listen(port, host, () => {
+    console.log(`[goWaterPolo IQ Full-Stack Server] Running on http://${host}:${port}`);
     console.log(`[goWaterPolo IQ] Active Gemini default model: ${DEFAULT_GEMINI_MODEL}`);
   });
 }

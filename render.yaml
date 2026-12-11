@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: gowaterpoloiq
+    runtime: node
+    plan: free
+    buildCommand: "node -v"
+    startCommand: "npm start"
+    healthCheckPath: "/api/health"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: GEMINI_DEFAULT_MODEL
+        value: "gemini-3.8-flash"
+      - key: FIREBASE_PROJECT_ID
+        value: "gwp-iq"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        value: "coach@gowaterpoloiq.demo,admin@gowaterpoloiq.demo"

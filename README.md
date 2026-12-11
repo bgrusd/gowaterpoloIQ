@@ -20,13 +20,40 @@ Full-stack web application built for water polo athletes and coaches, combining 
    - Sign Up / Log In with **Firebase Auth + Cloud Firestore** (or local persistent database fallback out of the box) plus Role-Based Access (`Coach / Admin` vs. `Athlete`).
    - Categorized analytics across 6 game situations (`6-on-5 Powerplay`, `Drop & Zone Recognition`, `Center Entry & Seal`, `Press Counters & Drives`, `Transition & Counterattack`, `Shot-Clock Crunch`), millisecond **Reaction Time Trend Chart**, **Mode Comparison**, **Watched Videos/Clips Log**, and **Spaced Repetition Queue**.
 
-## Quick Start (Full-Stack Server)
+## Deploy Live (Phone & Desktop Ready — Free HTTPS)
+
+Deploy straight from GitHub so you get a real `https://` URL with **live inline clipped YouTube playback**, **Water-Polo-Only YouTube search**, **Gemini 3.8 Flash / Gemini 4 AI extraction**, and **Firebase (`gwp-iq`) Auth + Firestore caching**:
+
+### Option A: 1-Click Deploy on Render (Easiest, Free Tier)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bgrusd/gowaterpoloIQ)
+
+1. Click **Deploy to Render** above (reads [`render.yaml`](./render.yaml) automatically).
+2. Paste your **`GEMINI_API_KEY`** and **`FIREBASE_API_KEY`** when prompted (`FIREBASE_PROJECT_ID=gwp-iq` and `GEMINI_DEFAULT_MODEL=gemini-3.8-flash` are pre-filled).
+3. Click **Apply** — in ~60 seconds Render gives you a live `https://gowaterpoloiq.onrender.com` link you can open right on your phone.
+
+### Option B: Google Cloud Run + Firebase Hosting (`gwp-iq`)
+
+```bash
+# 1. Deploy the Node 22 container to Cloud Run (uses Dockerfile)
+gcloud run deploy gowaterpoloiq \
+  --source . \
+  --project gwp-iq \
+  --region us-central1 \
+  --allow-unauthenticated \
+  --set-env-vars "FIREBASE_PROJECT_ID=gwp-iq,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_API_KEY=YOUR_GEMINI_KEY,FIREBASE_API_KEY=YOUR_FIREBASE_WEB_KEY"
+
+# 2. Publish Firestore security rules + optional Firebase Hosting rewrite
+firebase deploy --project gwp-iq --only firestore:rules,hosting
+```
+
+### Option C: Run Locally
 
 Requires Node.js 22+ (zero external `npm` dependencies needed to run).
 
 ```bash
 cp .env.example .env
-# Optional: add GEMINI_API_KEY, YOUTUBE_API_KEY, FIREBASE_API_KEY, FIREBASE_PROJECT_ID
+# Add GEMINI_API_KEY, FIREBASE_API_KEY, FIREBASE_PROJECT_ID=gwp-iq
 
 npm start
 # Server boots on http://localhost:3000
