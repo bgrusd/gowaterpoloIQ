@@ -571,35 +571,44 @@
 
           <!-- THUMB-FRIENDLY RAPID-FIRE PLAYBACK BAR -->
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 sm:gap-2">
-              <button id="playBuildupBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm">
-                ▶ Play Clip
+            <div class="flex items-center gap-2">
+              <button id="playBuildupBtn" type="button" class="inline-flex items-center gap-2 whitespace-nowrap px-5 sm:px-6 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm sm:text-base font-bold hover:opacity-90 transition shadow-md">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                Play Clip
               </button>
-              <button id="unpauseRevealBtn" type="button" disabled class="whitespace-nowrap px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
-                ▶ 3s Reveal
+              <button id="unpauseRevealBtn" type="button" disabled class="whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition">
+                3s Reveal
               </button>
-              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
+              <button id="resetDrillBtn" type="button" class="whitespace-nowrap px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition" title="Reset play">
                 ↺
               </button>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button id="prevDrillBtn" type="button" class="whitespace-nowrap px-3 sm:px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition shrink-0" title="Previous play (←)">
+              <button id="prevDrillBtn" type="button" class="whitespace-nowrap px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-semibold text-[var(--foreground)] transition shrink-0" title="Previous play (←)">
                 ← Prev
               </button>
-              <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0" title="Next play (→)">
+              <button id="nextDrillBtn" type="button" class="whitespace-nowrap px-4 py-2.5 rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] hover:bg-[var(--secondary)] text-xs sm:text-sm font-bold text-[var(--primary)] transition shrink-0" title="Next play (→)">
                 Next Play →
               </button>
             </div>
           </div>
         </div>
 
-        <!-- ==================== CLEAN 2-TAP DECISION & INSTANT EXPLANATION ==================== -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
-          <div class="flex flex-wrap items-start justify-between gap-2">
+        <!-- ==================== PROGRESSIVE 1-STEP-AT-A-TIME DECISION CARD ==================== -->
+        <div id="trainDecisionCard" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
+          <!-- Stage 0: Clean Pre-Play Prompt (no question clutter until clip plays!) -->
+          <div id="trainIdleCta" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
             <div class="min-w-0">
               <p id="coreQuestionText" class="text-sm sm:text-base font-bold leading-snug">"Where is the open pass, and what is the defense giving up?"</p>
               <p id="situationContext" class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
             </div>
+            <button id="bigPlayCtaBtn" type="button" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold hover:opacity-90 transition shadow-md shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              Play Clip &amp; Read
+            </button>
+          </div>
+
+          <div class="flex items-center justify-end">
             <span id="rtLockBanner" class="hidden px-2.5 py-1 rounded-full text-xs font-mono font-bold shrink-0" style="background: rgba(34,197,94,0.16); color: var(--success);">
               RT: 0.00s
             </span>
@@ -637,20 +646,26 @@
             </div>
           </div>
 
-          <div class="space-y-1.5">
+          <!-- Step 1 ONLY (shown when frozen, hides as soon as you pick a player!) -->
+          <div id="step1Wrap" class="hidden space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <label id="step1QuestionLabel" class="font-semibold">1. Tap the open player cap <span class="text-[var(--muted-foreground)] font-normal">(stops RT clock)</span></label>
-              <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Waiting...</span>
+              <label id="step1QuestionLabel" class="font-bold text-sm">1. Tap the open player cap <span class="text-[var(--muted-foreground)] font-normal text-xs">(stops RT clock)</span></label>
+              <span id="canvasPickBadge" class="font-medium text-[var(--primary)]">Tap on pool or below</span>
             </div>
             <div id="targetOptionsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
           </div>
 
-          <div class="space-y-1.5">
-            <label id="step2QuestionLabel" class="text-xs font-semibold block">2. Why? <span class="text-[var(--muted-foreground)] font-normal">(tap to grade &amp; unlock 3s reveal)</span></label>
-            <div id="defenseOptionsGrid" class="grid grid-cols-1 gap-1.5"></div>
+          <!-- Compact Picked Bar + Step 2 ONLY (replaces Step 1 cleanly right after cap click!) -->
+          <div id="step2Wrap" class="hidden space-y-2.5">
+            <div id="step1PickedBar" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
+              <span class="truncate"><span class="text-[var(--muted-foreground)]">Your pick:</span> <strong id="step1PickedLabel" class="text-[var(--primary)]">—</strong></span>
+              <button id="step1ChangePickBtn" type="button" class="text-[11px] font-semibold text-[var(--muted-foreground)] hover:text-[var(--primary)] shrink-0">Change</button>
+            </div>
+            <label id="step2QuestionLabel" class="text-sm font-bold block">2. Why? <span class="text-[var(--muted-foreground)] font-normal text-xs">(tap to lock &amp; reveal)</span></label>
+            <div id="defenseOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
           </div>
 
-          <details class="text-xs text-[var(--muted-foreground)] pt-1">
+          <details id="rationaleDetailsWrap" class="hidden text-xs text-[var(--muted-foreground)] pt-1">
             <summary class="cursor-pointer hover:text-[var(--foreground)] select-none">Optional: Add written coach rationale</summary>
             <div class="flex flex-col sm:flex-row gap-2 mt-2">
               <input id="playerRationaleInput" type="text" placeholder="Optional note on the defensive rotation..." class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]" />
@@ -4023,6 +4038,30 @@
       unp.disabled = false; sub.disabled = true;
     }
     updateOverlayPointerInteractivity();
+    updateTrainStepVisibility();
+  }
+
+  function updateTrainStepVisibility() {
+    const idleCta = document.getElementById("trainIdleCta");
+    const bigBtn = document.getElementById("bigPlayCtaBtn");
+    const s1 = document.getElementById("step1Wrap");
+    const s2 = document.getElementById("step2Wrap");
+    const rat = document.getElementById("rationaleDetailsWrap");
+    if (!idleCta || !s1 || !s2) return;
+
+    const isIdleOrBuildup = state.phase === "idle" || state.phase === "buildup";
+    const isOccluded = state.phase === "occluded";
+    const hasCapPick = Boolean(state.selectedTargetId);
+
+    idleCta.classList.toggle("hidden", !isIdleOrBuildup);
+    if (bigBtn) {
+      bigBtn.classList.toggle("hidden", state.phase === "buildup");
+    }
+    // Step 1 shows ONLY while frozen & before a cap is picked (Step 2 stays hidden so you can't read Why? to cheat!)
+    s1.classList.toggle("hidden", !(isOccluded && !hasCapPick));
+    // Step 2 replaces Step 1 cleanly right after a cap is picked!
+    s2.classList.toggle("hidden", !(isOccluded && hasCapPick));
+    if (rat) rat.classList.toggle("hidden", !(isOccluded && hasCapPick));
   }
 
   function startBuildupAnimation() {
@@ -4233,12 +4272,19 @@
 
   function selectTargetOption(id) {
     if (isCurrentDrillRevealed()) return;
+    // If athlete clicked a cap while still idle, move smoothly into occluded decision mode
+    if (state.phase === "idle") state.phase = "occluded";
     // STOP THE REACTION CLOCK IMMEDIATELY WHEN THE ATHLETE CLICKS A PLAYER!
     lockReactionClockOnPick();
     state.selectedTargetId = id;
-    renderOptionButtons(); renderArenaPool();
     const opt = getAllTargetOptionsForDrill(getCurrentDrill()).find(o => o.id === id);
-    document.getElementById("canvasPickBadge").textContent = opt ? `✓ ${opt.label}` : `✓ ${id}`;
+    const lbl = opt ? opt.label : id;
+    document.getElementById("canvasPickBadge").textContent = lbl;
+    const pickedLbl = document.getElementById("step1PickedLabel");
+    if (pickedLbl) pickedLbl.textContent = lbl;
+    renderOptionButtons();
+    updateTrainStepVisibility();
+    renderArenaPool();
     maybeAutoGradeRapidFire();
   }
 
@@ -4247,6 +4293,42 @@
     state.selectedDefenseId = id;
     renderOptionButtons();
     maybeAutoGradeRapidFire();
+  }
+
+  // Ensures EVERY drill (including DEFAULT_DRILLS) has equal Why? choices (up to 6) and a truly shuffled order!
+  function buildShuffledDefenseOptionsForDrill(d) {
+    const base = (d.defenseOptions || []).map(o => ({ ...o }));
+    const isDef = d.side === "defense";
+    const extras = isDef ? [
+      { id: "ui_def_skip", label: "Cross-cage skip pass to the weak-side wing shooter on 2m" },
+      { id: "ui_def_point", label: "Uncontested point walk-in shot from 6m down the middle" },
+      { id: "ui_def_center", label: "Direct wet entry pass to the sealed 2m center at the post" },
+      { id: "ui_def_flat", label: "Quick swing to the weak-side 5m flat shooter for a catch-and-shoot" },
+      { id: "ui_def_lob", label: "Over-the-top lob pass to the weak-side 2m post behind the defense" },
+      { id: "ui_def_drive", label: "Backdoor drive behind the overplaying strong-side perimeter defender" }
+    ] : [
+      { id: "ui_off_wing", label: "Strong-side wing defender sank low, leaving the near corner open" },
+      { id: "ui_off_flat", label: "Weak-side flat defender pinched inside, opening the 5m lane" },
+      { id: "ui_off_point", label: "Top defender dropped toward 2m, leaving the point shooter open" },
+      { id: "ui_off_center", label: "2m center sealed inside position with a clean wet-entry lane" },
+      { id: "ui_off_cut", label: "Defender overplayed the pass lane, exposing the backdoor drive" },
+      { id: "ui_off_skip", label: "Opposite wing defender crashed in, opening a cross-cage skip" }
+    ];
+    const targetCount = Math.max(4, Math.min(6, getAllTargetOptionsForDrill(d).length));
+    const used = new Set(base.map(o => o.label.toLowerCase()));
+    for (const ex of extras) {
+      if (base.length >= targetCount) break;
+      if (!used.has(ex.label.toLowerCase()) && !base.some(o => o.id === ex.id)) {
+        base.push({ ...ex });
+        used.add(ex.label.toLowerCase());
+      }
+    }
+    // Live Fisher-Yates shuffle so correct answer is NEVER biased to slot #1
+    for (let i = base.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = base[i]; base[i] = base[j]; base[j] = tmp;
+    }
+    return base;
   }
 
   function renderOptionButtons() {
@@ -4261,16 +4343,29 @@
       else if (state.selectedTargetId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
       return `<button type="button" data-topt="${o.id}" class="chip-btn text-left px-2.5 py-2 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
-    dg.innerHTML = d.defenseOptions.map(o => {
+    const whyOpts = (state.shuffledWhyOptions && state.shuffledWhyOptions.drillId === d.id)
+      ? state.shuffledWhyOptions.options
+      : buildShuffledDefenseOptionsForDrill(d);
+    state.shuffledWhyOptions = { drillId: d.id, options: whyOpts };
+    dg.innerHTML = whyOpts.map(o => {
       let cls = "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]";
       if (isGraded && o.id === d.correctDefenseId) cls = "border-[var(--success)] bg-[var(--secondary)] font-semibold";
       else if (isGraded && state.selectedDefenseId === o.id && o.id !== d.correctDefenseId) cls = "border-[var(--error)] bg-[var(--background)] opacity-85";
       else if (state.selectedDefenseId === o.id) cls = "border-[var(--primary)] bg-[var(--secondary)] font-semibold";
-      return `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs ${cls}">${escapeHtml(o.label)}</button>`;
+      return `<button type="button" data-dopt="${o.id}" class="chip-btn text-left px-3 py-2.5 rounded-xl border text-xs leading-snug ${cls}">${escapeHtml(o.label)}</button>`;
     }).join("");
     tg.querySelectorAll("[data-topt]").forEach(b => b.addEventListener("click", () => selectTargetOption(b.getAttribute("data-topt"))));
     dg.querySelectorAll("[data-dopt]").forEach(b => b.addEventListener("click", () => selectDefenseOption(b.getAttribute("data-dopt"))));
   }
+
+  document.getElementById("bigPlayCtaBtn")?.addEventListener("click", startBuildupAnimation);
+  document.getElementById("step1ChangePickBtn")?.addEventListener("click", () => {
+    if (isCurrentDrillRevealed()) return;
+    state.selectedTargetId = null;
+    updateTrainStepVisibility();
+    renderOptionButtons();
+    renderArenaPool();
+  });
 
   function loadDrillIntoArena(drillId) {
     stopOcclusionTimers();
@@ -4280,6 +4375,7 @@
     const d = getCurrentDrill();
     state.phase = "idle"; state.animProgress = 0; state.selectedTargetId = null; state.selectedDefenseId = null;
     state.wrongTargetId = null;
+    state.shuffledWhyOptions = null;
     state.occludeStartedAt = null; state.lockedReactionMs = null;
     resetRtPillVisual();
 

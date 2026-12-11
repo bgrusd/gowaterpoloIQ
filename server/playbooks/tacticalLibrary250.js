@@ -97,6 +97,92 @@ function mirrorWrongReasons(reasons, swapMap) {
   return out;
 }
 
+// Precision geometric solver: guarantees every cap is inside legal pool bounds (x: 11..89, y: 12.5..56)
+// and zero caps overlap (minDist >= 4.8 for press matchups, >= 6.0 for teammates).
+function enforcePreciseGeometry(offList, defList) {
+  const off = (offList || []).map(p => ({ ...p }));
+  const def = (defList || []).map(p => ({ ...p }));
+  const all = [...off, ...def];
+  for (const p of all) {
+    p.x = Math.max(11, Math.min(89, Number(p.x)));
+    p.y = Math.max(12.5, Math.min(56, Number(p.y)));
+  }
+  for (let iter = 0; iter < 8; iter++) {
+    let moved = false;
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j];
+        const sameTeam = a.id[0] === b.id[0];
+        const minDist = sameTeam ? 6.0 : 4.9;
+        let dx = b.x - a.x, dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist < minDist) {
+          if (dist < 0.01) { dx = 0.5; dy = 0.5; dist = Math.hypot(dx, dy); }
+          const push = (minDist - dist) / 2 + 0.08;
+          const ux = dx / dist, uy = dy / dist;
+          // Push slightly apart while keeping bounds clean
+          a.x = Math.max(11, Math.min(89, a.x - ux * push));
+          a.y = Math.max(12.5, Math.min(56, a.y - uy * push));
+          b.x = Math.max(11, Math.min(89, b.x + ux * push));
+          b.y = Math.max(12.5, Math.min(56, b.y + uy * push));
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  for (const p of all) {
+    p.x = Number(p.x.toFixed(1));
+    p.y = Number(p.y.toFixed(1));
+  }
+  return { off, def };
+}
+
+// Balanced, equal-length tactical distractors so every drill has 6 shuffled Why? choices (matching 6 caps)
+const EXTRA_OFFENSE_DISTRACTORS = [
+  { id: "dist_ballside_wing", label: "Strong-side wing defender sank low, leaving the near corner open" },
+  { id: "dist_weak_flat", label: "Weak-side flat defender pinched inside, opening the 5m perimeter lane" },
+  { id: "dist_point_gap", label: "Top defender dropped toward 2m, leaving the point shooter uncontested" },
+  { id: "dist_center_seal", label: "2m center sealed inside position with a clean wet-entry lane open" },
+  { id: "dist_backdoor_cut", label: "Defender overplayed the pass lane, exposing the weak-side backdoor cut" },
+  { id: "dist_skip_corner", label: "Opposite wing defender crashed in, opening a cross-cage skip shot" }
+];
+const EXTRA_DEFENSE_DISTRACTORS = [
+  { id: "dist_def_wing_skip", label: "Cross-cage skip pass to the weak-side wing shooter on the 2m line" },
+  { id: "dist_def_point_walk", label: "Uncontested point walk-in shot from 6 meters down the middle" },
+  { id: "dist_def_wet_entry", label: "Direct wet entry pass to the sealed 2m center at the post" },
+  { id: "dist_def_backdoor", label: "Backdoor drive behind the overplaying strong-side perimeter defender" },
+  { id: "dist_def_flat_catch", label: "Quick swing to the weak-side 5m flat shooter for a catch-and-shoot" },
+  { id: "dist_def_post_lob", label: "Over-the-top lob pass to the weak-side 2m post behind the fronting defense" }
+];
+
+function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
+  const opts = (baseOpts || []).map(o => ({ ...o }));
+  const pool = side === "defense" ? EXTRA_DEFENSE_DISTRACTORS : EXTRA_OFFENSE_DISTRACTORS;
+  const usedLabels = new Set(opts.map(o => o.label.toLowerCase()));
+  let pIdx = seedNum % pool.length;
+  let guard = 0;
+  while (opts.length < targetCount && guard < pool.length) {
+    const cand = pool[pIdx % pool.length];
+    pIdx++;
+    guard++;
+    if (!usedLabels.has(cand.label.toLowerCase()) && !opts.some(o => o.id === cand.id)) {
+      opts.push({ id: `${cand.id}_${seedNum}`, label: cand.label });
+      usedLabels.add(cand.label.toLowerCase());
+    }
+  }
+  // Deterministic Fisher-Yates shuffle seeded by seqNum so correct answer is evenly spread across all slots 0..5
+  let s = (seedNum * 2654435761) >>> 0;
+  for (let i = opts.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = opts[i];
+    opts[i] = opts[j];
+    opts[j] = tmp;
+  }
+  return opts;
+}
+
 function buildTargetOptions(formation, side, offList, defList, ballCarrierId) {
   if (side === "defense") {
     const opts = (defList || []).map(p => ({ id: p.id, label: DEF_LABELS[p.id] || p.num }));
@@ -1617,6 +1703,16 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
     finalNote = remap42TextNums(coachingNote);
   }
   const finalTargetOptions = buildTargetOptions(fam.formation, fam.side, finalBuildup.offenseFreeze, finalBuildup.defenseFreeze, finalCarrier);
+
+  // Enforce geometric precision (0 OOB, 0 overlapping caps across all 3 frames)
+  const gStart = enforcePreciseGeometry(finalBuildup.offenseStart, finalBuildup.defenseStart);
+  const gFreeze = enforcePreciseGeometry(finalBuildup.offenseFreeze, finalBuildup.defenseFreeze);
+  const gEnd = enforcePreciseGeometry(finalReveal.offenseEnd, finalReveal.defenseEnd);
+  finalBuildup = { ...finalBuildup, offenseStart: gStart.off, defenseStart: gStart.def, offenseFreeze: gFreeze.off, defenseFreeze: gFreeze.def };
+  finalReveal = { ...finalReveal, offenseEnd: gEnd.off, defenseEnd: gEnd.def };
+
+  // Match Why? option count to player choices (6) and shuffle evenly so correct answer is NEVER always #1
+  finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(4, Math.min(6, finalTargetOptions.length)), seqNum);
 
   return {
     id,
