@@ -1451,6 +1451,13 @@
     if (!kf) return;
     ctx.save(); ctx.scale(dpr, dpr);
     const capR = 13;
+    // Draw clean animated-whiteboard pass/drive/shot arrows when HD sequence is present
+    (kf.actions || []).forEach(a => {
+      if (!a.points || a.points.length < 2) return;
+      const p0 = a.points[0], p1 = a.points[a.points.length - 1];
+      const col = a.kind === "shot" ? "#00e676" : a.kind === "pass" ? "#facc15" : "#00d4ff";
+      drawArrow(ctx, geom.toX(p0.x), geom.toY(p0.y), geom.toX(p1.x), geom.toY(p1.y), col, a.kind !== "move");
+    });
     (kf.defense || []).forEach(p => {
       ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
       ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2; ctx.stroke();
@@ -1645,8 +1652,8 @@
     app.wb.offense = (kf.offense || []).map(p => ({ ...p }));
     app.wb.defense = (kf.defense || []).map(p => ({ ...p }));
     app.wb.ballHolder = kf.ballHolder || app.wb.offense[0]?.id || "O1";
-    app.wb.actions = [];
-    app.wb.stepCount = 3;
+    app.wb.actions = Array.isArray(kf.actions) ? kf.actions.map(a => ({ ...a })) : [];
+    app.wb.stepCount = Math.max(3, ...app.wb.actions.map(a => a.beat || 1));
     app.wb.beat = 1;
     $("wbTitleInput").value = `${kf.formation || "Film Riff"} (${m}:${s})`;
     switchView("coach");

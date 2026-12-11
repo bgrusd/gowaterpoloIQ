@@ -811,60 +811,10 @@ Return STRICT COMPACT JSON (no markdown fences):
 }
 
 /**
- * Pure-JS 2D Perspective Homography Solver (8x8 Gaussian elimination).
- * Maps 4 pool landmarks from angled poolside camera (0..1000) -> top-down 2D pool (0..100).
- */
-function solveHomography(srcPts, dstPts) {
-  if (!srcPts || !dstPts || srcPts.length !== 4 || dstPts.length !== 4) return null;
-  const A = [];
-  const b = [];
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = srcPts[i];
-    const [u, v] = dstPts[i];
-    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
-    b.push(u);
-    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
-    b.push(v);
-  }
-  const n = 8;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) {
-      if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
-    }
-    if (Math.abs(M[pivot][col]) < 1e-9) return null;
-    [M[col], M[pivot]] = [M[pivot], M[col]];
-    const div = M[col][col];
-    for (let j = col; j <= n; j++) M[col][j] /= div;
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const factor = M[r][col];
-      for (let j = col; j <= n; j++) M[r][j] -= factor * M[col][j];
-    }
-  }
-  const h = M.map(r => r[n]);
-  return [
-    [h[0], h[1], h[2]],
-    [h[3], h[4], h[5]],
-    [h[6], h[7], 1]
-  ];
-}
-
-function projectHomography(H, x, y) {
-  const w = H[2][0] * x + H[2][1] * y + H[2][2];
-  if (!Number.isFinite(w) || Math.abs(w) < 1e-6) return null;
-  return {
-    x: (H[0][0] * x + H[0][1] * y + H[0][2]) / w,
-    y: (H[1][0] * x + H[1][1] * y + H[1][2]) / w
-  };
-}
-
-/**
- * Pass-2 HD Deep-Analyze Play:
- * Inspects a focused 12-second clip ([tSec - 8s, tSec + 4s]) at fps: 1.5 (~18 crisp frames),
- * detects cap colors, player 2D bounding boxes, and pool landmarks, projects real positions
- * onto our top-down 2D pool via perspective homography, and re-verifies formation/defense/outcome!
+ * Pass-2 HD Play Recognition -> Clean Animated 2D Whiteboard Representation:
+ * Inspects a focused 12-second clip ([tSec - 8s, tSec + 4s]) at fps: 1.0 (~12 crisp frames)
+ * to accurately recognize the TRUE formation, defense scheme, cap colors, outcome, and
+ * exact pass/drive/shot sequence, then renders it as a clean, geometrically verified 2D whiteboard play.
  */
 export async function deepAnalyzePlayClip(video, { tSec, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
   const key = resolveGeminiApiKey(apiKey);
@@ -874,37 +824,29 @@ export async function deepAnalyzePlayClip(video, { tSec, apiKey = "", projectId 
   const endSec = Math.ceil(centerSec + 4);
 
   const prompt = `
-You are an Olympic water polo video & computer-vision analyst inspecting a HIGH-RESOLUTION 12-second clip (${startSec}s to ${endSec}s) of "${video.title}".
+You are an Olympic water polo video analyst converting a 12-second game clip (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
 
-Carefully watch ALL frames of this 12-second clip to determine what ACTUALLY happens (do NOT guess):
-1. Is this a **5m Penalty Shot** (referee blows whistle, 1 shooter isolated on the 5m yellow line vs goalkeeper, all other players cleared outside 5m)?
-2. Is this a **6-on-5 Man-Up** (5 field defenders in the water vs 6 attackers)?
-3. What is the TRUE defensive scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if you clearly see defenders dropped deep toward 2m; otherwise say "Full Press", "Half-Court Defense", or "Penalty (1vGK)")?
-4. At the key decision frame of this clip, detect:
-   - The 4 pool perspective landmarks in normalized 0..1000 image coordinates [y, x]:
-     - "goalLeft": left post of the attacked goal cage [y, x]
-     - "goalRight": right post of the attacked goal cage [y, x]
-     - "fiveMeterLeft": left-side 5m yellow cone/marker [y, x]
-     - "fiveMeterRight": right-side 5m yellow cone/marker [y, x]
-   - Every clearly visible player in the attacking half with their cap color ("white" | "dark" | "red"), team ("offense" | "defense" | "gk"), and 2D bounding box [ymin, xmin, ymax, xmax] in 0..1000 image coordinates.
+Watch ALL frames of this 12-second clip carefully (do NOT guess):
+1. Identify the TRUE formation:
+   - "5m Penalty Shot" (1 shooter isolated on 5m line vs GK, everyone else outside 5m)
+   - "6-on-5 4-2" or "6-on-5 3-3" (man-up powerplay)
+   - "6-on-6 Half-Court" (standard front court)
+   - "Transition 3-on-2" or "Transition 2-on-1" (counterattack)
+   - "7-on-6" (extra attacker / goalie up)
+2. Identify the TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Penalty (1vGK)").
+3. Identify the exact tactical sequence of passes, drives, and shots using standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
 
 Return STRICT JSON (no markdown fences):
 {
-  "verifiedFormation": "5m Penalty Shot | 6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | 7-on-6",
+  "verifiedFormation": "5m Penalty Shot | 6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
   "verifiedDefenseScheme": "Penalty (1vGK) | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
   "verifiedOutcome": "5m Penalty Goal | 5m Penalty Save | Goal | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-  "verifiedCallout": "1-2 accurate sentences describing exactly what happens in this 12s clip.",
+  "verifiedCallout": "1-2 accurate sentences describing exactly what happened in this 12s clip.",
   "confidence": "high | medium | low",
-  "poolLandmarks": {
-    "goalLeft": [240, 420],
-    "goalRight": [240, 580],
-    "fiveMeterLeft": [620, 140],
-    "fiveMeterRight": [620, 860]
-  },
-  "detectedPlayers": [
-    { "team": "offense", "capColor": "dark", "box_2d": [520, 480, 580, 525], "hasBall": true }
+  "playSequence": [
+    { "beat": 1, "kind": "pass | move | shot", "from": "O4", "to": "O5 | GOAL", "passType": "dry | wet | skip | lob | shot" }
   ]
 }
 `.trim();
@@ -928,7 +870,7 @@ Return STRICT JSON (no markdown fences):
       ],
       generationConfig: {
         responseMimeType: "application/json",
-        maxOutputTokens: 16384
+        maxOutputTokens: 12288
       }
     }
   });
@@ -939,80 +881,31 @@ Return STRICT JSON (no markdown fences):
   if (!rawText) throw new Error("Gemini returned an empty Pass-2 HD analysis.");
   const parsed = JSON.parse(rawText);
 
-  // Attempt true 2D Perspective Homography from detected pool landmarks -> top-down 2D pool
-  let homographyUsed = false;
-  let offense = [];
-  let defense = [];
-  let ballHolder = parsed.ballHolder || "O3";
+  // Build crisp, geometrically verified whiteboard formation + animated actions from recognized sequence!
+  const geo = buildVerified2DFromPlayMeta({
+    formation: parsed.verifiedFormation,
+    defenseScheme: parsed.verifiedDefenseScheme,
+    ballHolder: parsed.ballHolder
+  });
 
-  const lm = parsed.poolLandmarks;
-  const dets = Array.isArray(parsed.detectedPlayers) ? parsed.detectedPlayers : [];
-  if (
-    lm &&
-    Array.isArray(lm.goalLeft) && Array.isArray(lm.goalRight) &&
-    Array.isArray(lm.fiveMeterLeft) && Array.isArray(lm.fiveMeterRight) &&
-    dets.length >= 3
-  ) {
-    // [y, x] -> [x, y]
-    const src = [
-      [lm.goalLeft[1], lm.goalLeft[0]],
-      [lm.goalRight[1], lm.goalRight[0]],
-      [lm.fiveMeterLeft[1], lm.fiveMeterLeft[0]],
-      [lm.fiveMeterRight[1], lm.fiveMeterRight[0]]
-    ];
-    const dst = [
-      [38, 8],
-      [62, 8],
-      [12, 34],
-      [88, 34]
-    ];
-    const H = solveHomography(src, dst);
-    if (H) {
-      let oIdx = 1, dIdx = 1;
-      for (const dp of dets) {
-        if (!Array.isArray(dp.box_2d) || dp.box_2d.length !== 4) continue;
-        if (dp.team === "gk" || dp.capColor === "red") continue;
-        const cy = (dp.box_2d[0] + dp.box_2d[2]) / 2;
-        const cx = (dp.box_2d[1] + dp.box_2d[3]) / 2;
-        const proj = projectHomography(H, cx, cy);
-        if (!proj) continue;
-        const px = Number(Math.max(10, Math.min(90, proj.x)).toFixed(1));
-        const py = Number(Math.max(12, Math.min(56, proj.y)).toFixed(1));
-        if (dp.team === "offense" && oIdx <= 6) {
-          const id = `O${oIdx}`;
-          offense.push({ id, num: String(oIdx), x: px, y: py, capColor: dp.capColor });
-          if (dp.hasBall) ballHolder = id;
-          oIdx++;
-        } else if (dp.team === "defense" && dIdx <= 6) {
-          const id = `X${dIdx}`;
-          defense.push({ id, num: id, x: px, y: py, capColor: dp.capColor });
-          dIdx++;
-        }
-      }
-      if (offense.length >= 2 && defense.length >= 1) {
-        const allPts = [...offense, ...defense];
-        const xs = allPts.map(p => p.x), ys = allPts.map(p => p.y);
-        const spanX = Math.max(...xs) - Math.min(...xs);
-        const spanY = Math.max(...ys) - Math.min(...ys);
-        // Only accept raw homography if players span a realistic pool area (not collapsed by extreme sideline perspective)
-        if (spanX >= 22 && spanY >= 12) {
-          homographyUsed = true;
-        }
-      }
-    }
-  }
-
-  // Fallback to verified formation geometry if camera was cropped too tight for 4 landmarks
-  if (!homographyUsed) {
-    const geo = buildVerified2DFromPlayMeta({
-      formation: parsed.verifiedFormation,
-      defenseScheme: parsed.verifiedDefenseScheme,
-      ballHolder: parsed.ballHolder
-    });
-    offense = geo.offense;
-    defense = geo.defense;
-    ballHolder = geo.ballHolder;
-  }
+  const actions = (Array.isArray(parsed.playSequence) ? parsed.playSequence : [])
+    .map((step, idx) => {
+      const fromP = geo.offense.find(p => p.id === step.from) || geo.offense[0];
+      const toP = step.to === "GOAL"
+        ? { x: 50, y: 6.5 }
+        : geo.offense.find(p => p.id === step.to);
+      if (!fromP || !toP) return null;
+      return {
+        id: `hd-${idx + 1}`,
+        beat: Number(step.beat || idx + 1),
+        kind: step.to === "GOAL" || step.kind === "shot" ? "shot" : step.kind === "move" ? "move" : "pass",
+        actorId: fromP.id,
+        toId: step.to === "GOAL" ? "GOAL" : (toP.id || null),
+        passType: step.passType || (step.to === "GOAL" ? "shot" : "dry"),
+        points: [{ x: fromP.x, y: fromP.y }, { x: toP.x, y: toP.y }]
+      };
+    })
+    .filter(Boolean);
 
   return {
     tSec: centerSec,
@@ -1023,11 +916,10 @@ Return STRICT JSON (no markdown fences):
     offenseCapColor: String(parsed.offenseCapColor || "unknown"),
     callout: String(parsed.verifiedCallout || ""),
     confidence: String(parsed.confidence || "medium"),
-    homographyUsed,
-    detectedPlayerCount: dets.length,
-    ballHolder,
-    offense,
-    defense,
+    ballHolder: geo.ballHolder,
+    offense: geo.offense,
+    defense: geo.defense,
+    actions,
     hdVerified: true,
     modelUsed: model
   };
