@@ -284,17 +284,81 @@
       <!-- ===== MODE 1: PAUSE-AND-PREDICT (BROADCAST FILM ROOM) ===== -->
       <div id="modePanel-occlusion" class="space-y-4">
 
-        <!-- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AI FINDS CLIPS & AUTO-SETS UP DRILLS -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+        <!-- USER-FIRST: EMBEDDED WATER-POLO-ONLY YOUTUBE SEARCH, VIEWER & AI DRILL BUILDER -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold">Auto-Build Drills From Any YouTube Water Polo Video (Real Gemini AI)</h2>
-              <p class="text-xs text-[var(--muted-foreground)]">Paste any public NCAA / Olympic YouTube match link — Gemini watches the video, finds 6-on-5 &amp; half-court clips, sets exact pause + 3.0s reveal timestamps, and builds your drills.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-sm font-semibold">Water Polo YouTube Film Finder &amp; AI Drill Builder</h2>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--primary)]">Water Polo Only</span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Search &amp; watch water polo matches right inside goWaterPolo IQ (strictly filtered to water polo), then let real Gemini AI auto-build Pause-and-Predict clips.</p>
             </div>
-            <span id="liveAiStatusPill" class="px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">AI: Checking...</span>
+            <div class="flex items-center gap-2">
+              <span id="liveAiStatusPill" class="px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">AI: Checking...</span>
+              <button id="wpTubeToggleBtn" type="button" class="px-3 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
+                Browse Videos ▾
+              </button>
+            </div>
           </div>
+
+          <!-- Embedded Water-Polo-Scoped YouTube Search Bar -->
           <div class="flex flex-col sm:flex-row gap-2 text-xs">
-            <input id="quickYtUrlInput" type="url" placeholder="Paste any public YouTube water polo video (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <input id="wpTubeSearchInput" type="text" placeholder="Search YouTube (water polo only): e.g. 6-on-5 powerplay, USC vs UCLA, Olympic final, M-drop..." class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <button id="wpTubeSearchBtn" type="button" class="px-4 py-2 rounded-lg bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] border border-[var(--border)] font-semibold transition shrink-0">
+              Search Water Polo Film
+            </button>
+          </div>
+
+          <!-- Water Polo Topic Filter Chips -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="text-[var(--muted-foreground)]">Topics:</span>
+            <button type="button" data-wptube-topic="6-on-5 powerplay" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">6-on-5 Powerplay</button>
+            <button type="button" data-wptube-topic="NCAA championship full replay" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">NCAA Matches</button>
+            <button type="button" data-wptube-topic="Olympic World Aquatics final" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Olympic &amp; World Aquatics</button>
+            <button type="button" data-wptube-topic="M-drop zone defense" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">M-Drop &amp; Zone</button>
+            <button type="button" data-wptube-topic="counterattack transition 3-on-2" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Counterattack</button>
+            <button type="button" data-wptube-topic="center 2m defense goalie saves" class="wptube-topic-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] transition">Center &amp; Goalie</button>
+          </div>
+
+          <!-- Embedded YouTube Video Preview + Water Polo Results Drawer -->
+          <div id="wpTubeDrawer" class="hidden space-y-3 pt-2 border-t border-[var(--border)]">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="wpTubeSourceMeta" class="font-medium text-[var(--muted-foreground)]">Water Polo Film Library · Strictly scoped to water polo</span>
+              <button id="wpTubeClosePreviewBtn" type="button" class="hidden text-[var(--primary)] hover:underline font-medium">Hide Preview Player</button>
+            </div>
+
+            <!-- In-App Embedded YouTube Player Preview -->
+            <div id="wpTubePreviewPanel" class="hidden rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-2.5">
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                <div class="lg:col-span-7">
+                  <div class="relative w-full aspect-video rounded-lg overflow-hidden bg-black border border-[var(--border)]">
+                    <iframe id="wpTubePreviewIframe" class="w-full h-full" src="about:blank" title="Water Polo YouTube Preview" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                  </div>
+                </div>
+                <div class="lg:col-span-5 space-y-2.5 text-xs">
+                  <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--primary)] font-semibold">Now Previewing</div>
+                  <h3 id="wpTubePreviewTitle" class="text-sm font-semibold leading-snug">Select a video</h3>
+                  <div id="wpTubePreviewMeta" class="text-[var(--muted-foreground)]">Channel · Duration</div>
+                  <div class="flex flex-col gap-2 pt-1">
+                    <button id="wpTubeLoadIntoRoomBtn" type="button" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-semibold transition">
+                      Load Into Film Room (Watch &amp; Overlay)
+                    </button>
+                    <button id="wpTubeAiBuildSelectedBtn" type="button" class="w-full px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-semibold transition">
+                      AI: Find Clips &amp; Build Drills From This Video
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Water Polo Video Grid -->
+            <div id="wpTubeResultsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto custom-scroll pr-1"></div>
+          </div>
+
+          <!-- Direct YouTube URL + AI Model Controls -->
+          <div class="flex flex-col sm:flex-row gap-2 text-xs pt-2 border-t border-[var(--border)]">
+            <input id="quickYtUrlInput" type="url" placeholder="Selected or pasted YouTube water polo URL (e.g. https://www.youtube.com/watch?v=HiAXQ18yCQQ)" class="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
             <select id="quickYtModelSelect" class="px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
               <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free Tier)</option>
               <option value="gemini-3.8-flash">gemini-3.8-flash (GA Video)</option>
@@ -3264,9 +3328,31 @@
     { videoId: "Zi5zIl62yQw", youtubeUrl: "https://www.youtube.com/watch?v=Zi5zIl62yQw", title: "UCLA vs. Princeton — 2026 NCAA Men's Water Polo Semifinals Full Replay", channelTitle: "NCAA Championships", duration: "Full Replay", tags: ["ncaa","press","center","2m","ucla","drives"], isDemoCatalog: false },
     { videoId: "sTa8ifHcYbY", youtubeUrl: "https://www.youtube.com/watch?v=sTa8ifHcYbY", title: "Spain vs. Hungary — Men's Gold Medal Match Highlights (World Aquatics 2025)", channelTitle: "World Aquatics", duration: "Highlights", tags: ["spain","hungary","crash","slough","wing","post"], isDemoCatalog: false },
     { videoId: "4UFeQSh3d3s", youtubeUrl: "https://www.youtube.com/watch?v=4UFeQSh3d3s", title: "Hungary vs. Greece — Water Polo World Cup Super Final (3-on-2 Counters)", channelTitle: "World Aquatics", duration: "Full Match", tags: ["hungary","greece","counter","transition","3-on-2","shot-clock"], isDemoCatalog: false },
-    { videoId: "L_G5N0KJuk8", youtubeUrl: "https://www.youtube.com/watch?v=L_G5N0KJuk8", title: "UCLA vs. USC — 2025 NCAA Men's Water Polo Championship Highlights", channelTitle: "NCAA Championships", duration: "Highlights", tags: ["ncaa","ucla","usc","final","drives","6-on-5"], isDemoCatalog: false }
+    { videoId: "L_G5N0KJuk8", youtubeUrl: "https://www.youtube.com/watch?v=L_G5N0KJuk8", title: "UCLA vs. USC — 2025 NCAA Men's Water Polo Championship Highlights", channelTitle: "NCAA Championships", duration: "Highlights", tags: ["ncaa","ucla","usc","final","drives","6-on-5"], isDemoCatalog: false },
+    { videoId: "v5PklLhhRt0", youtubeUrl: "https://www.youtube.com/watch?v=v5PklLhhRt0", title: "5-on-6 Defense in Water Polo EXPLAINED (All Positions in 5 Minutes)", channelTitle: "Waterpolo University", duration: "4:57", tags: ["6-on-5","5-on-6","defense","powerplay","tactics","coaching"], isDemoCatalog: false },
+    { videoId: "W_O0W014zmE", youtubeUrl: "https://www.youtube.com/watch?v=W_O0W014zmE", title: "Stanford vs. USC: 2025 NCAA Women's Water Polo Championship | FULL REPLAY", channelTitle: "NCAA Championships", duration: "1:23:55", tags: ["ncaa","women","stanford","usc","championship","full","6-on-5"], isDemoCatalog: false },
+    { videoId: "hbEvvT1xHHU", youtubeUrl: "https://www.youtube.com/watch?v=hbEvvT1xHHU", title: "UCLA vs. Cal: 2026 NCAA Men's Water Polo Championship | FULL REPLAY", channelTitle: "NCAA Championships", duration: "1:26:01", tags: ["ncaa","men","ucla","cal","championship","full","half-court"], isDemoCatalog: false },
+    { videoId: "_cDjBjnHzRU", youtubeUrl: "https://www.youtube.com/watch?v=_cDjBjnHzRU", title: "Top Man-Up Goals in Water Polo | Best 6 on 5 Moments", channelTitle: "Waterpolo Special Page", duration: "8:13", tags: ["6-on-5","man-up","powerplay","goals","skip","post"], isDemoCatalog: false },
+    { videoId: "lOwb4YLBLTA", youtubeUrl: "https://www.youtube.com/watch?v=lOwb4YLBLTA", title: "Water Polo — 6 on 5 Chalk Talk & Tactical Breakdown", channelTitle: "Hungarian Waterpolo Boot Camp", duration: "2:18", tags: ["6-on-5","chalk talk","hungary","tactics","powerplay","coaching"], isDemoCatalog: false }
   ];
 
+  const CLIENT_WP_REQUIRED_RE = /\b(water\s*polo|waterpolo|usawp|kap7|world\s*aquatics|fina|pallanuoto|vaterpolo|vizilabda|wasserball)\b/i;
+  const CLIENT_WP_BLOCK_RE = /\b(polo\s*shirt|ralph\s*lauren|horse\s*polo|marco\s*polo|volkswagen\s*polo|vw\s*polo|polo\s*g\b|minecraft|roblox|fortnite)\b/i;
+
+  function scopeQueryToWaterPolo(rawQuery) {
+    const clean = String(rawQuery || "").trim();
+    if (!clean) return "water polo NCAA Olympic 6-on-5";
+    return /water\s*polo|waterpolo/i.test(clean) ? clean : `water polo ${clean}`;
+  }
+
+  function isWaterPoloVideoClient(v) {
+    const hay = `${v.title || ""} ${v.channelTitle || ""} ${(v.tags || []).join(" ")}`;
+    if (CLIENT_WP_BLOCK_RE.test(hay)) return false;
+    return CLIENT_WP_REQUIRED_RE.test(hay);
+  }
+
+  let wpTubeVideos = [...CURATED_YT_CATALOG];
+  let wpTubePreviewing = null;
   let adminYtVideos = [...CURATED_YT_CATALOG];
   let adminSelectedIds = new Set([CURATED_YT_CATALOG[0].videoId]);
 
@@ -3281,6 +3367,209 @@
     return null;
   }
 
+  function setWpTubeDrawerOpen(open) {
+    const drawer = document.getElementById("wpTubeDrawer");
+    const btn = document.getElementById("wpTubeToggleBtn");
+    if (!drawer || !btn) return;
+    drawer.classList.toggle("hidden", !open);
+    btn.textContent = open ? "Hide Browser ▴" : "Browse Videos ▾";
+    if (open && !document.getElementById("wpTubeResultsGrid").children.length) {
+      renderWpTubeGrid("Verified Water Polo Film Library (Water Polo Only)");
+    }
+  }
+
+  function previewWpTubeVideo(video) {
+    if (!video || !video.videoId) return;
+    wpTubePreviewing = video;
+    setWpTubeDrawerOpen(true);
+    const panel = document.getElementById("wpTubePreviewPanel");
+    const iframe = document.getElementById("wpTubePreviewIframe");
+    const closeBtn = document.getElementById("wpTubeClosePreviewBtn");
+    panel.classList.remove("hidden");
+    closeBtn.classList.remove("hidden");
+    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.videoId)}?rel=0&modestbranding=1&autoplay=1`;
+    document.getElementById("wpTubePreviewTitle").textContent = video.title;
+    document.getElementById("wpTubePreviewMeta").textContent = `${video.channelTitle || "YouTube"} · ${video.duration || "Water Polo Video"}${video.viewCount ? " · " + video.viewCount : ""}`;
+    document.getElementById("quickYtUrlInput").value = video.youtubeUrl || `https://www.youtube.com/watch?v=${video.videoId}`;
+    logWatchedVideoOnly(`yt-${video.videoId}`, video.title, "YouTube Film Preview");
+  }
+
+  function loadWpTubeVideoIntoRoom(video) {
+    if (!video || !video.videoId) return;
+    if (state.filmUrl) { URL.revokeObjectURL(state.filmUrl); state.filmUrl = null; state.filmFileName = ""; }
+    const d = getCurrentDrill();
+    d.youtubeVideoId = video.videoId;
+    d.youtubeUrl = video.youtubeUrl || `https://www.youtube.com/watch?v=${video.videoId}`;
+    d.youtubeTitle = video.title || `Water Polo Match (${video.videoId})`;
+    document.getElementById("quickYtUrlInput").value = d.youtubeUrl;
+    document.getElementById("youtubeUrlInput").value = d.youtubeUrl;
+    mountYouTubePlayerForCurrentDrill();
+    logWatchedVideoOnly(`yt-${video.videoId}`, d.youtubeTitle, "Real Match Film");
+    showToast(`Loaded "${d.youtubeTitle.slice(0, 38)}..." into Film Room!`);
+  }
+
+  function renderWpTubeGrid(sourceLabel) {
+    const grid = document.getElementById("wpTubeResultsGrid");
+    const meta = document.getElementById("wpTubeSourceMeta");
+    if (!grid) return;
+    if (sourceLabel && meta) meta.textContent = sourceLabel;
+
+    if (!wpTubeVideos.length) {
+      grid.innerHTML = `<div class="col-span-full p-4 text-center rounded-lg border border-dashed border-[var(--border)] text-xs text-[var(--muted-foreground)]">No water polo videos matched that query. Try "6-on-5", "NCAA", "Olympic", "M-drop", or "counterattack".</div>`;
+      return;
+    }
+
+    grid.innerHTML = wpTubeVideos.map(v => {
+      const thumb = v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`;
+      const isActive = wpTubePreviewing && wpTubePreviewing.videoId === v.videoId;
+      return `
+        <div class="rounded-xl border ${isActive ? "border-[var(--primary)] bg-[var(--secondary)]/30" : "border-[var(--border)] bg-[var(--background)]"} overflow-hidden flex flex-col justify-between transition">
+          <div>
+            <button type="button" data-wptube-watch="${v.videoId}" class="wptube-watch-btn relative block w-full aspect-video bg-black overflow-hidden group text-left">
+              <img src="${escapeHtml(thumb)}" alt="${escapeHtml(v.title)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" loading="lazy" />
+              <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-white text-[11px] font-mono">${escapeHtml(v.duration || "Video")}</span>
+              <span class="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 group-hover:opacity-100 transition">
+                <span class="px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">▶ Preview</span>
+              </span>
+            </button>
+            <div class="p-2.5 space-y-1">
+              <div class="text-xs font-semibold leading-snug line-clamp-2" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</div>
+              <div class="text-[11px] text-[var(--muted-foreground)] truncate">${escapeHtml(v.channelTitle || "YouTube")}${v.viewCount ? " · " + escapeHtml(v.viewCount) : ""}</div>
+            </div>
+          </div>
+          <div class="px-2.5 pb-2.5 flex gap-1.5 text-xs">
+            <button type="button" data-wptube-watch="${v.videoId}" class="wptube-watch-btn flex-1 px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition">Watch</button>
+            <button type="button" data-wptube-ai="${v.videoId}" class="wptube-ai-btn flex-1 px-2 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-semibold transition">AI Drills</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    grid.querySelectorAll(".wptube-watch-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const vid = wpTubeVideos.find(x => x.videoId === btn.dataset.wptubeWatch);
+        if (vid) {
+          previewWpTubeVideo(vid);
+          renderWpTubeGrid();
+        }
+      });
+    });
+
+    grid.querySelectorAll(".wptube-ai-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const vid = wpTubeVideos.find(x => x.videoId === btn.dataset.wptubeAi);
+        if (vid) {
+          document.getElementById("quickYtUrlInput").value = vid.youtubeUrl || `https://www.youtube.com/watch?v=${vid.videoId}`;
+          document.getElementById("quickYtAutoBuildBtn").click();
+        }
+      });
+    });
+  }
+
+  async function runWpTubeSearch(queryText) {
+    const rawQ = (queryText !== undefined ? queryText : document.getElementById("wpTubeSearchInput").value).trim();
+    if (queryText !== undefined) document.getElementById("wpTubeSearchInput").value = rawQ;
+    const scopedQ = scopeQueryToWaterPolo(rawQ);
+    setWpTubeDrawerOpen(true);
+
+    const searchBtn = document.getElementById("wpTubeSearchBtn");
+    const meta = document.getElementById("wpTubeSourceMeta");
+    searchBtn.disabled = true;
+    searchBtn.textContent = "Searching...";
+    meta.textContent = `Searching YouTube strictly for: "${scopedQ}"...`;
+
+    try {
+      // 1. Live water-polo-only search via full-stack server (works with ZERO YouTube API key!)
+      if (backendApiAvailable) {
+        try {
+          const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(rawQ || "NCAA Olympic 6-on-5")}&maxResults=12`);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.videos) && data.videos.length) {
+              wpTubeVideos = data.videos;
+              const srcName = data.source === "youtube-api-v3"
+                ? "Live YouTube Data API v3"
+                : data.source === "youtube-live-waterpolo"
+                  ? "Live YouTube Search"
+                  : "Verified Water Polo Catalog";
+              renderWpTubeGrid(`${srcName} (Water Polo Only · "${data.scopedQuery || scopedQ}") · ${wpTubeVideos.length} videos`);
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2. Direct browser YouTube Data API v3 if configured in Account tab
+      if (store.youtubeApiKey) {
+        try {
+          const u = new URL("https://www.googleapis.com/youtube/v3/search");
+          u.searchParams.set("part", "snippet");
+          u.searchParams.set("type", "video");
+          u.searchParams.set("videoEmbeddable", "true");
+          u.searchParams.set("safeSearch", "strict");
+          u.searchParams.set("maxResults", "15");
+          u.searchParams.set("q", scopedQ);
+          u.searchParams.set("key", store.youtubeApiKey);
+          const res = await fetch(u.toString());
+          if (res.ok) {
+            const data = await res.json();
+            const live = (data.items || []).map(it => ({
+              videoId: it.id?.videoId,
+              youtubeUrl: `https://www.youtube.com/watch?v=${it.id?.videoId}`,
+              title: it.snippet?.title || "Water Polo Match",
+              channelTitle: it.snippet?.channelTitle || "YouTube",
+              duration: "Match Video",
+              thumbnail: it.snippet?.thumbnails?.medium?.url || "",
+              isDemoCatalog: false
+            })).filter(v => v.videoId && isWaterPoloVideoClient(v)).slice(0, 12);
+            if (live.length) {
+              wpTubeVideos = live;
+              renderWpTubeGrid(`Live YouTube Data API v3 (Water Polo Only · "${scopedQ}") · ${live.length} videos`);
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 3. Curated real NCAA / Olympic / World Aquatics catalog fallback (strictly water polo)
+      const terms = scopedQ.toLowerCase().split(/\s+/).filter(Boolean);
+      wpTubeVideos = [...CURATED_YT_CATALOG].sort((a, b) => {
+        const sa = terms.reduce((s, t) => s + (`${a.title} ${a.channelTitle} ${a.tags.join(" ")}`.toLowerCase().includes(t) ? 1 : 0), 0);
+        const sb = terms.reduce((s, t) => s + (`${b.title} ${b.channelTitle} ${b.tags.join(" ")}`.toLowerCase().includes(t) ? 1 : 0), 0);
+        return sb - sa;
+      });
+      renderWpTubeGrid(`Verified Water Polo Library (Water Polo Only · "${scopedQ}") · ${wpTubeVideos.length} videos`);
+    } finally {
+      searchBtn.disabled = false;
+      searchBtn.textContent = "Search Water Polo Film";
+    }
+  }
+
+  document.getElementById("wpTubeToggleBtn").addEventListener("click", () => {
+    const isClosed = document.getElementById("wpTubeDrawer").classList.contains("hidden");
+    setWpTubeDrawerOpen(isClosed);
+  });
+  document.getElementById("wpTubeSearchBtn").addEventListener("click", () => runWpTubeSearch());
+  document.getElementById("wpTubeSearchInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); runWpTubeSearch(); }
+  });
+  document.querySelectorAll(".wptube-topic-btn").forEach(btn => {
+    btn.addEventListener("click", () => runWpTubeSearch(btn.dataset.wptubeTopic));
+  });
+  document.getElementById("wpTubeClosePreviewBtn").addEventListener("click", () => {
+    document.getElementById("wpTubePreviewPanel").classList.add("hidden");
+    document.getElementById("wpTubeClosePreviewBtn").classList.add("hidden");
+    document.getElementById("wpTubePreviewIframe").src = "about:blank";
+  });
+  document.getElementById("wpTubeLoadIntoRoomBtn").addEventListener("click", () => {
+    if (wpTubePreviewing) loadWpTubeVideoIntoRoom(wpTubePreviewing);
+  });
+  document.getElementById("wpTubeAiBuildSelectedBtn").addEventListener("click", () => {
+    if (!wpTubePreviewing) return;
+    document.getElementById("quickYtUrlInput").value = wpTubePreviewing.youtubeUrl || `https://www.youtube.com/watch?v=${wpTubePreviewing.videoId}`;
+    document.getElementById("quickYtAutoBuildBtn").click();
+  });
+
   async function runAdminYtSearch(queryText) {
     const q = (queryText || document.getElementById("adminYtSearchInput").value || "NCAA Olympic water polo").trim();
     document.getElementById("adminYtSearchInput").value = q;
@@ -3294,7 +3583,12 @@
         if (res.ok) {
           const data = await res.json();
           adminYtVideos = data.videos || CURATED_YT_CATALOG;
-          renderAdminYtGrid(data.source === "youtube-api-v3" ? "Live YouTube Data API v3" : "Curated NCAA/Olympic Catalog");
+          const label = data.source === "youtube-api-v3"
+            ? "Live YouTube Data API v3 (Water Polo Only)"
+            : data.source === "youtube-live-waterpolo"
+              ? "Live YouTube Search (Water Polo Only)"
+              : "Curated NCAA/Olympic Catalog";
+          renderAdminYtGrid(label);
           return;
         }
       } catch (_) {}
@@ -3307,8 +3601,9 @@
         u.searchParams.set("part", "snippet");
         u.searchParams.set("type", "video");
         u.searchParams.set("videoEmbeddable", "true");
-        u.searchParams.set("maxResults", "8");
-        u.searchParams.set("q", q.toLowerCase().includes("water polo") ? q : `water polo ${q}`);
+        u.searchParams.set("safeSearch", "strict");
+        u.searchParams.set("maxResults", "12");
+        u.searchParams.set("q", scopeQueryToWaterPolo(q));
         u.searchParams.set("key", store.youtubeApiKey);
         const res = await fetch(u.toString());
         if (res.ok) {
@@ -3321,10 +3616,10 @@
             duration: "YouTube Video",
             thumbnail: it.snippet?.thumbnails?.medium?.url || "",
             isDemoCatalog: false
-          })).filter(v => v.videoId);
+          })).filter(v => v.videoId && isWaterPoloVideoClient(v));
           if (live.length) {
             adminYtVideos = live;
-            renderAdminYtGrid("Live YouTube Data API v3");
+            renderAdminYtGrid("Live YouTube Data API v3 (Water Polo Only)");
             return;
           }
         }
@@ -3332,13 +3627,13 @@
     }
 
     // 3. Curated NCAA/Olympic Water Polo Catalog fallback
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = scopeQueryToWaterPolo(q).toLowerCase().split(/\s+/).filter(Boolean);
     adminYtVideos = [...CURATED_YT_CATALOG].sort((a, b) => {
       const sa = terms.reduce((s, t) => s + (`${a.title} ${a.tags.join(" ")}`.toLowerCase().includes(t) ? 1 : 0), 0);
       const sb = terms.reduce((s, t) => s + (`${b.title} ${b.tags.join(" ")}`.toLowerCase().includes(t) ? 1 : 0), 0);
       return sb - sa;
     });
-    renderAdminYtGrid("Curated NCAA / Olympic Catalog");
+    renderAdminYtGrid("Curated NCAA / Olympic Catalog (Water Polo Only)");
   }
 
   function renderAdminYtGrid(sourceLabel) {

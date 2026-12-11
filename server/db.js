@@ -319,9 +319,9 @@ function createSeedDatabase() {
   return {
     settings: {
       geminiModel: process.env.GEMINI_DEFAULT_MODEL || "gemini-3.8-flash",
-      youtubeApiKey: process.env.YOUTUBE_API_KEY || "",
-      geminiApiKey: process.env.GEMINI_API_KEY || "",
-      firebaseApiKey: process.env.FIREBASE_API_KEY || "",
+      youtubeApiKey: "",
+      geminiApiKey: "",
+      firebaseApiKey: "",
       firebaseProjectId: process.env.FIREBASE_PROJECT_ID || ""
     },
     users: {

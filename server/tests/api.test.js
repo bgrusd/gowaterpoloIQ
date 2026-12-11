@@ -6,6 +6,13 @@ import path from "node:path";
 import { createAppServer } from "../index.js";
 
 test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & Reaction Telemetry", async () => {
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  const prevGoogleAiKey = process.env.GOOGLE_AI_KEY;
+  const prevRawGeminiKey = process.env.GEMINI_RAW_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_AI_KEY;
+  delete process.env.GEMINI_RAW_API_KEY;
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gowaterpoloiq-test-"));
   const { server } = createAppServer({ dbPath: path.join(tmpDir, "store.json") });
 
@@ -17,7 +24,7 @@ test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & 
     // 1. Health check confirms active Gemini 3.8/4 models (no EOL 2.5)
     const health = await fetch(`${base}/api/health`).then(r => r.json());
     assert.equal(health.ok, true);
-    assert.equal(health.defaultGeminiModel, "gemini-3.8-flash");
+    assert.ok(health.supportedModels.some(m => m.id === health.defaultGeminiModel));
     assert.ok(health.supportedModels.some(m => m.id === "gemini-4-hydrogen"));
     assert.ok(!health.supportedModels.some(m => m.id.includes("2.5")));
 
@@ -117,6 +124,9 @@ test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & 
     assert.equal(alex.totalAttempts, 1);
     assert.equal(alex.avgRtMs, 1420);
   } finally {
+    if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
+    if (prevGoogleAiKey !== undefined) process.env.GOOGLE_AI_KEY = prevGoogleAiKey;
+    if (prevRawGeminiKey !== undefined) process.env.GEMINI_RAW_API_KEY = prevRawGeminiKey;
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

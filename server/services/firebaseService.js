@@ -7,8 +7,8 @@
  */
 
 export function getFirebaseConfig(override = {}) {
-  const apiKey = override.apiKey || process.env.FIREBASE_API_KEY || "";
-  const projectId = override.projectId || process.env.FIREBASE_PROJECT_ID || "";
+  const apiKey = String(override.apiKey || process.env.FIREBASE_RAW_API_KEY || process.env.FIREBASE_API_KEY || "").trim();
+  const projectId = String(override.projectId || process.env.FIREBASE_PROJECT_ID || "").trim();
   return { apiKey, projectId, enabled: Boolean(apiKey && projectId) };
 }
 

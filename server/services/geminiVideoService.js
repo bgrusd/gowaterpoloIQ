@@ -206,8 +206,83 @@ function generateSimulatedDrillsForVideo(video, options) {
   }));
 }
 
+export function resolveGeminiApiKey(explicitKey = "") {
+  return String(
+    explicitKey ||
+    process.env.GEMINI_RAW_API_KEY ||
+    process.env.GOOGLE_AI_KEY ||
+    process.env.GEMINI_API_KEY ||
+    ""
+  ).trim();
+}
+
+/**
+ * Calls Gemini generateContent with automatic dual-surface routing for 2026 `AQ.` keys:
+ *   1. Google AI Studio (generativelanguage.googleapis.com/v1beta/models/{model}:generateContent)
+ *   2. Vertex AI Express / Agent Platform (aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent)
+ *   3. Project-scoped Vertex AI global endpoint if projectId is configured
+ */
+async function callGeminiGenerateContent({ apiKey, model, payload, projectId = "" }) {
+  const encodedModel = encodeURIComponent(model);
+  const resolvedProject = String(projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || "").trim();
+
+  const targets = [
+    {
+      provider: "ai-studio",
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
+    },
+    {
+      provider: "vertex-express",
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
+    }
+  ];
+
+  if (resolvedProject) {
+    targets.push({
+      provider: "vertex-project",
+      url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
+    });
+  }
+
+  const errors = [];
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    let res;
+    try {
+      res = await fetch(target.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(payload)
+      });
+    } catch (netErr) {
+      errors.push(`${target.provider}: ${netErr.message}`);
+      continue;
+    }
+
+    if (res.ok) {
+      const data = await res.json();
+      return { data, provider: target.provider };
+    }
+
+    const errBody = await res.text();
+    errors.push(`${target.provider} HTTP ${res.status}: ${errBody.slice(0, 220)}`);
+
+    // Only retry alternate surface on auth/key-routing errors (400 key invalid/blocked, 401, 403, 404 model path)
+    const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
+      (res.status === 400 && /API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|API key not valid/i.test(errBody));
+    if (!retryable) {
+      throw new Error(`Gemini API (${model} via ${target.provider}) HTTP ${res.status}: ${errBody.slice(0, 300)}`);
+    }
+  }
+
+  throw new Error(`Gemini API (${model}) failed across surfaces — ${errors.join(" | ")}`);
+}
+
 export async function analyzeYouTubeVideoToDrills(video, options = {}) {
-  const apiKey = options.apiKey || process.env.GEMINI_API_KEY;
+  const apiKey = resolveGeminiApiKey(options.apiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
 
   if (!apiKey) {
@@ -218,7 +293,7 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
         drills: generateSimulatedDrillsForVideo(video, { ...options, model })
       };
     }
-    throw new Error("GEMINI_API_KEY is not configured. Add your free Google AI Studio key to run live Gemini video analysis.");
+    throw new Error("GOOGLE_AI_KEY / GEMINI_API_KEY is not configured. Add your Google AI Studio or Vertex AI Express key to run live Gemini video analysis.");
   }
 
   const isRealYouTubeId = video.videoId && /^[a-zA-Z0-9_-]{11}$/.test(video.videoId);
@@ -226,9 +301,7 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
     throw new Error(`Invalid YouTube video ID ("${video.videoId}"). Pick a real YouTube video URL.`);
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const prompt = buildIngestionPrompt(video.title, options);
-
   const payload = {
     contents: [
       {
@@ -249,21 +322,13 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
     }
   };
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey
-    },
-    body: JSON.stringify(payload)
+  const { data, provider } = await callGeminiGenerateContent({
+    apiKey,
+    model,
+    payload,
+    projectId: options.projectId
   });
 
-  if (!res.ok) {
-    const errBody = await res.text();
-    throw new Error(`Gemini API (${model}) HTTP ${res.status}: ${errBody.slice(0, 300)}`);
-  }
-
-  const data = await res.json();
   const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
     .replace(/```json|```/g, "")
     .trim();
@@ -283,6 +348,7 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
     filmFreezeSec: Number(d.filmFreezeSec || 15),
     revealEndSec: Number(d.revealEndSec || (Number(d.filmFreezeSec || 15) + 3.0)),
     aiMode: "live-gemini",
+    aiProvider: provider,
     modelUsed: model
   }));
 
@@ -290,15 +356,14 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
     throw new Error(`Gemini (${model}) did not detect any drills in "${video.title}".`);
   }
 
-  return { aiMode: "live-gemini", modelUsed: model, drills };
+  return { aiMode: "live-gemini", aiProvider: provider, modelUsed: model, drills };
 }
 
-export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedTarget, selectedDefense, rationale, reactionMs }) {
-  const key = apiKey || process.env.GEMINI_API_KEY;
+export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedTarget, selectedDefense, rationale, reactionMs, projectId }) {
+  const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   if (!key) return null;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
   const prompt = [
     "You are an Olympic & NCAA D1 water polo coach evaluating an athlete's Pause-and-Predict read.",
     `Drill: ${drill.title} (${drill.pillar || drill.category})`,
@@ -309,19 +374,12 @@ export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedT
     "Give 2 concise, high-IQ coaching sentences addressing their read and reaction timing."
   ].join("\n");
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": key
-    },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+  const { data, provider } = await callGeminiGenerateContent({
+    apiKey: key,
+    model: targetModel,
+    projectId,
+    payload: { contents: [{ role: "user", parts: [{ text: prompt }] }] }
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini Coach HTTP ${res.status}: ${errText.slice(0, 180)}`);
-  }
-  const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  return text ? { engine: targetModel, text } : null;
+  return text ? { engine: targetModel, provider, text } : null;
 }

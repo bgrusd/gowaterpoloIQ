@@ -17,6 +17,7 @@ import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeServic
 import {
   SUPPORTED_GEMINI_MODELS,
   DEFAULT_GEMINI_MODEL,
+  resolveGeminiApiKey,
   analyzeYouTubeVideoToDrills,
   gradeRationaleWithGemini
 } from "./services/geminiVideoService.js";
@@ -104,6 +105,10 @@ export function createAppServer({ dbPath } = {}) {
     });
   }
 
+  function getActiveGeminiKey(overrideKey = "") {
+    return resolveGeminiApiKey(overrideKey || db.data.settings.geminiApiKey);
+  }
+
   function requireAuth(req, res) {
     const sess = db.getSession(getBearerToken(req));
     if (!sess) {
@@ -143,7 +148,8 @@ export function createAppServer({ dbPath } = {}) {
         db.save();
 
         const res = await analyzeYouTubeVideoToDrills(vid, {
-          apiKey: db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY,
+          apiKey: getActiveGeminiKey(),
+          projectId: getActiveFirebaseCfg().projectId,
           model: opts.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
           maxDrills: opts.maxDrillsPerVideo || 3,
           allowSimulation: Boolean(opts.allowSimulation)
@@ -209,7 +215,7 @@ export function createAppServer({ dbPath } = {}) {
           firebaseEnabled: fbCfg.enabled,
           firebaseProjectId: fbCfg.projectId,
           youtubeApiConfigured: Boolean(db.data.settings.youtubeApiKey || process.env.YOUTUBE_API_KEY),
-          geminiApiConfigured: Boolean(db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY)
+          geminiApiConfigured: Boolean(getActiveGeminiKey())
         });
       }
 
@@ -457,7 +463,8 @@ export function createAppServer({ dbPath } = {}) {
         if (!drill) return sendJson(res, 404, { error: "Drill not found" });
 
         const live = await gradeRationaleWithGemini({
-          apiKey: db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY,
+          apiKey: getActiveGeminiKey(),
+          projectId: getActiveFirebaseCfg().projectId,
           model: db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
           drill,
           selectedTarget: body.selectedTarget,
@@ -466,6 +473,17 @@ export function createAppServer({ dbPath } = {}) {
           reactionMs: body.reactionMs
         });
         return sendJson(res, 200, { live });
+      }
+
+      // ---------- USER-FIRST: WATER-POLO-ONLY YOUTUBE SEARCH ----------
+      if (req.method === "GET" && p === "/api/youtube/search") {
+        const q = url.searchParams.get("q") || "NCAA Olympic 6-on-5";
+        const maxResults = Math.max(1, Math.min(20, Number(url.searchParams.get("maxResults")) || 12));
+        const data = await searchYouTubeVideos(q, {
+          apiKey: db.data.settings.youtubeApiKey || process.env.YOUTUBE_API_KEY,
+          maxResults
+        });
+        return sendJson(res, 200, data);
       }
 
       // ---------- USER-FIRST: PASTE ANY YOUTUBE VIDEO -> REAL GEMINI AUTO-SETUP ----------
@@ -486,11 +504,12 @@ export function createAppServer({ dbPath } = {}) {
 
         const model = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
         const maxDrills = Math.max(1, Math.min(8, Number(body.maxDrills) || 4));
-        const apiKey = body.apiKey || db.data.settings.geminiApiKey || process.env.GEMINI_API_KEY;
+        const apiKey = getActiveGeminiKey(body.apiKey);
 
         try {
           const result = await analyzeYouTubeVideoToDrills(video, {
             apiKey,
+            projectId: getActiveFirebaseCfg().projectId,
             model,
             maxDrills,
             allowSimulation: false
@@ -691,10 +710,10 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, {
           geminiModel: s.geminiModel || DEFAULT_GEMINI_MODEL,
           supportedModels: SUPPORTED_GEMINI_MODELS,
-          hasGeminiApiKey: Boolean(s.geminiApiKey || process.env.GEMINI_API_KEY),
+          hasGeminiApiKey: Boolean(getActiveGeminiKey()),
           hasYoutubeApiKey: Boolean(s.youtubeApiKey || process.env.YOUTUBE_API_KEY),
           firebaseProjectId: s.firebaseProjectId || process.env.FIREBASE_PROJECT_ID || "",
-          hasFirebaseApiKey: Boolean(s.firebaseApiKey || process.env.FIREBASE_API_KEY)
+          hasFirebaseApiKey: Boolean(getActiveFirebaseCfg().apiKey)
         });
       }
 
