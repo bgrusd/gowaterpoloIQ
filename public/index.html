@@ -466,45 +466,38 @@
               <!-- Video Panel Label Bar -->
               <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs border-b" style="background: rgba(10,18,32,0.92); border-color: rgba(255,255,255,0.1); color: #e2e8f0;">
                 <div class="flex items-center gap-2 min-w-0">
-                  <span id="videoSourcePill" class="px-1.5 py-0.5 rounded font-mono text-xs font-semibold" style="background: rgba(239,68,68,0.22); color: #fca5a5;">YOUTUBE FILM</span>
+                  <span id="videoSourcePill" class="px-1.5 py-0.5 rounded font-mono text-xs font-semibold" style="background: rgba(239,68,68,0.22); color: #fca5a5;">CLIP PLAYER</span>
                   <span id="videoClipLabel" class="truncate opacity-85">Match Footage</span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <span id="videoTimecode" class="font-mono opacity-80">Freeze @ 72.0s</span>
-                  <a id="youtubeExternalOpen" href="#" target="_blank" rel="noopener" class="underline hover:opacity-100 opacity-85" style="color: #7dd3fc;">YouTube ↗</a>
+                  <span id="videoTimecode" class="font-mono opacity-85">Clip 68s–75s (Freeze @ 72.0s)</span>
+                  <button id="replayClipInlineBtn" type="button" class="px-2 py-0.5 rounded font-semibold hover:opacity-90 transition" style="background: rgba(14,165,233,0.22); color: #7dd3fc;">↻ Replay Clip</button>
                 </div>
               </div>
 
-              <!-- 16:9 / Pool-Proportional Actual Video Viewport -->
-              <div id="videoInnerStage" class="relative w-full flex-1 min-h-[240px] sm:min-h-[300px] bg-[#07111f]">
-                <!-- YouTube IFrame Player Mount -->
+              <!-- 16:9 / Pool-Proportional Actual Video Viewport (ALWAYS INLINE IN-APP) -->
+              <div id="videoInnerStage" class="relative w-full flex-1 min-h-[260px] sm:min-h-[320px] bg-[#07111f]">
+                <!-- Inline Clipped YouTube Video IFrame (plays exact play window right inside the app!) -->
                 <div id="ytPlayerContainer" class="absolute inset-0 w-full h-full">
-                  <div id="ytPlayerMount" class="w-full h-full"></div>
+                  <iframe
+                    id="ytEmbedIframe"
+                    class="w-full h-full border-0"
+                    src="about:blank"
+                    title="goWaterPolo IQ Inline Match Clip"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowfullscreen
+                  ></iframe>
                 </div>
 
                 <!-- Local Uploaded MP4 Video -->
                 <video id="matchVideo" playsinline preload="metadata" class="hidden absolute inset-0 w-full h-full object-contain bg-black"></video>
 
-                <!-- Fallback / Info Overlay when sandbox blocks YouTube iframe -->
-                <div id="ytFallbackCard" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center" style="background: radial-gradient(circle at 50% 35%, #0e2a47 0%, #07111f 100%); color: #e2e8f0;">
-                  <div class="text-sm font-semibold mb-1" id="ytFallbackTitle">NCAA / Olympic Match Video</div>
-                  <p class="text-xs opacity-80 max-w-sm mb-3">
-                    Full YouTube playback runs live on your full-stack server (`npm start`). In this preview, upload any local MP4 clip or open the timestamped YouTube clip directly:
-                  </p>
-                  <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
-                    <a id="ytFallbackLink" href="#" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg font-semibold" style="background: #0ea5e9; color: #04131f;">Watch Real Match @ Freeze ↗</a>
-                    <label class="px-3 py-1.5 rounded-lg font-medium cursor-pointer" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);">
-                      Load Local MP4
-                      <input id="filmFileInputAlt" type="file" accept="video/*" class="hidden" />
-                    </label>
-                  </div>
-                </div>
-
                 <!-- Slot where poolCanvas mounts dynamically in OVERLAY ON VIDEO mode -->
                 <div id="overlayCanvasSlot" class="hidden absolute inset-0 z-20 flex items-center justify-center"></div>
 
                 <!-- Video Freeze / Reveal Status HUD -->
-                <div id="filmOccludeBanner" class="hidden absolute top-2.5 left-2.5 right-2.5 z-30 flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-sm" style="background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45);">
+                <div id="filmOccludeBanner" class="hidden absolute top-2.5 left-2.5 right-2.5 z-30 flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-sm pointer-events-none" style="background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45);">
                   <span id="filmOccludeText">PAUSED AT DECISION POINT — Click the open player cap!</span>
                   <span id="filmTimestampBadge" class="font-mono">0.0s</span>
                 </div>
@@ -2427,93 +2420,70 @@
     return all.filter(d => d.category === state.filter);
   }
 
-  // ---------- YOUTUBE IFRAME API + LOCAL MP4 SYNCHRONIZED CONTROLLER ----------
-  function ensureYouTubeApiLoaded() {
-    if (state.ytApiLoaded) return;
-    state.ytApiLoaded = true;
-    if (!/^https?:$/.test(window.location.protocol)) {
-      state.ytBlocked = true;
-      showYouTubeFallback();
-      return;
+  // ---------- DIRECT INLINE CLIPPED YOUTUBE IFRAME + LOCAL MP4 SYNC CONTROLLER ----------
+  function buildClippedYouTubeEmbedUrl(videoId, startSec, endSec, autoplay = false) {
+    const start = Math.max(0, Math.floor(startSec));
+    const end = Math.max(start + 2, Math.ceil(endSec));
+    const params = new URLSearchParams({
+      start: String(start),
+      end: String(end),
+      rel: "0",
+      modestbranding: "1",
+      playsinline: "1",
+      enablejsapi: "1",
+      controls: "1",
+      autoplay: autoplay ? "1" : "0",
+      mute: autoplay ? "1" : "0"
+    });
+    if (/^https?:$/.test(window.location.protocol) && window.location.origin && window.location.origin !== "null") {
+      params.set("origin", window.location.origin);
     }
-    window.onYouTubeIframeAPIReady = () => {
-      state.ytApiReady = true;
-      state.ytBlocked = false;
-      mountYouTubePlayerForCurrentDrill();
-    };
-    const s = document.createElement("script");
-    s.src = "https://www.youtube.com/iframe_api";
-    s.async = true;
-    s.onerror = () => {
-      state.ytBlocked = true;
-      showYouTubeFallback();
-    };
-    document.head.appendChild(s);
-    // If CSP silently blocks external script in sandbox preview, show clean fallback after 1.6s
-    setTimeout(() => {
-      if (!state.ytApiReady && !state.filmUrl) {
-        state.ytBlocked = true;
-        showYouTubeFallback();
-      }
-    }, 1600);
+    return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
   }
 
-  function showYouTubeFallback() {
-    if (state.filmUrl) return; // Local MP4 is active
-    const drill = getCurrentDrill();
-    const meta = getDrillVideoMeta(drill);
-    const ytUrl = `https://www.youtube.com/watch?v=${meta.videoId}&t=${Math.max(0, Math.round(meta.freezeSec - 4))}s`;
-    document.getElementById("ytFallbackCard").classList.remove("hidden");
-    document.getElementById("ytFallbackTitle").textContent = meta.label;
-    document.getElementById("ytFallbackLink").href = ytUrl;
+  function sendYouTubeIframeCmd(func, args = []) {
+    const iframe = document.getElementById("ytEmbedIframe");
+    if (!iframe || !iframe.contentWindow) return false;
+    try {
+      iframe.contentWindow.postMessage(JSON.stringify({
+        event: "command",
+        func,
+        args
+      }), "*");
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
-  function mountYouTubePlayerForCurrentDrill() {
+  function ensureYouTubeApiLoaded() {
+    state.ytApiLoaded = true;
+    state.ytApiReady = true;
+    state.ytBlocked = false;
+  }
+
+  function mountYouTubePlayerForCurrentDrill(opts = {}) {
     if (state.filmUrl) return; // Local MP4 overrides YouTube
     const drill = getCurrentDrill();
     const meta = getDrillVideoMeta(drill);
-    const ytUrl = `https://www.youtube.com/watch?v=${meta.videoId}&t=${Math.max(0, Math.round(meta.freezeSec))}s`;
+    const clipStart = Math.max(0, meta.freezeSec - 4.0);
+    const clipEnd = meta.freezeSec + 3.5;
 
-    document.getElementById("videoSourcePill").textContent = "YOUTUBE FILM";
+    document.getElementById("videoSourcePill").textContent = "INLINE CLIP";
     document.getElementById("videoClipLabel").textContent = meta.label;
-    document.getElementById("videoTimecode").textContent = `Freeze @ ${meta.freezeSec.toFixed(1)}s`;
-    document.getElementById("youtubeExternalOpen").href = ytUrl;
-    document.getElementById("youtubeExternalOpen").classList.remove("hidden");
+    document.getElementById("videoTimecode").textContent = `Clip ${clipStart.toFixed(0)}s–${clipEnd.toFixed(0)}s · Freeze @ ${meta.freezeSec.toFixed(1)}s`;
     document.getElementById("filmFreezeInput").value = meta.freezeSec.toFixed(1);
     state.filmFreezeSec = meta.freezeSec;
 
-    if (!state.ytApiReady || !window.YT || !window.YT.Player) {
-      if (state.ytBlocked) showYouTubeFallback();
-      return;
-    }
-
-    document.getElementById("ytFallbackCard").classList.add("hidden");
     document.getElementById("ytPlayerContainer").classList.remove("hidden");
     matchVideo.classList.add("hidden");
 
-    const startSec = Math.max(0, meta.freezeSec - 4.0);
-    if (state.ytPlayer && typeof state.ytPlayer.cueVideoById === "function") {
+    const iframe = document.getElementById("ytEmbedIframe");
+    const targetSrc = buildClippedYouTubeEmbedUrl(meta.videoId, clipStart, clipEnd, Boolean(opts.autoplay));
+    if (iframe && (opts.forceReload || state.ytCurrentSrc !== targetSrc)) {
       state.ytCurrentVideoId = meta.videoId;
-      state.ytPlayer.cueVideoById({ videoId: meta.videoId, startSeconds: startSec });
-    } else {
-      state.ytCurrentVideoId = meta.videoId;
-      state.ytPlayer = new window.YT.Player("ytPlayerMount", {
-        videoId: meta.videoId,
-        width: "100%",
-        height: "100%",
-        playerVars: {
-          rel: 0,
-          modestbranding: 1,
-          playsinline: 1,
-          start: Math.floor(startSec),
-          controls: 1
-        },
-        events: {
-          onReady: e => {
-            try { e.target.seekTo(startSec, true); e.target.pauseVideo(); } catch (_) {}
-          }
-        }
-      });
+      state.ytCurrentSrc = targetSrc;
+      iframe.src = targetSrc;
     }
   }
 
@@ -2521,32 +2491,55 @@
     const startT = Math.max(0, freezeSec - 4.0);
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.currentTime = startT; matchVideo.play().catch(() => {}); } catch (_) {}
-    } else if (state.ytPlayer && typeof state.ytPlayer.seekTo === "function") {
-      try { state.ytPlayer.seekTo(startT, true); state.ytPlayer.playVideo(); } catch (_) {}
+    } else {
+      const drill = getCurrentDrill();
+      const meta = getDrillVideoMeta(drill);
+      const iframe = document.getElementById("ytEmbedIframe");
+      const buildupUrl = buildClippedYouTubeEmbedUrl(meta.videoId, startT, freezeSec + 0.2, true);
+      if (iframe) {
+        state.ytCurrentSrc = buildupUrl;
+        iframe.src = buildupUrl;
+      }
+      setTimeout(() => {
+        sendYouTubeIframeCmd("seekTo", [startT, true]);
+        sendYouTubeIframeCmd("playVideo");
+      }, 350);
     }
   }
 
   function syncVideoPauseAtFreeze(freezeSec) {
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); matchVideo.currentTime = freezeSec; } catch (_) {}
-    } else if (state.ytPlayer && typeof state.ytPlayer.pauseVideo === "function") {
-      try { state.ytPlayer.pauseVideo(); } catch (_) {}
+    } else {
+      sendYouTubeIframeCmd("pauseVideo");
     }
   }
 
   function syncVideoPlayReveal(freezeSec) {
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.currentTime = freezeSec; matchVideo.play().catch(() => {}); } catch (_) {}
-    } else if (state.ytPlayer && typeof state.ytPlayer.seekTo === "function") {
-      try { state.ytPlayer.seekTo(freezeSec, true); state.ytPlayer.playVideo(); } catch (_) {}
+    } else {
+      const drill = getCurrentDrill();
+      const meta = getDrillVideoMeta(drill);
+      const iframe = document.getElementById("ytEmbedIframe");
+      // Load & play ONLY the exact 3.0-second reveal window inline!
+      const revealUrl = buildClippedYouTubeEmbedUrl(meta.videoId, freezeSec, freezeSec + 3.2, true);
+      if (iframe) {
+        state.ytCurrentSrc = revealUrl;
+        iframe.src = revealUrl;
+      }
+      setTimeout(() => {
+        sendYouTubeIframeCmd("seekTo", [freezeSec, true]);
+        sendYouTubeIframeCmd("playVideo");
+      }, 300);
     }
   }
 
   function syncVideoStopReveal() {
     if (state.filmUrl && matchVideo.src) {
       try { matchVideo.pause(); } catch (_) {}
-    } else if (state.ytPlayer && typeof state.ytPlayer.pauseVideo === "function") {
-      try { state.ytPlayer.pauseVideo(); } catch (_) {}
+    } else {
+      sendYouTubeIframeCmd("pauseVideo");
     }
   }
 
@@ -3102,10 +3095,8 @@
     matchVideo.src = state.filmUrl;
     matchVideo.classList.remove("hidden");
     document.getElementById("ytPlayerContainer").classList.add("hidden");
-    document.getElementById("ytFallbackCard").classList.add("hidden");
     document.getElementById("videoSourcePill").textContent = "LOCAL MP4";
     document.getElementById("videoClipLabel").textContent = file.name;
-    document.getElementById("youtubeExternalOpen").classList.add("hidden");
     state.filmFreezeSec = 4.0;
     document.getElementById("filmFreezeInput").value = "4.0";
     document.getElementById("videoTimecode").textContent = "Freeze @ 4.0s";
@@ -3114,7 +3105,10 @@
   }
 
   document.getElementById("filmFileInput").addEventListener("change", e => handleLocalMp4Select(e.target.files?.[0]));
-  document.getElementById("filmFileInputAlt").addEventListener("change", e => handleLocalMp4Select(e.target.files?.[0]));
+  document.getElementById("replayClipInlineBtn").addEventListener("click", () => {
+    mountYouTubePlayerForCurrentDrill({ autoplay: true, forceReload: true });
+    showToast("Replaying exact play clip inline!");
+  });
 
   document.getElementById("loadYoutubeBtn").addEventListener("click", () => {
     const raw = document.getElementById("youtubeUrlInput").value.trim();
