@@ -228,12 +228,24 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { token, user: db.sanitizeUser(user) });
       }
 
+      function formatFirebaseAuthError(err) {
+        const msg = String(err?.message || "");
+        if (msg.includes("EMAIL_EXISTS")) return { status: 409, error: "An account with this email already exists. Switch to Sign In." };
+        if (msg.includes("INVALID_LOGIN_CREDENTIALS") || msg.includes("INVALID_PASSWORD") || msg.includes("EMAIL_NOT_FOUND")) {
+          return { status: 401, error: "Invalid email or password. Double-check your credentials or create an account." };
+        }
+        if (msg.includes("INVALID_EMAIL")) return { status: 400, error: "Please enter a valid email address." };
+        if (msg.includes("WEAK_PASSWORD")) return { status: 400, error: "Password must be at least 6 characters." };
+        if (msg.includes("TOO_MANY_ATTEMPTS")) return { status: 429, error: "Too many failed attempts. Please wait a moment and try again." };
+        return { status: 400, error: msg || "Authentication failed." };
+      }
+
       if (req.method === "POST" && p === "/api/auth/signup") {
         const body = await readJsonBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
-        if (!email || password.length < 6) {
-          return sendJson(res, 400, { error: "Valid email and password (6+ chars) are required." });
+        if (!email || !email.includes("@") || password.length < 6) {
+          return sendJson(res, 400, { error: "Please enter a valid email address and a password of at least 6 characters." });
         }
 
         const fbCfg = getActiveFirebaseCfg();
@@ -241,11 +253,16 @@ export function createAppServer({ dbPath } = {}) {
         let firebaseIdToken = "";
 
         if (fbCfg.enabled) {
-          const fbRes = await firebaseSignUp(email, password, fbCfg);
-          uid = fbRes.localId;
-          firebaseIdToken = fbRes.idToken;
+          try {
+            const fbRes = await firebaseSignUp(email, password, fbCfg);
+            uid = fbRes.localId;
+            firebaseIdToken = fbRes.idToken;
+          } catch (err) {
+            const mapped = formatFirebaseAuthError(err);
+            return sendJson(res, mapped.status, { error: mapped.error });
+          }
         } else if (db.data.users[uid]) {
-          return sendJson(res, 409, { error: "An account with this email already exists." });
+          return sendJson(res, 409, { error: "An account with this email already exists. Switch to Sign In." });
         }
 
         const role = body.role === "admin" || isAdminEmail(email) ? "admin" : "athlete";
@@ -257,7 +274,7 @@ export function createAppServer({ dbPath } = {}) {
           role,
           position: String(body.position || "Driver / Perimeter"),
           level: String(body.level || "High School / Club"),
-          team: String(body.team || "Varsity Aquatics"),
+          team: String(body.team || "").trim(),
           iqRating: 1240,
           srs: {},
           attempts: [],
@@ -269,38 +286,46 @@ export function createAppServer({ dbPath } = {}) {
         if (firebaseIdToken) {
           await pushUserDocumentToFirestore(newUser, firebaseIdToken, fbCfg);
         }
-        return sendJson(res, 201, { token, user: db.sanitizeUser(newUser) });
+        return sendJson(res, 201, { token, firebaseConnected: Boolean(firebaseIdToken), user: db.sanitizeUser(newUser) });
       }
 
       if (req.method === "POST" && p === "/api/auth/login") {
         const body = await readJsonBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
+        if (!email || !password) {
+          return sendJson(res, 400, { error: "Email and password are required." });
+        }
         const fbCfg = getActiveFirebaseCfg();
 
         let user = Object.values(db.data.users).find(u => u.email.toLowerCase() === email);
         let firebaseIdToken = "";
 
         if (fbCfg.enabled) {
-          const fbRes = await firebaseSignIn(email, password, fbCfg);
-          firebaseIdToken = fbRes.idToken;
-          if (!user) {
-            user = {
-              uid: fbRes.localId,
-              email,
-              passwordHash: "",
-              name: email.split("@")[0],
-              role: isAdminEmail(email) ? "admin" : "athlete",
-              position: "Driver / Perimeter",
-              level: "High School / Club",
-              team: "",
-              iqRating: 1240,
-              srs: {},
-              attempts: [],
-              watchedClips: {},
-              createdAt: Date.now()
-            };
-            db.data.users[user.uid] = user;
+          try {
+            const fbRes = await firebaseSignIn(email, password, fbCfg);
+            firebaseIdToken = fbRes.idToken;
+            if (!user) {
+              user = {
+                uid: fbRes.localId,
+                email,
+                passwordHash: "",
+                name: email.split("@")[0],
+                role: isAdminEmail(email) ? "admin" : "athlete",
+                position: "Driver / Perimeter",
+                level: "High School / Club",
+                team: "",
+                iqRating: 1240,
+                srs: {},
+                attempts: [],
+                watchedClips: {},
+                createdAt: Date.now()
+              };
+              db.data.users[user.uid] = user;
+            }
+          } catch (err) {
+            const mapped = formatFirebaseAuthError(err);
+            return sendJson(res, mapped.status, { error: mapped.error });
           }
         } else {
           if (!user || user.passwordHash !== db.hashPassword(password)) {
@@ -309,7 +334,7 @@ export function createAppServer({ dbPath } = {}) {
         }
 
         const token = db.createSession(user.uid, firebaseIdToken);
-        return sendJson(res, 200, { token, user: db.sanitizeUser(user) });
+        return sendJson(res, 200, { token, firebaseConnected: Boolean(firebaseIdToken), user: db.sanitizeUser(user) });
       }
 
       if (req.method === "POST" && p === "/api/auth/logout") {

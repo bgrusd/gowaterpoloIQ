@@ -120,9 +120,9 @@ test("goWaterPolo IQ Full-Stack API: Auth, YouTube Admin Auto-Ingest, Publish & 
 
     // 7. Admin checks Team Overview telemetry
     const team = await fetch(`${base}/api/admin/team-overview`, { headers: adminHeaders }).then(r => r.json());
-    const alex = team.athletes.find(a => a.uid === "demo_athlete");
-    assert.equal(alex.totalAttempts, 1);
-    assert.equal(alex.avgRtMs, 1420);
+    const demoAthlete = team.athletes.find(a => a.uid === "demo_athlete");
+    assert.equal(demoAthlete.totalAttempts, 1);
+    assert.equal(demoAthlete.avgRtMs, 1420);
   } finally {
     if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
     if (prevGoogleAiKey !== undefined) process.env.GOOGLE_AI_KEY = prevGoogleAiKey;

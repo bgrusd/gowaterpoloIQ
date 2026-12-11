@@ -127,8 +127,8 @@
       <form id="authForm" class="space-y-3 text-xs">
         <div id="signupOnlyFields" class="hidden space-y-2.5">
           <label class="block space-y-1">
-            <span class="font-medium">Athlete Name</span>
-            <input id="authNameInput" type="text" placeholder="e.g. Maya Chen" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <span class="font-medium">Display Name</span>
+            <input id="authNameInput" type="text" autocomplete="name" placeholder="Your name or cap #" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
           </label>
           <div class="grid grid-cols-2 gap-2">
             <label class="block space-y-1">
@@ -154,39 +154,39 @@
           </div>
           <label class="block space-y-1">
             <span class="font-medium">Team / Club <span class="text-[var(--muted-foreground)] font-normal">(optional)</span></span>
-            <input id="authTeamInput" type="text" placeholder="e.g. Stanford / SOCAL / Varsity" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <input id="authTeamInput" type="text" placeholder="e.g. Club or School Team" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
           </label>
         </div>
 
         <label class="block space-y-1">
-          <span class="font-medium">Email or Username</span>
-          <input id="authEmailInput" type="text" required placeholder="athlete@team.org" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+          <span class="font-medium">Email</span>
+          <input id="authEmailInput" type="email" required autocomplete="email" placeholder="you@example.com" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
         </label>
 
         <label class="block space-y-1">
           <span class="font-medium">Password</span>
-          <input id="authPasswordInput" type="password" required minlength="6" placeholder="At least 6 characters" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+          <input id="authPasswordInput" type="password" required minlength="6" autocomplete="current-password" placeholder="At least 6 characters" class="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
         </label>
 
-        <div id="authErrorMsg" class="hidden p-2 rounded bg-[var(--background)] border border-[var(--error)] text-[var(--error)] text-xs"></div>
+        <div id="authErrorMsg" class="hidden p-2.5 rounded-lg bg-[var(--background)] border border-[var(--error)] text-[var(--error)] text-xs"></div>
 
-        <button id="authSubmitBtn" type="submit" class="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 transition">
+        <button id="authSubmitBtn" type="submit" class="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 disabled:opacity-50 transition">
           Sign In
         </button>
       </form>
 
       <div class="relative flex items-center py-0.5">
         <div class="flex-grow border-t border-[var(--border)]"></div>
-        <span class="mx-2 text-xs text-[var(--muted-foreground)]">or jump right in</span>
+        <span class="mx-2 text-xs text-[var(--muted-foreground)]">or try without signing up</span>
         <div class="flex-grow border-t border-[var(--border)]"></div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <button id="demoAdminBtn" type="button" class="py-2 px-3 rounded-lg border border-[var(--primary)] bg-[var(--secondary)] hover:opacity-90 text-xs font-semibold transition">
-          Coach / Admin Demo
+        <button id="demoLoginBtn" type="button" class="py-2 px-3 rounded-lg border border-[var(--primary)] bg-[var(--secondary)] hover:opacity-90 text-xs font-semibold transition">
+          Athlete Demo
         </button>
-        <button id="demoLoginBtn" type="button" class="py-2 px-3 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
-          Athlete Demo (Alex)
+        <button id="demoAdminBtn" type="button" class="py-2 px-3 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold transition">
+          Coach Demo
         </button>
       </div>
     </div>
@@ -1668,6 +1668,31 @@
   let backendSessionToken = "";
 
   let serverHasGeminiKey = false;
+  let serverFirebaseEnabled = false;
+  let serverFirebaseProjectId = "";
+
+  function refreshAuthBackendBanner() {
+    const txt = document.getElementById("authBackendText");
+    const cfgBtn = document.getElementById("toggleAuthFbConfigBtn");
+    if (!txt) return;
+    if (backendApiAvailable && serverFirebaseEnabled) {
+      txt.textContent = `Firebase Auth Connected (${serverFirebaseProjectId || "Cloud"})`;
+      txt.style.color = "var(--success)";
+      if (cfgBtn) cfgBtn.classList.add("hidden");
+    } else if (hasFirebaseConfig()) {
+      txt.textContent = `Firebase Auth + Firestore (${store.firebaseConfig.projectId})`;
+      txt.style.color = "var(--success)";
+      if (cfgBtn) cfgBtn.classList.remove("hidden");
+    } else if (backendApiAvailable) {
+      txt.textContent = "Server Account Storage Active";
+      txt.style.color = "var(--foreground)";
+      if (cfgBtn) cfgBtn.classList.remove("hidden");
+    } else {
+      txt.textContent = "Storage: Local Athlete Vault (Firebase optional)";
+      txt.style.color = "var(--muted-foreground)";
+      if (cfgBtn) cfgBtn.classList.remove("hidden");
+    }
+  }
 
   function refreshLiveAiStatusPill() {
     const pill = document.getElementById("liveAiStatusPill");
@@ -1689,6 +1714,7 @@
 
   async function detectFullStackBackend() {
     refreshLiveAiStatusPill();
+    refreshAuthBackendBanner();
     if (!/^https?:$/.test(window.location.protocol)) return false;
     try {
       const res = await fetch("/api/health");
@@ -1696,12 +1722,15 @@
         const data = await res.json();
         backendApiAvailable = Boolean(data.ok);
         serverHasGeminiKey = Boolean(data.geminiApiConfigured);
+        serverFirebaseEnabled = Boolean(data.firebaseEnabled);
+        serverFirebaseProjectId = data.firebaseProjectId || "";
         const badge = document.getElementById("backendStatusBadge");
         if (badge && backendApiAvailable) {
           badge.textContent = `Full-Stack Server Connected (${data.defaultGeminiModel})`;
           badge.style.color = "var(--success)";
         }
         refreshLiveAiStatusPill();
+        refreshAuthBackendBanner();
         return backendApiAvailable;
       }
     } catch (_) {}
@@ -4030,11 +4059,10 @@
   function openAuthOverlay(canClose) {
     document.getElementById("authOverlay").classList.remove("hidden");
     document.getElementById("closeAuthOverlayBtn").classList.toggle("hidden", !canClose);
-    document.getElementById("authBackendText").textContent = hasFirebaseConfig()
-      ? `Firebase Auth + Firestore (${store.firebaseConfig.projectId})`
-      : "Storage: Local Athlete Vault (Firebase optional)";
+    refreshAuthBackendBanner();
     document.getElementById("authFbApiKey").value = store.firebaseConfig.apiKey || "";
     document.getElementById("authFbProjectId").value = store.firebaseConfig.projectId || "";
+    document.getElementById("authErrorMsg").classList.add("hidden");
   }
   function closeAuthOverlay() { document.getElementById("authOverlay").classList.add("hidden"); }
 
@@ -4042,9 +4070,10 @@
     authUiMode = m;
     const isSignUp = m === "signup";
     document.getElementById("signupOnlyFields").classList.toggle("hidden", !isSignUp);
-    document.getElementById("authSubmitBtn").textContent = isSignUp ? "Create Athlete Account" : "Sign In";
-    document.getElementById("authTabLogin").className = !isSignUp ? "py-1.5 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]" : "py-1.5 rounded-md font-medium text-[var(--muted-foreground)]";
-    document.getElementById("authTabSignup").className = isSignUp ? "py-1.5 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]" : "py-1.5 rounded-md font-medium text-[var(--muted-foreground)]";
+    document.getElementById("authSubmitBtn").textContent = isSignUp ? "Create Account" : "Sign In";
+    document.getElementById("authPasswordInput").setAttribute("autocomplete", isSignUp ? "new-password" : "current-password");
+    document.getElementById("authTabLogin").className = !isSignUp ? "py-1.5 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]" : "py-1.5 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+    document.getElementById("authTabSignup").className = isSignUp ? "py-1.5 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]" : "py-1.5 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
     document.getElementById("authErrorMsg").classList.add("hidden");
   }
 
@@ -4061,16 +4090,85 @@
     showToast(hasFirebaseConfig() ? "Firebase Auth + Firestore connected!" : "Switched to Local Vault");
   });
 
+  function hydrateServerUserIntoStore(serverUser, isFirebase) {
+    const uid = serverUser.uid;
+    const existing = store.users[uid];
+    const record = existing || createEmptyUserRecord(
+      uid,
+      serverUser.email,
+      serverUser.name || (serverUser.email || "").split("@")[0] || "Athlete",
+      serverUser.position,
+      serverUser.level,
+      serverUser.team || "",
+      Boolean(isFirebase)
+    );
+    record.profile.email = serverUser.email || record.profile.email;
+    record.profile.name = serverUser.name || record.profile.name;
+    record.profile.role = serverUser.role || record.profile.role || "athlete";
+    record.profile.position = serverUser.position || record.profile.position;
+    record.profile.level = serverUser.level || record.profile.level;
+    record.profile.team = serverUser.team !== undefined ? serverUser.team : record.profile.team;
+    record.profile.isFirebase = Boolean(isFirebase || serverFirebaseEnabled);
+    if (typeof serverUser.iqRating === "number") record.iqRating = serverUser.iqRating;
+    if (Array.isArray(serverUser.attempts) && serverUser.attempts.length) record.attempts = serverUser.attempts;
+    if (serverUser.watchedClips && Object.keys(serverUser.watchedClips).length) record.watchedClips = serverUser.watchedClips;
+    store.users[uid] = record;
+    return record;
+  }
+
   document.getElementById("authForm").addEventListener("submit", async evt => {
     evt.preventDefault();
     const email = document.getElementById("authEmailInput").value.trim().toLowerCase();
     const pwd = document.getElementById("authPasswordInput").value;
     const errEl = document.getElementById("authErrorMsg");
+    const submitBtn = document.getElementById("authSubmitBtn");
     errEl.classList.add("hidden");
 
+    if (!email || !email.includes("@")) {
+      errEl.textContent = "Please enter a valid email address.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = authUiMode === "signup" ? "Creating Account..." : "Signing In...";
+
     try {
+      // 1. Full-Stack Node Server (uses live Firebase Auth gwp-iq when configured!)
+      if (backendApiAvailable) {
+        const endpoint = authUiMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+        const payload = authUiMode === "signup"
+          ? {
+              email,
+              password: pwd,
+              name: document.getElementById("authNameInput").value.trim() || email.split("@")[0],
+              position: document.getElementById("authPositionInput").value,
+              level: document.getElementById("authLevelInput").value,
+              team: document.getElementById("authTeamInput").value.trim()
+            }
+          : { email, password: pwd };
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Sign in failed (HTTP ${res.status})`);
+
+        backendSessionToken = data.token || "";
+        const rec = hydrateServerUserIntoStore(data.user, data.firebaseConnected);
+        store.activeUid = rec.profile.uid;
+        saveGlobalStore();
+        onUserAuthenticated();
+        showToast(data.firebaseConnected
+          ? `Signed in via Firebase (${serverFirebaseProjectId || "cloud"}) as ${rec.profile.name}`
+          : `Welcome, ${rec.profile.name}!`);
+        return;
+      }
+
+      // 2. Standalone client-only mode with browser Firebase config
       if (hasFirebaseConfig()) {
-        // Real Firebase Auth + Firestore
         const fbData = await firebaseAuthRequest(authUiMode, email, pwd);
         const uid = fbData.localId;
         if (!store.users[uid]) {
@@ -4091,7 +4189,7 @@
         onUserAuthenticated();
         showToast(`Signed in via Firebase as ${store.users[uid].profile.name}`);
       } else {
-        // Local Athlete Vault Authentication
+        // 3. Standalone offline Local Vault
         const uid = "local_" + email.replace(/[^a-z0-9]/g, "_");
         if (authUiMode === "signup") {
           if (store.users[uid]) throw new Error("Account already exists. Switch to Sign In.");
@@ -4107,7 +4205,7 @@
           store.users[uid] = u;
         } else {
           const existing = store.users[uid];
-          if (!existing) throw new Error("Account not found locally. Create an account or use Demo Athlete.");
+          if (!existing) throw new Error("No account found for that email yet — switch to Create Account or click Athlete Demo.");
           if (existing.passwordHash && existing.passwordHash !== btoa(pwd)) throw new Error("Incorrect password.");
         }
         store.activeUid = uid;
@@ -4118,10 +4216,15 @@
     } catch (err) {
       errEl.textContent = err.message || "Authentication failed.";
       errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = authUiMode === "signup" ? "Create Account" : "Sign In";
     }
   });
 
   async function loginDemoRole(role) {
+    const isAdmin = role === "admin";
+    let serverUser = null;
     if (backendApiAvailable) {
       try {
         const res = await fetch("/api/auth/demo", {
@@ -4131,28 +4234,34 @@
         });
         if (res.ok) {
           const data = await res.json();
-          backendSessionToken = data.token;
+          backendSessionToken = data.token || "";
+          serverUser = data.user || null;
         }
       } catch (_) {}
     }
 
-    const isAdmin = role === "admin";
-    const uid = isAdmin ? "demo_coach_admin" : "demo_alex_rivera";
+    const uid = isAdmin ? "demo_coach" : "demo_athlete";
     if (!store.users[uid]) {
       store.users[uid] = isAdmin
-        ? createEmptyUserRecord(uid, "coach@gowaterpoloiq.demo", "Coach Jordan Vega", "Coach", "NCAA / Collegiate", "Pacific Aquatics Varsity", false)
-        : createEmptyUserRecord(uid, "alex.rivera@gowaterpoloiq.demo", "Alex Rivera", "Driver / Perimeter", "High School / Club", "Pacific Aquatics Varsity", false);
+        ? createEmptyUserRecord(uid, "coach@gowaterpoloiq.demo", "Coach Demo", "Coach", "NCAA / Collegiate", "", false)
+        : createEmptyUserRecord(uid, "athlete@gowaterpoloiq.demo", "Athlete Demo", "Driver / Perimeter", "High School / Club", "", false);
       store.users[uid].profile.role = isAdmin ? "admin" : "athlete";
       if (isAdmin) store.users[uid].iqRating = 1480;
+    } else {
+      store.users[uid].profile.name = isAdmin ? "Coach Demo" : "Athlete Demo";
+    }
+    if (serverUser) {
+      store.users[uid].profile.name = isAdmin ? "Coach Demo" : "Athlete Demo";
+      store.users[uid].profile.role = serverUser.role || (isAdmin ? "admin" : "athlete");
     }
     store.activeUid = uid;
     saveGlobalStore();
     onUserAuthenticated();
     if (isAdmin) {
       switchTab("analyzer");
-      showToast("Signed in as Coach / Admin — YouTube AI Panel ready!");
+      showToast("Signed in as Coach Demo");
     } else {
-      showToast("Signed in as Demo Athlete (Alex Rivera)");
+      showToast("Signed in as Athlete Demo");
     }
   }
 
