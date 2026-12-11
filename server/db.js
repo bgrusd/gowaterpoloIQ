@@ -9,6 +9,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { generate250TacticalDrills } from "./playbooks/tacticalLibrary250.js";
+import { INITIAL_PLAYBOOK_PLAYS, WATER_POLO_TECHNIQUES } from "./playbooks/teamPlaybookData.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "data");
@@ -296,6 +297,8 @@ function createSeedDatabase() {
     jobs: [],     // automated YouTube -> Gemini ingestion jobs
     videoAnalyses: {}, // youtubeVideoId -> cached Gemini parse results (0-token reuse)
     tacticalTimelines: {}, // youtubeVideoId -> cached continuous Tactical Game View keyframes
+    playbookPlays: JSON.parse(JSON.stringify(INITIAL_PLAYBOOK_PLAYS)),
+    techniques: JSON.parse(JSON.stringify(WATER_POLO_TECHNIQUES)),
     teams: [
       {
         id: "team-varsity",
@@ -335,6 +338,8 @@ class AquaDB {
       if (fs.existsSync(this.filePath)) {
         const loaded = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
         if (!loaded.tacticalTimelines) loaded.tacticalTimelines = {};
+        if (!Array.isArray(loaded.playbookPlays) || !loaded.playbookPlays.length) loaded.playbookPlays = seed.playbookPlays;
+        if (!Array.isArray(loaded.techniques) || !loaded.techniques.length) loaded.techniques = seed.techniques;
         if (!Array.isArray(loaded.teams) || !loaded.teams.length) loaded.teams = seed.teams;
         if (Array.isArray(loaded.drills)) {
           const seedById = new Map(seed.drills.map(d => [d.id, d]));

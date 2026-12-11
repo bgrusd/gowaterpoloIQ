@@ -288,6 +288,7 @@
 
       <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap -mb-px custom-scroll" role="tablist">
         <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="arena" data-active="true">Train</button>
+        <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="playbook" data-active="false">Playbook</button>
         <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="gameview" data-active="false">Watch &amp; Learn</button>
         <button type="button" class="tab-btn px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="dashboard" data-active="false">My Stats</button>
         <button type="button" class="tab-btn coach-only-nav hidden px-3 py-1.5 text-xs sm:text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]" data-tab="studio" data-active="false">Coach Whiteboard</button>
@@ -816,6 +817,167 @@
       </div>
     </section>
 
+    <!-- ==================== TAB 1A: INTERACTIVE ANIMATED TEAM PLAYBOOK & TECHNIQUES LAB ==================== -->
+    <section id="tab-playbook" class="hidden space-y-4">
+      <!-- Clean Top Bar: Team Plays vs Techniques & Zone Blocking -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex rounded-xl border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+          <button id="pbSubTabPlays" type="button" class="px-3.5 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)] transition">Team Playbook</button>
+          <button id="pbSubTabTech" type="button" class="px-3.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">Techniques &amp; Zone Blocking</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <select id="pbCategoryFilter" class="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+            <option value="all">All Situations</option>
+            <option value="6-on-5">6-on-5 Powerplay</option>
+            <option value="5-on-6">5-on-6 Man-Down</option>
+            <option value="half-court">6-on-6 Front Court</option>
+            <option value="transition">Transition / Counter</option>
+          </select>
+          <button id="pbAddFromWhiteboardBtn" type="button" class="coach-only-nav hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--secondary)] text-[var(--primary)] border border-[var(--primary)]/40 font-bold hover:opacity-90 transition">
+            + Draw New Play
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 1: ANIMATED TEAM PLAYBOOK -->
+      <div id="pbPlaysView" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Left: Scrollable Playbook Library (4 cols) -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Plays</span>
+            <span id="pbCountBadge" class="text-[11px] font-mono text-[var(--primary)] font-semibold">0 plays</span>
+          </div>
+          <div id="pbPlayList" class="space-y-1.5 max-h-[620px] overflow-y-auto custom-scroll pr-1"></div>
+        </div>
+
+        <!-- Right: Animated Playbook Stage + Scouting Sheet (8 cols) -->
+        <div class="lg:col-span-8 space-y-3.5">
+          <!-- Animated Pool Card -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span id="pbActiveCallName" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">California</span>
+                  <span id="pbActiveCatBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--secondary)] text-[var(--primary)]">6-on-5</span>
+                  <button id="pbEditCallNameBtn" type="button" class="coach-only-nav hidden text-[11px] text-[var(--muted-foreground)] hover:text-[var(--primary)] underline">Edit Team Call</button>
+                </div>
+                <h2 id="pbActiveTradName" class="text-base sm:text-lg font-bold tracking-tight">4-2 Man-Up: Weak-Side Post Split</h2>
+              </div>
+              <div id="pbStepPills" class="flex items-center gap-1 text-xs shrink-0"></div>
+            </div>
+
+            <div class="rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--background)] relative">
+              <canvas id="pbCanvas" class="pool-canvas w-full"></canvas>
+            </div>
+
+            <!-- Live Per-Step Narration Banner -->
+            <div class="rounded-xl p-3 bg-[var(--background)] border border-[var(--primary)]/35 space-y-1">
+              <div id="pbStepTitle" class="text-xs font-bold text-[var(--primary)]">Step 1</div>
+              <p id="pbStepDesc" class="text-xs sm:text-sm text-[var(--foreground)] leading-relaxed"></p>
+            </div>
+
+            <!-- Centered Playback Controls -->
+            <div class="grid grid-cols-3 items-center gap-2">
+              <div class="flex justify-start">
+                <button id="pbPrevStepBtn" type="button" class="px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold">← Prev Step</button>
+              </div>
+              <div class="flex justify-center">
+                <button id="pbPlayAllBtn" type="button" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span id="pbPlayAllLabel">Play Full Sequence</span>
+                </button>
+              </div>
+              <div class="flex justify-end">
+                <button id="pbNextStepBtn" type="button" class="px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold">Next Step →</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Deep Scouting Sheet: Overview / Position Breakdown / My Notes -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3.5 text-xs">
+            <div class="flex items-center gap-1 border-b border-[var(--border)] pb-2">
+              <button id="pbSheetOverviewBtn" type="button" class="px-3 py-1.5 rounded-lg font-bold bg-[var(--secondary)] text-[var(--primary)]">Overview &amp; Notes</button>
+              <button id="pbSheetPositionsBtn" type="button" class="px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Position-by-Position</button>
+            </div>
+
+            <!-- Panel 1: Overall Play Description + When to Use + Best Against + Player Notes -->
+            <div id="pbSheetOverview" class="space-y-3">
+              <p id="pbOverallDesc" class="text-xs sm:text-sm leading-relaxed text-[var(--foreground)]"></p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">When to Use</div>
+                  <p id="pbWhenToUse" class="leading-relaxed text-[var(--muted-foreground)]"></p>
+                </div>
+                <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--success)]">Best Against</div>
+                  <p id="pbBestAgainst" class="leading-relaxed text-[var(--muted-foreground)]"></p>
+                </div>
+              </div>
+
+              <!-- Player Personal Notes (Persisted per play!) -->
+              <div class="space-y-1.5 pt-1">
+                <div class="flex items-center justify-between">
+                  <label for="pbPlayerNoteInput" class="font-bold text-[var(--foreground)]">My Personal Notes on This Play</label>
+                  <span id="pbNoteSavedStatus" class="text-[11px] text-[var(--success)] opacity-0 transition">Saved</span>
+                </div>
+                <textarea id="pbPlayerNoteInput" rows="2" placeholder="Write your own reminders, keys for your cap position, or coach callouts..." class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] leading-relaxed resize-none"></textarea>
+              </div>
+            </div>
+
+            <!-- Panel 2: Position-by-Position Breakdown (Offense & Defense) -->
+            <div id="pbSheetPositions" class="hidden space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5">
+                  <button id="pbPosSideOff" type="button" class="px-3 py-1 rounded-md font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Offense</button>
+                  <button id="pbPosSideDef" type="button" class="px-3 py-1 rounded-md font-medium text-[var(--muted-foreground)]">Defense</button>
+                </div>
+                <span class="text-[11px] text-[var(--muted-foreground)]">Click any position to highlight them on the pool</span>
+              </div>
+              <div id="pbPosChips" class="flex flex-wrap gap-1.5"></div>
+              <div id="pbPosDetailCard" class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--primary)]/35 space-y-2"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 2: INTERACTIVE ZONE-BLOCKING LAB + TECHNIQUES & TIPS -->
+      <div id="pbTechView" class="hidden space-y-4">
+        <!-- Interactive Field-Player Zone-Blocking Demo -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3.5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Interactive Defense Lab</span>
+              <h2 class="text-base sm:text-lg font-bold">Field-Player Zone Blocking — Which Arm to Raise</h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Tap any shooter location around the 5m perimeter to see the exact goal-coverage split between the field blocker and goalkeeper, plus which arm to lock straight up.</p>
+            </div>
+            <div class="inline-flex rounded-xl border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs shrink-0">
+              <button id="zbHandRight" type="button" class="px-3 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Right-Handed Shooter</button>
+              <button id="zbHandLeft" type="button" class="px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)]">Left-Handed Shooter</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button type="button" data-zb-spot="O1" class="zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold">#1 Left Wing</button>
+            <button type="button" data-zb-spot="O2" class="zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">#2 Left Flat</button>
+            <button type="button" data-zb-spot="O3" class="zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold">#3 Point (Center)</button>
+            <button type="button" data-zb-spot="O4" class="zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold">#4 Right Flat</button>
+            <button type="button" data-zb-spot="O5" class="zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold">#5 Right Wing</button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+            <div class="lg:col-span-7 rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--background)]">
+              <canvas id="zbCanvas" class="pool-canvas w-full"></canvas>
+            </div>
+            <div id="zbCoachingBox" class="lg:col-span-5 p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- General Water Polo Techniques & Tips Cards -->
+        <div id="pbTechniquesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs"></div>
+      </div>
+    </section>
+
     <!-- ==================== TAB 1B: YOUTUBE EXTRACTOR & LIVE TACTICAL GAME VIEW ==================== -->
     <section id="tab-gameview" class="hidden space-y-4">
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-sm">
@@ -1171,6 +1333,9 @@
           <button id="wbToggleDrawerBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--primary)]/50 bg-[var(--secondary)] text-[var(--primary)] font-semibold hover:opacity-90 transition">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             AI &amp; Details
+          </button>
+          <button id="wbSavePlaybookBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold transition" title="Save this play into the Team Playbook">
+            Save to Playbook
           </button>
           <button id="saveCustomDrillBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-bold hover:opacity-90 transition shadow-sm">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -7326,8 +7491,9 @@
     if (tourState.active) closeTabTour();
     state.activeTab = tab;
     document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("data-active", b.getAttribute("data-tab") === tab ? "true" : "false"));
-    ["arena","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
+    ["arena","playbook","gameview","dashboard","analyzer","studio","teams","account"].forEach(t => document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== tab));
     if (tab === "arena") renderActiveGameCanvas();
+    else if (tab === "playbook") initPlaybookTab();
     else if (tab === "gameview") renderGameViewCanvasAt(gvState.currentTimeSec);
     else if (tab === "dashboard") renderDashboard();
     else if (tab === "teams") renderCoachTeamsHub();
@@ -7493,6 +7659,13 @@
       { sel: "#wbAiPromptInput", title: "6. Voice or Text-to-Play AI", body: "Tap Voice (mic) or type a play sequence — Gemini builds the full animated play on your board." },
       { sel: "#wbPlayFullBtn", title: "7. Preview Animation", body: "Watch all Beats play out smoothly before publishing." },
       { sel: "#saveCustomDrillBtn", title: "8. Publish to Train", body: "Auto-slices your play into Pause-and-Predict athlete quizzes." }
+    ],
+    playbook: [
+      { sel: "#pbPlayList", title: "1. Team Playbook Library", body: "Scroll through every play with its Coach Team Call Name and traditional situation." },
+      { sel: "#pbPlayAllBtn", title: "2. Step-by-Step Animation", body: "Watch the full sequence or step through one beat at a time with live coaching narration." },
+      { sel: "#pbSheetPositionsBtn", title: "3. Position-by-Position", body: "Tap any cap (#1–#6, X1–X6, GK) to highlight them on the pool and see their exact role and technique." },
+      { sel: "#pbPlayerNoteInput", title: "4. Personal Study Notes", body: "Take your own notes on any play — they save automatically." },
+      { sel: "#pbSubTabTech", title: "5. Techniques & Zone Blocking", body: "Explore the interactive field-player zone-blocking demo and core water polo skills." }
     ],
     gameview: [
       { sel: "#gvYoutubeUrlInput", title: "1. Paste a Game Link", body: "Drop any public YouTube water polo match URL here." },
@@ -8305,11 +8478,584 @@
   window.addEventListener("resize", () => {
     if (state.activeTab === "arena") renderActiveGameCanvas();
     if (state.activeTab === "studio") renderStudioPool();
+    if (state.activeTab === "playbook") { renderPlaybookCanvas(); renderZoneBlockingCanvas(); }
   });
   window.addEventListener("themechange", () => {
     renderActiveGameCanvas();
     if (state.activeTab === "studio") renderStudioPool();
+    if (state.activeTab === "playbook") { renderPlaybookCanvas(); renderZoneBlockingCanvas(); }
     if (state.activeTab === "dashboard") renderDashboard();
+  });
+
+  // =========================================================================
+  // INTERACTIVE ANIMATED TEAM PLAYBOOK & ZONE-BLOCKING LAB CONTROLLER
+  // =========================================================================
+  const PB_NOTES_KEY = "gowaterpoloiq_pb_notes_v1";
+  const pbState = {
+    loaded: false,
+    plays: [],
+    techniques: [],
+    activePlayId: null,
+    stepIdx: 0,
+    playing: false,
+    playRaf: null,
+    posSide: "offense",
+    highlightCapId: null,
+    zbSpot: "O2",
+    zbHand: "right"
+  };
+
+  function readPbNotes() {
+    try { return JSON.parse(localStorage.getItem(PB_NOTES_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+  function savePbNote(playId, text) {
+    try {
+      const m = readPbNotes();
+      m[playId] = text;
+      localStorage.setItem(PB_NOTES_KEY, JSON.stringify(m));
+    } catch (_) {}
+  }
+
+  function stopPlaybookAnim() {
+    pbState.playing = false;
+    if (pbState.playRaf) cancelAnimationFrame(pbState.playRaf);
+    pbState.playRaf = null;
+    const lbl = document.getElementById("pbPlayAllLabel");
+    if (lbl) lbl.textContent = "Play Full Sequence";
+  }
+
+  async function initPlaybookTab(forceReload = false) {
+    if (!pbState.loaded || forceReload) {
+      try {
+        const res = await fetch("/api/playbook");
+        const data = await res.json();
+        pbState.plays = Array.isArray(data.plays) ? data.plays : [];
+        pbState.techniques = Array.isArray(data.techniques) ? data.techniques : [];
+        pbState.loaded = true;
+      } catch (_) {}
+    }
+    if (pbState.plays.length && !pbState.plays.some(p => p.id === pbState.activePlayId)) {
+      pbState.activePlayId = pbState.plays[0].id;
+    }
+    renderPlaybookList();
+    renderActivePlaybookPlay();
+    renderTechniquesAndZoneBlock();
+  }
+
+  function getActivePbPlay() {
+    return pbState.plays.find(p => p.id === pbState.activePlayId) || pbState.plays[0] || null;
+  }
+
+  function renderPlaybookList() {
+    const el = document.getElementById("pbPlayList");
+    const cnt = document.getElementById("pbCountBadge");
+    if (!el) return;
+    const cat = document.getElementById("pbCategoryFilter")?.value || "all";
+    const list = cat === "all" ? pbState.plays : pbState.plays.filter(p => p.category === cat);
+    if (cnt) cnt.textContent = `${list.length} play${list.length === 1 ? "" : "s"}`;
+    el.innerHTML = list.length ? list.map(p => {
+      const active = p.id === pbState.activePlayId;
+      return `
+        <button type="button" data-pb-pick="${escapeHtml(p.id)}" class="w-full text-left p-2.5 rounded-xl border transition ${active ? "border-[var(--primary)] bg-[var(--secondary)]" : "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]/60"}">
+          <div class="flex items-center justify-between gap-1.5 mb-0.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--primary)] text-[var(--primary-foreground)] truncate max-w-[140px]">${escapeHtml(p.teamCallName || "Team Call")}</span>
+            <span class="text-[10px] font-mono text-[var(--muted-foreground)] shrink-0">${escapeHtml(p.category)} · ${(p.steps || []).length} steps</span>
+          </div>
+          <div class="text-xs font-bold leading-snug text-[var(--foreground)]">${escapeHtml(p.traditionalName)}</div>
+        </button>
+      `;
+    }).join("") : `<div class="p-3 text-xs text-[var(--muted-foreground)] text-center">No plays in this category yet.</div>`;
+
+    el.querySelectorAll("[data-pb-pick]").forEach(btn => btn.addEventListener("click", () => {
+      stopPlaybookAnim();
+      pbState.activePlayId = btn.getAttribute("data-pb-pick");
+      pbState.stepIdx = 0;
+      pbState.highlightCapId = null;
+      renderPlaybookList();
+      renderActivePlaybookPlay();
+    }));
+  }
+
+  function renderPlaybookCanvas(customFrame = null) {
+    const canvas = document.getElementById("pbCanvas");
+    const play = getActivePbPlay();
+    if (!canvas || !play || !play.steps?.length) return;
+    const step = play.steps[Math.min(pbState.stepIdx, play.steps.length - 1)];
+    const ctx = canvas.getContext("2d");
+    const { w, h, dpr } = resizeCanvasHiDPI(canvas);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(11, Math.min(15.5, geom.pw * 0.023));
+
+    const off = customFrame ? customFrame.off : (step.offense || []);
+    const def = customFrame ? customFrame.def : (step.defense || []);
+    const ballPos = customFrame?.ballPos || (() => {
+      const car = off.find(p => p.id === step.ballHolder) || off[0];
+      return car ? { x: car.x + 2.4, y: car.y - 2.2 } : { x: 50, y: 30 };
+    })();
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Draw pass/shot trajectory arrow for current step
+    if (!customFrame && step.passFrom && step.passTo) {
+      const pf = off.find(p => p.id === step.passFrom);
+      const pt = off.find(p => p.id === step.passTo);
+      if (pf && pt) drawArrow(ctx, geom.toX(pf.x), geom.toY(pf.y), geom.toX(pt.x), geom.toY(pt.y), "#facc15", true);
+    }
+    if (!customFrame && step.shotTo) {
+      const sh = off.find(p => p.id === step.ballHolder) || off[0];
+      if (sh) drawArrow(ctx, geom.toX(sh.x), geom.toY(sh.y), geom.toX(step.shotTo.x), geom.toY(step.shotTo.y), "#00e676", true);
+    }
+
+    // GK
+    const gkCx = geom.toX(50), gkCy = geom.toY(8.5);
+    if (pbState.highlightCapId === "GK") {
+      ctx.beginPath(); ctx.arc(gkCx, gkCy, capR + 7, 0, Math.PI * 2);
+      ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 3; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(gkCx, gkCy, capR * 0.92, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "700 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("GK", gkCx, gkCy);
+
+    // Defense
+    def.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      if (pbState.highlightCapId === p.id) {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 3; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defenseFill; ctx.fill(); ctx.strokeStyle = pal.defenseStroke; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = pal.defenseText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Offense
+    off.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      const isCar = p.id === step.ballHolder;
+      if (pbState.highlightCapId === p.id) {
+        ctx.beginPath(); ctx.arc(cx, cy, capR + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 3; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offenseFill; ctx.fill();
+      ctx.strokeStyle = isCar ? "#facc15" : pal.offenseStroke; ctx.lineWidth = isCar ? 3 : 2; ctx.stroke();
+      ctx.fillStyle = pal.offenseText; ctx.fillText(p.num, cx, cy);
+    });
+
+    // Ball
+    ctx.beginPath(); ctx.arc(geom.toX(ballPos.x), geom.toY(ballPos.y), Math.max(6, capR * 0.45), 0, Math.PI * 2);
+    ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderActivePlaybookPlay() {
+    const play = getActivePbPlay();
+    if (!play) return;
+    document.getElementById("pbActiveCallName").textContent = play.teamCallName || "Team Call";
+    document.getElementById("pbActiveCatBadge").textContent = `${play.category} · ${play.formation || "3-3"}`;
+    document.getElementById("pbActiveTradName").textContent = play.traditionalName;
+    document.getElementById("pbOverallDesc").textContent = play.overallDescription || "";
+    document.getElementById("pbWhenToUse").textContent = play.whenToUse || "";
+    document.getElementById("pbBestAgainst").textContent = play.bestAgainst || "";
+
+    const noteInp = document.getElementById("pbPlayerNoteInput");
+    if (noteInp) noteInp.value = readPbNotes()[play.id] || "";
+
+    const steps = play.steps || [];
+    pbState.stepIdx = Math.max(0, Math.min(pbState.stepIdx, Math.max(0, steps.length - 1)));
+    const curStep = steps[pbState.stepIdx];
+    document.getElementById("pbStepTitle").textContent = curStep ? curStep.title : "Setup";
+    document.getElementById("pbStepDesc").textContent = curStep ? curStep.description : "";
+
+    const pills = document.getElementById("pbStepPills");
+    if (pills) {
+      pills.innerHTML = steps.map((_, i) => `
+        <button type="button" data-pb-step="${i}" class="w-6 h-6 rounded-full font-bold text-[11px] transition ${i === pbState.stepIdx ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"}">${i + 1}</button>
+      `).join("");
+      pills.querySelectorAll("[data-pb-step]").forEach(b => b.addEventListener("click", () => {
+        stopPlaybookAnim();
+        pbState.stepIdx = Number(b.getAttribute("data-pb-step")) || 0;
+        renderActivePlaybookPlay();
+      }));
+    }
+
+    renderPbPositionBreakdown();
+    renderPlaybookCanvas();
+  }
+
+  function renderPbPositionBreakdown() {
+    const play = getActivePbPlay();
+    if (!play) return;
+    const list = play.positionBreakdown?.[pbState.posSide] || [];
+    const chips = document.getElementById("pbPosChips");
+    const detail = document.getElementById("pbPosDetailCard");
+    if (!chips || !detail) return;
+    if (!list.length) {
+      chips.innerHTML = "";
+      detail.innerHTML = `<div class="text-[var(--muted-foreground)]">No ${pbState.posSide} position notes added for this play yet.</div>`;
+      return;
+    }
+    if (!pbState.highlightCapId || !list.some(x => x.id === pbState.highlightCapId)) {
+      pbState.highlightCapId = list[0].id;
+    }
+    chips.innerHTML = list.map(pos => {
+      const act = pos.id === pbState.highlightCapId;
+      return `<button type="button" data-pb-pos="${escapeHtml(pos.id)}" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${act ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]" : "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]"}">${escapeHtml(pos.label)}</button>`;
+    }).join("");
+    chips.querySelectorAll("[data-pb-pos]").forEach(b => b.addEventListener("click", () => {
+      pbState.highlightCapId = b.getAttribute("data-pb-pos");
+      renderPbPositionBreakdown();
+      renderPlaybookCanvas();
+    }));
+
+    const sel = list.find(x => x.id === pbState.highlightCapId) || list[0];
+    detail.innerHTML = `
+      <div class="font-bold text-sm text-[var(--primary)]">${escapeHtml(sel.label)}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+        <div><div class="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Positioning</div><p class="mt-0.5 leading-relaxed">${escapeHtml(sel.positioning)}</p></div>
+        <div><div class="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Assignment</div><p class="mt-0.5 leading-relaxed">${escapeHtml(sel.assignment)}</p></div>
+        <div><div class="text-[10px] font-bold uppercase tracking-wider text-[var(--success)]">Key Technique</div><p class="mt-0.5 leading-relaxed">${escapeHtml(sel.technique)}</p></div>
+      </div>
+    `;
+  }
+
+  // Interactive Field-Player Zone-Blocking Visualizer (Shows GK vs Blocker Coverage Cones & Raised Arm!)
+  const ZB_SPOTS = {
+    O1: { label: "#1 Left Wing", sx: 16, sy: 20, bx: 23, by: 18 },
+    O2: { label: "#2 Left Flat", sx: 30, sy: 36, bx: 34, by: 30 },
+    O3: { label: "#3 Point (Center)", sx: 50, sy: 44, bx: 50, by: 36 },
+    O4: { label: "#4 Right Flat", sx: 70, sy: 36, bx: 66, by: 30 },
+    O5: { label: "#5 Right Wing", sx: 84, sy: 20, bx: 77, by: 18 }
+  };
+
+  function renderZoneBlockingCanvas() {
+    const canvas = document.getElementById("zbCanvas");
+    const box = document.getElementById("zbCoachingBox");
+    if (!canvas || !box) return;
+    const spot = ZB_SPOTS[pbState.zbSpot] || ZB_SPOTS.O2;
+    const isRighty = pbState.zbHand === "right";
+    const ctx = canvas.getContext("2d");
+    const { w, h, dpr } = resizeCanvasHiDPI(canvas);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+
+    // Goal posts: left post x=40, center x=50, right post x=60, goal line y=7
+    // Determine which half of the goal the field blocker takes vs GK:
+    // Left side (#1/#2) -> field blocker takes NEAR/LEFT half (40..50) with RIGHT arm high; GK owns far right (50..60)
+    // Right side (#4/#5) -> field blocker takes NEAR/RIGHT half (50..60) with LEFT arm high; GK owns far left (40..50)
+    // Center (#3) -> vs right-handed shooter, blocker takes LEFT half (40..50) with RIGHT arm high (power cross-body side); vs lefty takes RIGHT half (50..60) with LEFT arm high
+    let blockLeftHalf = true;
+    let armToRaise = "RIGHT ARM";
+    let whyRule = "";
+    if (pbState.zbSpot === "O1" || pbState.zbSpot === "O2") {
+      blockLeftHalf = true;
+      armToRaise = "RIGHT ARM (Inside/Near Arm)";
+      whyRule = `From ${spot.label}, lock your RIGHT arm straight up to seal the near-side (left) half of the cage. Your goalkeeper owns the entire far (right) corner.`;
+    } else if (pbState.zbSpot === "O4" || pbState.zbSpot === "O5") {
+      blockLeftHalf = false;
+      armToRaise = "LEFT ARM (Inside/Near Arm)";
+      whyRule = `From ${spot.label}, lock your LEFT arm straight up to seal the near-side (right) half of the cage. Your goalkeeper owns the entire far (left) corner.`;
+    } else {
+      blockLeftHalf = isRighty;
+      armToRaise = isRighty ? "RIGHT ARM" : "LEFT ARM";
+      whyRule = isRighty
+        ? "At Point (#3) against a right-handed shooter, lock your RIGHT arm high to take away their natural cross-body power corner (goalie's right / left side of screen). GK owns the right corner."
+        : "At Point (#3) against a left-handed shooter, lock your LEFT arm high to take away their natural cross-body power corner (right side of screen). GK owns the left corner.";
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Draw shaded coverage cones from shooter to goal
+    const drawCone = (xStart, xEnd, fill, stroke) => {
+      ctx.beginPath();
+      ctx.moveTo(geom.toX(spot.sx), geom.toY(spot.sy));
+      ctx.lineTo(geom.toX(xStart), geom.toY(7));
+      ctx.lineTo(geom.toX(xEnd), geom.toY(7));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+    const blockerRange = blockLeftHalf ? [40, 50] : [50, 60];
+    const gkRange = blockLeftHalf ? [50, 60] : [40, 50];
+    drawCone(blockerRange[0], blockerRange[1], "rgba(0, 229, 255, 0.24)", "rgba(0, 229, 255, 0.85)");
+    drawCone(gkRange[0], gkRange[1], "rgba(0, 230, 118, 0.22)", "rgba(0, 230, 118, 0.85)");
+
+    // Draw GK shifted toward their owned half
+    const gkX = blockLeftHalf ? 54 : 46;
+    const capR = 14;
+    ctx.beginPath(); ctx.arc(geom.toX(gkX), geom.toY(9.5), capR * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = "#00e676"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "700 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("GK", geom.toX(gkX), geom.toY(9.5));
+
+    // Draw Field Blocker with glowing raised arm bar!
+    const bx = geom.toX(spot.bx), by = geom.toY(spot.by);
+    const armOffsetX = blockLeftHalf ? -capR - 3 : capR + 3;
+    ctx.beginPath();
+    ctx.moveTo(bx + armOffsetX * 0.6, by);
+    ctx.lineTo(bx + armOffsetX, by - 22);
+    ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(bx, by, capR, 0, Math.PI * 2);
+    ctx.fillStyle = pal.defenseFill; ctx.fill(); ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = pal.defenseText; ctx.fillText("X", bx, by);
+
+    // Draw Shooter + Ball
+    const sx = geom.toX(spot.sx), sy = geom.toY(spot.sy);
+    ctx.beginPath(); ctx.arc(sx, sy, capR, 0, Math.PI * 2);
+    ctx.fillStyle = pal.offenseFill; ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = pal.offenseText; ctx.fillText(pbState.zbSpot.slice(1), sx, sy);
+    ctx.beginPath(); ctx.arc(sx + (isRighty ? 14 : -14), sy - 10, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+
+    box.innerHTML = `
+      <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--primary)] font-bold">
+        Raise: ${escapeHtml(armToRaise)}
+      </div>
+      <h3 class="text-sm font-bold text-[var(--foreground)]">${escapeHtml(spot.label)} · ${isRighty ? "Right-Handed" : "Left-Handed"} Shooter</h3>
+      <p class="leading-relaxed text-[var(--muted-foreground)]">${escapeHtml(whyRule)}</p>
+      <div class="space-y-1.5 pt-2 border-t border-[var(--border)]">
+        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-sm inline-block" style="background: rgba(0,229,255,0.55);"></span><span><strong>Cyan Cone:</strong> Field Blocker's Zone (${blockLeftHalf ? "Left Half" : "Right Half"})</span></div>
+        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-sm inline-block" style="background: rgba(0,230,118,0.55);"></span><span><strong>Emerald Cone:</strong> Goalkeeper's Zone (${blockLeftHalf ? "Right Half" : "Left Half"})</span></div>
+      </div>
+      <div class="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">
+        <strong>Pro Tip:</strong> Never wave both arms or reach sideways — stay vertical on high hips, lock ONE arm straight up at 12 o'clock, and let your goalie own their half!
+      </div>
+    `;
+  }
+
+  function renderTechniquesAndZoneBlock() {
+    renderZoneBlockingCanvas();
+    const grid = document.getElementById("pbTechniquesGrid");
+    if (!grid) return;
+    grid.innerHTML = (pbState.techniques || []).map(t => `
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2">
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--secondary)] text-[var(--primary)]">${escapeHtml(t.category)}</span>
+        <h3 class="text-sm font-bold text-[var(--foreground)]">${escapeHtml(t.title)}</h3>
+        <p class="text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(t.summary)}</p>
+        <ul class="space-y-1 pt-1 border-t border-[var(--border)] text-[var(--foreground)]">
+          ${(t.keyPoints || []).map(kp => `<li class="ml-3.5 list-disc leading-relaxed">${escapeHtml(kp)}</li>`).join("")}
+        </ul>
+      </div>
+    `).join("");
+  }
+
+  // Playbook Event Wiring
+  document.getElementById("pbSubTabPlays")?.addEventListener("click", () => {
+    document.getElementById("pbPlaysView").classList.remove("hidden");
+    document.getElementById("pbTechView").classList.add("hidden");
+    document.getElementById("pbSubTabPlays").className = "px-3.5 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+    document.getElementById("pbSubTabTech").className = "px-3.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    renderPlaybookCanvas();
+  });
+  document.getElementById("pbSubTabTech")?.addEventListener("click", () => {
+    stopPlaybookAnim();
+    document.getElementById("pbPlaysView").classList.add("hidden");
+    document.getElementById("pbTechView").classList.remove("hidden");
+    document.getElementById("pbSubTabTech").className = "px-3.5 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+    document.getElementById("pbSubTabPlays").className = "px-3.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    renderZoneBlockingCanvas();
+  });
+  document.getElementById("pbCategoryFilter")?.addEventListener("change", renderPlaybookList);
+  document.getElementById("pbAddFromWhiteboardBtn")?.addEventListener("click", () => switchTab("studio"));
+
+  document.getElementById("pbSheetOverviewBtn")?.addEventListener("click", () => {
+    document.getElementById("pbSheetOverview").classList.remove("hidden");
+    document.getElementById("pbSheetPositions").classList.add("hidden");
+    document.getElementById("pbSheetOverviewBtn").className = "px-3 py-1.5 rounded-lg font-bold bg-[var(--secondary)] text-[var(--primary)]";
+    document.getElementById("pbSheetPositionsBtn").className = "px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+    pbState.highlightCapId = null;
+    renderPlaybookCanvas();
+  });
+  document.getElementById("pbSheetPositionsBtn")?.addEventListener("click", () => {
+    document.getElementById("pbSheetOverview").classList.add("hidden");
+    document.getElementById("pbSheetPositions").classList.remove("hidden");
+    document.getElementById("pbSheetPositionsBtn").className = "px-3 py-1.5 rounded-lg font-bold bg-[var(--secondary)] text-[var(--primary)]";
+    document.getElementById("pbSheetOverviewBtn").className = "px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+    renderPbPositionBreakdown();
+    renderPlaybookCanvas();
+  });
+
+  document.getElementById("pbPosSideOff")?.addEventListener("click", () => {
+    pbState.posSide = "offense";
+    pbState.highlightCapId = null;
+    document.getElementById("pbPosSideOff").className = "px-3 py-1 rounded-md font-bold bg-[var(--primary)] text-[var(--primary-foreground)]";
+    document.getElementById("pbPosSideDef").className = "px-3 py-1 rounded-md font-medium text-[var(--muted-foreground)]";
+    renderPbPositionBreakdown(); renderPlaybookCanvas();
+  });
+  document.getElementById("pbPosSideDef")?.addEventListener("click", () => {
+    pbState.posSide = "defense";
+    pbState.highlightCapId = null;
+    document.getElementById("pbPosSideDef").className = "px-3 py-1 rounded-md font-bold bg-[var(--primary)] text-[var(--primary-foreground)]";
+    document.getElementById("pbPosSideOff").className = "px-3 py-1 rounded-md font-medium text-[var(--muted-foreground)]";
+    renderPbPositionBreakdown(); renderPlaybookCanvas();
+  });
+
+  document.getElementById("pbPrevStepBtn")?.addEventListener("click", () => {
+    stopPlaybookAnim();
+    const play = getActivePbPlay();
+    if (!play?.steps?.length) return;
+    pbState.stepIdx = (pbState.stepIdx - 1 + play.steps.length) % play.steps.length;
+    renderActivePlaybookPlay();
+  });
+  document.getElementById("pbNextStepBtn")?.addEventListener("click", () => {
+    stopPlaybookAnim();
+    const play = getActivePbPlay();
+    if (!play?.steps?.length) return;
+    pbState.stepIdx = (pbState.stepIdx + 1) % play.steps.length;
+    renderActivePlaybookPlay();
+  });
+
+  document.getElementById("pbPlayAllBtn")?.addEventListener("click", () => {
+    if (pbState.playing) { stopPlaybookAnim(); renderPlaybookCanvas(); return; }
+    const play = getActivePbPlay();
+    if (!play || !play.steps || play.steps.length < 2) return;
+    pbState.playing = true;
+    document.getElementById("pbPlayAllLabel").textContent = "Stop";
+    const segMs = 1700;
+    const totalSegs = play.steps.length - 1;
+    let t0 = null;
+    function stepAnim(now) {
+      if (!pbState.playing) return;
+      if (t0 === null) t0 = now;
+      const elapsed = now - t0;
+      const segIdx = Math.min(totalSegs - 1, Math.floor(elapsed / segMs));
+      const lt = Math.min(1, (elapsed - segIdx * segMs) / segMs);
+      const sA = play.steps[segIdx], sB = play.steps[segIdx + 1];
+      if (pbState.stepIdx !== segIdx + 1 && lt > 0.15) {
+        pbState.stepIdx = segIdx + 1;
+        document.getElementById("pbStepTitle").textContent = sB.title;
+        document.getElementById("pbStepDesc").textContent = sB.description;
+      }
+      const off = interpPlayers(sA.offense, sB.offense, easeInOut(lt));
+      const def = interpPlayers(sA.defense, sB.defense, easeInOut(lt));
+      let ballPos = null;
+      if (sB.passFrom && sB.passTo) {
+        const pf = off.find(p => p.id === sB.passFrom) || off[0];
+        const pt = off.find(p => p.id === sB.passTo) || off[0];
+        ballPos = { x: lerp(pf.x, pt.x, easeInOut(lt)), y: lerp(pf.y, pt.y, easeInOut(lt)) - Math.sin(lt * Math.PI) * 2.5 };
+      } else if (sB.shotTo) {
+        const sh = off.find(p => p.id === sB.ballHolder) || off[0];
+        ballPos = { x: lerp(sh.x, sB.shotTo.x, easeInOut(lt)), y: lerp(sh.y, sB.shotTo.y, easeInOut(lt)) };
+      }
+      renderPlaybookCanvas({ off, def, ballPos });
+      if (elapsed < totalSegs * segMs) {
+        pbState.playRaf = requestAnimationFrame(stepAnim);
+      } else {
+        stopPlaybookAnim();
+        pbState.stepIdx = play.steps.length - 1;
+        renderActivePlaybookPlay();
+      }
+    }
+    pbState.stepIdx = 0;
+    document.getElementById("pbStepTitle").textContent = play.steps[0].title;
+    document.getElementById("pbStepDesc").textContent = play.steps[0].description;
+    pbState.playRaf = requestAnimationFrame(stepAnim);
+  });
+
+  // Auto-save player personal notes per play
+  document.getElementById("pbPlayerNoteInput")?.addEventListener("input", (e) => {
+    const play = getActivePbPlay();
+    if (!play) return;
+    savePbNote(play.id, e.target.value);
+    const st = document.getElementById("pbNoteSavedStatus");
+    if (st) {
+      st.style.opacity = "1";
+      clearTimeout(st._t);
+      st._t = setTimeout(() => { st.style.opacity = "0"; }, 1200);
+    }
+  });
+
+  // Coach edit Team Call Name
+  document.getElementById("pbEditCallNameBtn")?.addEventListener("click", async () => {
+    const play = getActivePbPlay();
+    if (!play) return;
+    const nextName = prompt("Set your team's call name for this play (e.g. 'California', 'Blue-2'):", play.teamCallName || "");
+    if (nextName === null) return;
+    try {
+      const res = await fetch(`/api/playbook/${encodeURIComponent(play.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ teamCallName: nextName.trim() || "Team Call" })
+      });
+      if (res.ok) {
+        play.teamCallName = nextName.trim() || "Team Call";
+        renderPlaybookList();
+        renderActivePlaybookPlay();
+        showToast(`Updated team call name to "${play.teamCallName}"`);
+      }
+    } catch (_) {}
+  });
+
+  // Zone-Blocking Lab Controls
+  document.querySelectorAll(".zb-spot-btn").forEach(btn => btn.addEventListener("click", () => {
+    pbState.zbSpot = btn.getAttribute("data-zb-spot") || "O2";
+    document.querySelectorAll(".zb-spot-btn").forEach(b => {
+      const act = b.getAttribute("data-zb-spot") === pbState.zbSpot;
+      b.className = act
+        ? "zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-bold"
+        : "zb-spot-btn px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold";
+    });
+    renderZoneBlockingCanvas();
+  }));
+  document.getElementById("zbHandRight")?.addEventListener("click", () => {
+    pbState.zbHand = "right";
+    document.getElementById("zbHandRight").className = "px-3 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]";
+    document.getElementById("zbHandLeft").className = "px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)]";
+    renderZoneBlockingCanvas();
+  });
+  document.getElementById("zbHandLeft")?.addEventListener("click", () => {
+    pbState.zbHand = "left";
+    document.getElementById("zbHandLeft").className = "px-3 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]";
+    document.getElementById("zbHandRight").className = "px-3 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)]";
+    renderZoneBlockingCanvas();
+  });
+
+  // Coach Whiteboard -> Save Directly into Team Playbook
+  document.getElementById("wbSavePlaybookBtn")?.addEventListener("click", async () => {
+    const frames = compileActionsToFrames();
+    if (!frames.length) return showToast("Draw at least one movement or pass first.");
+    const tradName = document.getElementById("studioTitle").value.trim() || "Coach Play";
+    const callName = prompt("Enter your Team Call Name for the Playbook (e.g. 'Blue Thunder', 'Split-2'):", tradName.split(":")[0]) || "Team Call";
+    const steps = frames.map((f, idx) => ({
+      title: `Step ${idx + 1}: ${f.label}`,
+      description: f.note || (idx === 0 ? "Initial formation setup." : `Execute ${f.label}.`),
+      ballHolder: f.ballHolder,
+      offense: f.offense,
+      defense: f.defense
+    }));
+    try {
+      const res = await fetch("/api/playbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          traditionalName: tradName,
+          teamCallName: callName.trim(),
+          category: document.getElementById("studioCategory").value,
+          side: document.getElementById("wbPlaySide").value,
+          formation: document.getElementById("wbFormationSelect")?.value || "3-3",
+          overallDescription: `Coach-authored play ("${callName.trim()}") with ${steps.length} animated beats.`,
+          whenToUse: "Use in game situations matching this formation and shot-clock window.",
+          bestAgainst: "Opposing defenses that over-commit or lose weak-side spacing.",
+          steps
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save to Playbook");
+      pbState.loaded = false;
+      pbState.activePlayId = data.play.id;
+      switchTab("playbook");
+      showToast(`Saved "${callName.trim()}" to Team Playbook!`);
+    } catch (err) {
+      showToast(`Save failed: ${err.message}`);
+    }
   });
 
   // ---------- LIGHT / DARK MODE THEME CONTROLLER ----------

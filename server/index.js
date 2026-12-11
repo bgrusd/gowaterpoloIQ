@@ -667,6 +667,52 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { ok: true, team });
       }
 
+      // ---------- TEAM PLAYBOOK & TECHNIQUES API (PLAYER VIEW + COACH ADD/RENAME) ----------
+      if (req.method === "GET" && p === "/api/playbook") {
+        return sendJson(res, 200, {
+          plays: db.data.playbookPlays || [],
+          techniques: db.data.techniques || []
+        });
+      }
+
+      if (req.method === "POST" && p === "/api/playbook") {
+        const body = await readJsonBody(req);
+        if (!Array.isArray(db.data.playbookPlays)) db.data.playbookPlays = [];
+        const newPlay = {
+          id: body.id || `pb-coach-${Date.now()}`,
+          traditionalName: String(body.traditionalName || body.title || "Coach Play").trim(),
+          teamCallName: String(body.teamCallName || "Team Call").trim(),
+          category: String(body.category || "half-court"),
+          side: body.side === "defense" ? "defense" : "offense",
+          formation: String(body.formation || "3-3"),
+          overallDescription: String(body.overallDescription || "Custom play created on the Coach Whiteboard.").trim(),
+          whenToUse: String(body.whenToUse || "Use in game situations matching this formation and shot-clock window.").trim(),
+          bestAgainst: String(body.bestAgainst || "Opposing defenses that over-commit or lose weak-side spacing.").trim(),
+          steps: Array.isArray(body.steps) && body.steps.length ? body.steps : [],
+          positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
+          isCoachCustom: true,
+          createdAt: Date.now()
+        };
+        db.data.playbookPlays.unshift(newPlay);
+        db.save();
+        return sendJson(res, 201, { play: newPlay });
+      }
+
+      const pbMatch = p.match(/^\/api\/playbook\/([^/]+)$/);
+      if (pbMatch && req.method === "PATCH") {
+        const playId = decodeURIComponent(pbMatch[1]);
+        const body = await readJsonBody(req);
+        const play = (db.data.playbookPlays || []).find(x => x.id === playId);
+        if (!play) return sendJson(res, 404, { error: "Playbook entry not found." });
+        if (typeof body.teamCallName === "string") play.teamCallName = body.teamCallName.trim();
+        if (typeof body.traditionalName === "string" && body.traditionalName.trim()) play.traditionalName = body.traditionalName.trim();
+        if (typeof body.overallDescription === "string") play.overallDescription = body.overallDescription.trim();
+        if (typeof body.whenToUse === "string") play.whenToUse = body.whenToUse.trim();
+        if (typeof body.bestAgainst === "string") play.bestAgainst = body.bestAgainst.trim();
+        db.save();
+        return sendJson(res, 200, { play });
+      }
+
       // ---------- COACH WHITEBOARD: VOICE/TEXT-TO-PLAY GEMINI GENERATOR ----------
       if (req.method === "POST" && p === "/api/coach/text-to-play") {
         const body = await readJsonBody(req);
