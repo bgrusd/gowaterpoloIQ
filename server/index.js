@@ -23,6 +23,7 @@ import {
   deepAnalyzePlayClip,
   reviewWhiteboardPlayWithGemini,
   buildWhiteboardPlayFromText,
+  convertSketchImageToPlay,
   gradeRationaleWithGemini
 } from "./services/geminiVideoService.js";
 import {
@@ -1001,6 +1002,35 @@ Return ONLY valid JSON with keys:
         if (typeof body.bestAgainst === "string") play.bestAgainst = body.bestAgainst.trim();
         db.save();
         return sendJson(res, 200, { play });
+      }
+
+      // ---------- COACH QUICK GREASE-PEN SKETCH -> FORMALIZED ANIMATED PLAY (GEMINI VISION) ----------
+      if (req.method === "POST" && p === "/api/coach/sketch-to-play") {
+        const body = await readJsonBody(req);
+        try {
+          const converted = await convertSketchImageToPlay({
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            imageBase64: body.imageBase64 || "",
+            formation: String(body.formation || "6-on-5 (4-2)"),
+            title: String(body.title || "Timeout Sketch Play"),
+            players: Array.isArray(body.players) ? body.players : []
+          });
+          // Store original grease-pen sketch snapshot in DB for coach history
+          if (!Array.isArray(db.data.savedSketches)) db.data.savedSketches = [];
+          db.data.savedSketches.unshift({
+            id: `sk-${Date.now()}`,
+            title: converted.title,
+            formation: converted.formation,
+            createdAt: Date.now()
+          });
+          if (db.data.savedSketches.length > 30) db.data.savedSketches.length = 30;
+          db.save();
+          return sendJson(res, 200, converted);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
       }
 
       // ---------- COACH WHITEBOARD: VOICE/TEXT-TO-PLAY GEMINI GENERATOR ----------

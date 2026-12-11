@@ -2404,9 +2404,197 @@
     if (r.ok) { await fetchDrills(); toast("Published to Play!"); switchView("play"); }
   });
 
-  // Coach Teams
-  $("coachTabWb").addEventListener("click", () => { $("coachWbPane").classList.remove("hidden"); $("coachTeamsPane").classList.add("hidden"); $("coachTabWb").classList.add("active"); $("coachTabTeams").classList.remove("active"); renderWbCanvas(); });
-  $("coachTabTeams").addEventListener("click", () => { $("coachWbPane").classList.add("hidden"); $("coachTeamsPane").classList.remove("hidden"); $("coachTabTeams").classList.add("active"); $("coachTabWb").classList.remove("active"); loadTeams(); });
+  // Coach Sub-Tabs (Quick Grease-Pen Board | Animated Studio | My Teams)
+  function switchCoachSub(sub) {
+    $("coachQuickPane")?.classList.toggle("hidden", sub !== "quick");
+    $("coachWbPane")?.classList.toggle("hidden", sub !== "wb");
+    $("coachTeamsPane")?.classList.toggle("hidden", sub !== "teams");
+    $("coachTabQuick")?.classList.toggle("active", sub === "quick");
+    $("coachTabWb")?.classList.toggle("active", sub === "wb");
+    $("coachTabTeams")?.classList.toggle("active", sub === "teams");
+    if (sub === "quick") renderQbCanvas();
+    else if (sub === "wb") renderWbCanvas();
+    else if (sub === "teams") loadTeams();
+  }
+  $("coachTabQuick")?.addEventListener("click", () => switchCoachSub("quick"));
+  $("coachTabWb").addEventListener("click", () => switchCoachSub("wb"));
+  $("coachTabTeams").addEventListener("click", () => switchCoachSub("teams"));
+
+  // =========================================================================
+  // QUICK GREASE-PEN TIMEOUT WHITEBOARD (1-CLICK SETUPS + FREEHAND -> AI ANIM)
+  // =========================================================================
+  const qb = {
+    preset: "65-42",
+    color: "#00d4ff",
+    offense: [],
+    defense: [],
+    strokes: [],
+    liveStroke: null,
+    draggingCap: null
+  };
+
+  function loadQbPreset(key) {
+    qb.preset = key;
+    qb.strokes = [];
+    if (key === "65-42" || key === "56-def") {
+      qb.offense = [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:15}];
+      qb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:39,y:30},{id:"X3",num:"X3",x:63,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:49,y:16}];
+    } else if (key === "65-33") {
+      qb.offense = [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:71,y:36},{id:"O5",num:"5",x:85,y:17},{id:"O6",num:"6",x:50,y:16}];
+      qb.defense = [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:34,y:30},{id:"X3",num:"X3",x:50,y:22},{id:"X4",num:"X4",x:66,y:30},{id:"X5",num:"X5",x:74,y:18}];
+    } else if (key === "66") {
+      qb.offense = [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}];
+      qb.defense = [{id:"X1",num:"X1",x:21,y:22},{id:"X2",num:"X2",x:32,y:35},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:50,y:13.5}];
+    } else if (key === "76") {
+      qb.offense = [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:26,y:37},{id:"O5",num:"5",x:74,y:37},{id:"O6",num:"6",x:86,y:16},{id:"O7",num:"7",x:50,y:44}];
+      qb.defense = [{id:"X1",num:"X1",x:22,y:19},{id:"X2",num:"X2",x:35,y:30},{id:"X3",num:"X3",x:50,y:33},{id:"X4",num:"X4",x:65,y:30},{id:"X5",num:"X5",x:78,y:19},{id:"X6",num:"X6",x:50,y:15}];
+    } else {
+      qb.offense = []; qb.defense = [];
+    }
+    renderQbCanvas();
+  }
+
+  function renderQbCanvas() {
+    const c = $("qbCanvas");
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    const { w, h, dpr } = sizeCanvas(c, 0.64);
+    const pal = getPoolPalette();
+    const geom = drawPoolBase(ctx, w, h, dpr, pal);
+    const capR = Math.max(12, Math.min(16, geom.pw * 0.024));
+    ctx.save(); ctx.scale(dpr, dpr);
+
+    // Draw GK + caps
+    if (qb.preset !== "blank") {
+      ctx.beginPath(); ctx.arc(geom.toX(50), geom.toY(8.5), capR * 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("GK", geom.toX(50), geom.toY(8.5));
+    }
+    qb.defense.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = pal.defText; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(p.num, cx, cy);
+    });
+    qb.offense.forEach(p => {
+      const cx = geom.toX(p.x), cy = geom.toY(p.y);
+      ctx.beginPath(); ctx.arc(cx, cy, capR, 0, Math.PI * 2);
+      ctx.fillStyle = pal.offFill; ctx.fill(); ctx.strokeStyle = pal.offStroke; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.fillStyle = pal.offText; ctx.font = "900 12px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(p.num, cx, cy);
+    });
+
+    // Draw all freehand grease-pen strokes with smooth arrows
+    const allStrokes = qb.liveStroke ? [...qb.strokes, qb.liveStroke] : qb.strokes;
+    allStrokes.forEach(st => {
+      if (!st.pts || st.pts.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (st.color === "#facc15") ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(geom.toX(st.pts[0].x), geom.toY(st.pts[0].y));
+      for (let i = 1; i < st.pts.length; i++) ctx.lineTo(geom.toX(st.pts[i].x), geom.toY(st.pts[i].y));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (st.pts.length >= 3) {
+        const a = st.pts[st.pts.length - 2], b = st.pts[st.pts.length - 1];
+        drawArrow(ctx, geom.toX(a.x), geom.toY(a.y), geom.toX(b.x), geom.toY(b.y), st.color, false);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  function qbPt(e) {
+    const r = $("qbCanvas").getBoundingClientRect();
+    const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    return { sx, sy, lx: Math.max(6, Math.min(94, ((sx - padX) / pw) * 100)), ly: Math.max(5, Math.min(62, ((sy - padY) / ph) * 68)) };
+  }
+
+  $("qbCanvas")?.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const pt = qbPt(e);
+    qb.liveStroke = { color: qb.color, pts: [{ x: +pt.lx.toFixed(1), y: +pt.ly.toFixed(1) }] };
+    $("qbCanvas").setPointerCapture?.(e.pointerId);
+    renderQbCanvas();
+  });
+  $("qbCanvas")?.addEventListener("pointermove", (e) => {
+    if (!qb.liveStroke) return;
+    const pt = qbPt(e);
+    const last = qb.liveStroke.pts[qb.liveStroke.pts.length - 1];
+    if (Math.hypot(pt.lx - last.x, pt.ly - last.y) >= 1.2) {
+      qb.liveStroke.pts.push({ x: +pt.lx.toFixed(1), y: +pt.ly.toFixed(1) });
+      renderQbCanvas();
+    }
+  });
+  $("qbCanvas")?.addEventListener("pointerup", () => {
+    if (!qb.liveStroke) return;
+    if (qb.liveStroke.pts.length >= 2) qb.strokes.push(qb.liveStroke);
+    qb.liveStroke = null;
+    renderQbCanvas();
+  });
+
+  document.querySelectorAll(".qb-preset-btn").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".qb-preset-btn").forEach(x => x.className = x === b ? "btn-3d sm primary qb-preset-btn" : "btn-3d sm ghost qb-preset-btn");
+    loadQbPreset(b.getAttribute("data-qb-preset"));
+  }));
+  document.querySelectorAll(".qb-color-btn").forEach(b => b.addEventListener("click", () => {
+    qb.color = b.getAttribute("data-qb-color");
+    document.querySelectorAll(".qb-color-btn").forEach(x => x.className = x === b ? "btn-3d sm primary qb-color-btn" : "btn-3d sm ghost qb-color-btn");
+  }));
+  $("qbUndoBtn")?.addEventListener("click", () => { qb.strokes.pop(); renderQbCanvas(); });
+  $("qbWipeBtn")?.addEventListener("click", () => { qb.strokes = []; renderQbCanvas(); });
+
+  $("qbConvertAiBtn")?.addEventListener("click", async () => {
+    const c = $("qbCanvas");
+    if (!c) return;
+    const imageBase64 = c.toDataURL("image/png");
+    try {
+      const converted = await runGemini({
+        title: "Converting Grease-Pen Sketch",
+        sub: "Gemini Vision is turning your timeout drawing into an animated play...",
+        eta: "Est. ~10–18s",
+        targetView: "coach",
+        fn: async () => {
+          const r = await fetch("/api/coach/sketch-to-play", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              imageBase64,
+              formation: qb.preset,
+              title: `Timeout Play (${qb.preset})`,
+              players: [...qb.offense, ...qb.defense]
+            })
+          });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j;
+        }
+      });
+      pushWbHistory();
+      app.wb.offense = converted.offense || qb.offense;
+      app.wb.defense = converted.defense || qb.defense;
+      app.wb.ballHolder = converted.initialBallHolder || "O1";
+      app.wb.actions = converted.actions || [];
+      app.wb.stepCount = Math.max(3, ...app.wb.actions.map(a => a.beat || 1));
+      $("wbTitleInput").value = converted.title || "Timeout Play";
+      switchCoachSub("wb");
+      renderWbSteps();
+      renderWbCanvas();
+      toast(`Converted sketch to "${converted.title}" (${app.wb.actions.length} animated actions)!`);
+      setTimeout(() => $("wbAnimateBtn")?.click(), 250);
+    } catch (err) {
+      toast(err.message || "Could not convert sketch.");
+    }
+  });
+
+  loadQbPreset("65-42");
 
   async function loadTeams() {
     try {

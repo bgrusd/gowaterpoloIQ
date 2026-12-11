@@ -452,7 +452,8 @@
     <section id="view-coach" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div class="seg-control">
-          <button id="coachTabWb" type="button" class="seg-btn active">Whiteboard</button>
+          <button id="coachTabQuick" type="button" class="seg-btn">Quick Board</button>
+          <button id="coachTabWb" type="button" class="seg-btn active">Animated Studio</button>
           <button id="coachTabTeams" type="button" class="seg-btn">My Teams</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -462,6 +463,41 @@
           </button>
           <button id="wbSavePbBtn" type="button" class="btn-3d sm ghost">Save to Playbook</button>
           <button id="wbPublishBtn" type="button" class="btn-3d sm primary">Publish to Play</button>
+        </div>
+      </div>
+
+      <!-- Coach Quick Grease-Pen Board (Real-Time Game Timeout Clipboard -> AI Convert!) -->
+      <div id="coachQuickPane" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <!-- 1-Click Standard Setups -->
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button type="button" data-qb-preset="65-42" class="btn-3d sm primary qb-preset-btn">6-on-5 (4-2)</button>
+          <button type="button" data-qb-preset="65-33" class="btn-3d sm ghost qb-preset-btn">6-on-5 (3-3)</button>
+          <button type="button" data-qb-preset="66" class="btn-3d sm ghost qb-preset-btn">6-on-6</button>
+          <button type="button" data-qb-preset="56-def" class="btn-3d sm ghost qb-preset-btn">5-on-6 Def</button>
+          <button type="button" data-qb-preset="76" class="btn-3d sm ghost qb-preset-btn">7-on-6</button>
+          <button type="button" data-qb-preset="blank" class="btn-3d sm ghost qb-preset-btn">Blank Pool</button>
+        </div>
+
+        <div class="pool-stage" style="position:relative;">
+          <div class="pool-hud-top">
+            <span id="qbStatusChip" class="pool-chip">Timeout Grease-Pen Board · Draw freely with finger or Apple Pencil</span>
+          </div>
+          <canvas id="qbCanvas" class="pool-canvas" style="touch-action:none;cursor:crosshair;"></canvas>
+        </div>
+
+        <!-- Grease-Pen Marker Colors + Wipe + AI Convert -->
+        <div class="wb-dock" style="justify-content:space-between;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" data-qb-color="#00d4ff" class="btn-3d sm primary qb-color-btn" style="border-bottom-color:#0095ba;">Cyan · Swim</button>
+            <button type="button" data-qb-color="#facc15" class="btn-3d sm ghost qb-color-btn" style="color:#facc15;">Gold · Ball</button>
+            <button type="button" data-qb-color="#ff5a5f" class="btn-3d sm ghost qb-color-btn" style="color:#ff5a5f;">Red · Defense</button>
+            <button type="button" data-qb-color="#ffffff" class="btn-3d sm ghost qb-color-btn">White · Notes</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="qbUndoBtn" type="button" class="btn-3d sm ghost">Undo Stroke</button>
+            <button id="qbWipeBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Wipe Board</button>
+            <button id="qbConvertAiBtn" type="button" class="btn-3d sm success">Save &amp; Convert to Animated Play (AI)</button>
+          </div>
         </div>
       </div>
 

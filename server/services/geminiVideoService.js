@@ -1034,6 +1034,82 @@ Return STRICT JSON (no markdown fences):
 }
 
 /**
+ * Converts a Coach's real-time grease-pen whiteboard PNG sketch (base64 data URL)
+ * into a formalized, multi-step animated play using Gemini Multimodal Vision!
+ */
+export async function convertSketchImageToPlay({ apiKey, model = DEFAULT_GEMINI_MODEL, projectId = "", imageBase64, formation = "6-on-5 (4-2)", title = "Timeout Play", players = [] }) {
+  const key = resolveGeminiApiKey(apiKey);
+  if (!key) throw new Error("GEMINI_API_KEY is not configured.");
+  const cleanB64 = String(imageBase64 || "").replace(/^data:image\/\w+;base64,/, "").trim();
+  if (!cleanB64) throw new Error("Whiteboard sketch image is required.");
+
+  const prompt = `
+You are an Olympic water polo coach & tactical animator.
+Look at this coach's hand-drawn timeout whiteboard sketch (formation: ${formation}, title: "${title}").
+Color legend on the sketch:
+- Cyan strokes = player swim / drive paths
+- Gold / Yellow strokes = ball passes, skips, lobs, or shots
+- Red strokes = defensive rotations or blocks
+- White strokes = coaching callouts / arrows
+
+Convert the hand-drawn sketch into a clean, formalized multi-step animated play on our 2D pool coordinate system (x: 10..90, goal at x=50, y: 12..55).
+Use standard USA Water Polo numbering:
+- 6-on-5 (4-2): O1=Left Wing, O2=Near Left Post, O3=Far Right Post, O4=Left Flat, O5=Right Flat, O6=Right Wing; X1..X5 defense.
+- 6-on-6 (3-3): O1=Left Wing, O2=Left Flat, O3=Point, O4=Right Flat, O5=Right Wing, O6=2m Center; X1..X6 defense.
+
+Return STRICT JSON (no markdown fences):
+{
+  "title": "Descriptive play name",
+  "formation": "${formation}",
+  "initialBallHolder": "O4",
+  "coachingNote": "2-sentence explanation of what the coach drew and why it works.",
+  "offense": [{ "id": "O1", "num": "1", "x": 14, "y": 15 }],
+  "defense": [{ "id": "X1", "num": "X1", "x": 22, "y": 18 }],
+  "actions": [
+    { "id": "a1", "beat": 1, "kind": "move | pass | shot", "actorId": "O4", "toId": "O5 | GOAL | null", "passType": "dry | wet | skip | lob | shot | null", "points": [{ "x": 33, "y": 36 }, { "x": 66, "y": 36 }] }
+  ]
+}
+`.trim();
+
+  const res = await callGeminiGenerateContent({
+    apiKey: key,
+    model,
+    projectId,
+    payload: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: "image/png", data: cleanB64 } },
+            { text: prompt }
+          ]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 8192
+      }
+    }
+  });
+
+  const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+    .replace(/```json|```/g, "")
+    .trim();
+  if (!rawText) throw new Error("Gemini returned an empty response for the sketch.");
+  const parsed = JSON.parse(rawText);
+  return {
+    title: String(parsed.title || title),
+    formation: String(parsed.formation || formation),
+    initialBallHolder: String(parsed.initialBallHolder || "O1"),
+    coachingNote: String(parsed.coachingNote || "Converted from coach's timeout grease-pen sketch."),
+    offense: sanitizePlayerList(parsed.offense, "O") || players.filter(p => String(p.id).startsWith("O")),
+    defense: sanitizePlayerList(parsed.defense, "X") || players.filter(p => String(p.id).startsWith("X")),
+    actions: Array.isArray(parsed.actions) ? parsed.actions : [],
+    modelUsed: model
+  };
+}
+
+/**
  * Reviews a Coach Whiteboard play (drawn player paths, Beat sequence, pass types:
  * dry/wet-set/skip/lob/shot) using Gemini and returns tactical suggestions & pause recommendations.
  */
