@@ -52,7 +52,7 @@
     sfx: localStorage.getItem(KEYS.sfx) !== "0",
     gamify: { xp: 0, streak: 0, bestStreak: 0 },
     token: "",
-    pb: { loaded: false, plays: [], techniques: [], situations: [], glossary: [], gamePlans: [], studyLog: {}, activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true, zbShowOutlets: true, sitCat: "all" },
+    pb: { loaded: false, plays: [], techniques: [], situations: [], glossary: [], gamePlans: [], strategies: [], studyLog: {}, activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true, zbShowOutlets: true, sitCat: "all", stratFocus: "all", stratSearch: "" },
     lb: { mode: "correct", category: "all" },
     film: { timeline: null, activeIdx: 0 },
     wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null, showRoster: false, rosterMap: {}, dropPreview: null, draggingRosterPlayer: null },
@@ -864,6 +864,7 @@
         app.pb.situations = data.situations || [];
         app.pb.glossary = data.glossary || [];
         app.pb.gamePlans = data.gamePlans || [];
+        app.pb.strategies = data.strategies || [];
         app.pb.studyLog = data.studyLog || {};
         app.pb.loaded = true;
       } catch (_) {}
@@ -878,6 +879,7 @@
     renderGamePlans();
     renderSituations();
     renderGlossary();
+    renderStrategies();
   }
 
   function getFilteredPbPlays() {
@@ -1068,6 +1070,7 @@
     }));
     renderPbPositions();
     renderPbCanvas();
+    renderPbPlayLinks(play);
   }
 
   function renderPbPositions() {
@@ -1293,11 +1296,12 @@
     `).join("");
   }
 
-  // Unified 5-Tab Playbook Navigation + New Interactive Modules
+  // Unified 6-Tab Playbook Navigation + Matchup Strategy & Interactive Modules
   function setPbSubTab(tab) {
     if (tab !== "plays") stopPbAnim();
     const paneMap = {
       plays: "pbPlaysPane",
+      strategy: "pbStrategyPane",
       zone: "pbZonePane",
       plans: "pbPlansPane",
       situations: "pbSituationsPane",
@@ -1305,6 +1309,7 @@
     };
     const btnMap = {
       plays: "pbTabPlays",
+      strategy: "pbTabStrategy",
       zone: "pbTabZone",
       plans: "pbTabPlans",
       situations: "pbTabSituations",
@@ -1315,12 +1320,14 @@
       $(btnMap[k])?.classList.toggle("active", k === tab);
     });
     if (tab === "plays") renderPbCanvas();
+    if (tab === "strategy") renderStrategies();
     if (tab === "zone") renderZbCanvas();
     if (tab === "plans") renderGamePlans();
     if (tab === "situations") renderSituations();
     if (tab === "glossary") renderGlossary();
   }
   $("pbTabPlays")?.addEventListener("click", () => setPbSubTab("plays"));
+  $("pbTabStrategy")?.addEventListener("click", () => setPbSubTab("strategy"));
   $("pbTabZone")?.addEventListener("click", () => setPbSubTab("zone"));
   $("pbTabPlans")?.addEventListener("click", () => setPbSubTab("plans"));
   $("pbTabSituations")?.addEventListener("click", () => setPbSubTab("situations"));
@@ -1522,14 +1529,7 @@
       `;
     }).join("");
     listEl.querySelectorAll("[data-jump-play]").forEach(b => b.addEventListener("click", () => {
-      app.pb.scope = "all"; app.pb.cat = "all"; app.pb.search = "";
-      if ($("pbCatFilter")) $("pbCatFilter").value = "all";
-      if ($("pbSearchInput")) $("pbSearchInput").value = "";
-      app.pb.activeId = b.getAttribute("data-jump-play");
-      app.pb.stepIdx = 0;
-      setPbSubTab("plays");
-      renderPbStrip();
-      renderPbActive();
+      jumpToPlaybookPlay(b.getAttribute("data-jump-play"));
     }));
     listEl.querySelectorAll("[data-del-gp]").forEach(b => b.addEventListener("click", async () => {
       const id = b.getAttribute("data-del-gp");
@@ -1539,19 +1539,294 @@
     }));
   }
 
+  function jumpToPlaybookPlay(playId) {
+    if (!playId) return;
+    app.pb.scope = "all"; app.pb.cat = "all"; app.pb.search = "";
+    if ($("pbCatFilter")) $("pbCatFilter").value = "all";
+    if ($("pbSearchInput")) $("pbSearchInput").value = "";
+    document.querySelectorAll(".pb-scope-btn").forEach(x => x.classList.toggle("active", x.getAttribute("data-pb-scope") === "all"));
+    app.pb.activeId = playId;
+    app.pb.stepIdx = 0;
+    app.pb.highlightId = null;
+    setPbSubTab("plays");
+    renderPbStrip();
+    renderPbActive();
+    $("pbPlaysPane")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderGpPlayChecklist(precheckedIds = []) {
+    if (!$("gpPlayChecklist")) return;
+    const set = new Set(precheckedIds || []);
+    $("gpPlayChecklist").innerHTML = (app.pb.plays || []).map(p => `
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--border);font-size:12px;font-weight:800;cursor:pointer;">
+        <input type="checkbox" class="gp-play-chk" value="${esc(p.id)}" ${set.has(p.id) ? "checked" : ""} />
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.teamCallName)} — ${esc(p.traditionalName)}</span>
+      </label>
+    `).join("");
+  }
+
+  function renderPbPlayLinks(play) {
+    const box = $("pbPlayLinksBox");
+    if (!box || !play) return;
+    const strats = (app.pb.strategies || []).filter(s =>
+      (s.defensiveStrategy?.playIds || []).includes(play.id) ||
+      (s.offensiveStrategy?.playIds || []).includes(play.id)
+    );
+    if (!strats.length) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    const paired = [];
+    const seen = new Set([play.id]);
+    strats.forEach(s => {
+      const inOff = (s.offensiveStrategy?.playIds || []).includes(play.id);
+      const inDef = (s.defensiveStrategy?.playIds || []).includes(play.id);
+      if (inOff) {
+        (s.defensiveStrategy?.playIds || []).forEach(id => {
+          if (!seen.has(id)) { seen.add(id); paired.push({ id, sideTag: "def" }); }
+        });
+      }
+      if (inDef) {
+        (s.offensiveStrategy?.playIds || []).forEach(id => {
+          if (!seen.has(id)) { seen.add(id); paired.push({ id, sideTag: "off" }); }
+        });
+      }
+    });
+    const pairedPlays = paired
+      .map(item => ({ sideTag: item.sideTag, play: (app.pb.plays || []).find(p => p.id === item.id) }))
+      .filter(x => Boolean(x.play))
+      .slice(0, 6);
+
+    box.innerHTML = `
+      <div>
+        <div class="pb-link-section-lbl" style="margin-bottom:6px;">Matchup Strategies Using This Play</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          ${strats.map(s => `
+            <button type="button" data-open-strat="${esc(s.id)}" class="pb-play-link-chip">
+              <span class="pb-play-link-tag ${s.focus === "defense" ? "def" : "off"}">${s.focus === "defense" ? "Defense" : s.focus === "offense" ? "Offense" : "Special"}</span>
+              <span>${esc(s.opponentTrait)}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      ${pairedPlays.length ? `
+        <div style="padding-top:6px;border-top:1px solid var(--border);">
+          <div class="pb-link-section-lbl" style="margin-bottom:6px;">Counter &amp; Paired Plays (Offense &harr; Defense)</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${pairedPlays.map(item => `
+              <button type="button" data-link-jump="${esc(item.play.id)}" class="pb-play-link-chip">
+                <span class="pb-play-link-tag ${item.sideTag}">${item.sideTag === "def" ? "DEF" : "OFF"}</span>
+                <span>${esc(item.play.teamCallName || item.play.traditionalName)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `;
+    box.classList.remove("hidden");
+
+    box.querySelectorAll("[data-open-strat]").forEach(b => b.addEventListener("click", () => {
+      const sid = b.getAttribute("data-open-strat");
+      app.pb.stratFocus = "all";
+      app.pb.stratSearch = "";
+      if ($("pbStratSearch")) $("pbStratSearch").value = "";
+      document.querySelectorAll(".pb-strat-flt-btn").forEach(btn => {
+        btn.className = btn.getAttribute("data-strat-flt") === "all" ? "btn-3d sm primary pb-strat-flt-btn" : "btn-3d sm ghost pb-strat-flt-btn";
+      });
+      setPbSubTab("strategy");
+      setTimeout(() => {
+        document.querySelector(`[data-strat-card="${sid}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 60);
+    }));
+    box.querySelectorAll("[data-link-jump]").forEach(b => b.addEventListener("click", () => {
+      jumpToPlaybookPlay(b.getAttribute("data-link-jump"));
+    }));
+  }
+
+  function renderStrategies() {
+    const box = $("pbStrategyList");
+    if (!box) return;
+    const q = (app.pb.stratSearch || "").trim().toLowerCase();
+    const list = (app.pb.strategies || []).filter(s => {
+      if (app.pb.stratFocus !== "all" && s.focus !== app.pb.stratFocus) return false;
+      if (!q) return true;
+      const playTitles = [...(s.defensiveStrategy?.playIds || []), ...(s.offensiveStrategy?.playIds || [])]
+        .map(id => {
+          const p = (app.pb.plays || []).find(x => x.id === id);
+          return p ? `${p.teamCallName} ${p.traditionalName}` : "";
+        }).join(" ");
+      const hay = `${s.opponentTrait} ${s.headline || ""} ${s.overview || ""} ${(s.defensiveStrategy?.keys || []).join(" ")} ${(s.offensiveStrategy?.keys || []).join(" ")} ${playTitles}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (!list.length) {
+      box.innerHTML = `<div class="card" style="color:var(--muted);font-weight:700;">No matchup strategies match that filter. Try switching to All or create a custom strategy above.</div>`;
+      return;
+    }
+
+    const renderPlayChips = (ids, sideTag) => {
+      const chips = (ids || []).map(id => {
+        const p = (app.pb.plays || []).find(x => x.id === id);
+        if (!p) return "";
+        return `
+          <button type="button" data-strat-jump="${esc(p.id)}" class="pb-play-link-chip">
+            <span class="pb-play-link-tag ${sideTag}">${esc(p.teamCallName || sideTag.toUpperCase())}</span>
+            <span>${esc(p.traditionalName)}</span>
+          </button>
+        `;
+      }).filter(Boolean).join("");
+      return chips || `<span style="font-size:12px;color:var(--muted);">No plays linked yet.</span>`;
+    };
+
+    box.innerHTML = list.map(s => {
+      const focusLabel = s.focus === "defense" ? "STOP OPPONENT" : s.focus === "offense" ? "BEAT THEIR DEFENSE" : "6-ON-5 & SPECIAL";
+      const focusCls = s.focus === "defense" ? "gold" : "primary";
+      return `
+        <div class="card" data-strat-card="${esc(s.id)}" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="hud-pill ${focusCls}" style="height:26px;font-size:11px;">${focusLabel}</span>
+                ${s.zoneScheme ? `<span style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;">Zone: ${esc(s.zoneScheme.replace(/-/g, " "))}</span>` : ""}
+              </div>
+              <h3 style="margin:0;font-size:19px;font-weight:900;">${esc(s.opponentTrait)}</h3>
+              ${s.headline ? `<div style="font-size:14px;font-weight:800;color:var(--primary);margin-top:2px;">${esc(s.headline)}</div>` : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${s.zoneScheme ? `<button type="button" data-strat-zone="${esc(s.zoneScheme)}" class="btn-3d sm ghost" style="min-height:34px;padding:4px 10px;font-size:12px;">Zone Lab</button>` : ""}
+              <button type="button" data-strat-to-gp="${esc(s.id)}" class="btn-3d sm primary" style="min-height:34px;padding:4px 12px;font-size:12px;">Send to Game Plan</button>
+              ${s.isCustom ? `<button type="button" data-del-strat="${esc(s.id)}" class="btn-3d sm ghost" style="color:var(--error);min-height:34px;padding:4px 10px;font-size:12px;">Delete</button>` : ""}
+            </div>
+          </div>
+          ${s.overview ? `<p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45;">${esc(s.overview)}</p>` : ""}
+
+          <div class="pb-strat-split">
+            <div class="pb-strat-box def">
+              <div style="font-size:12px;font-weight:900;color:#fbbf24;text-transform:uppercase;">Defense to Run · ${esc(s.defensiveStrategy?.label || "")}</div>
+              <ul style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px;line-height:1.4;">
+                ${(s.defensiveStrategy?.keys || []).map(k => `<li>${esc(k)}</li>`).join("")}
+              </ul>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                ${renderPlayChips(s.defensiveStrategy?.playIds, "def")}
+              </div>
+            </div>
+
+            <div class="pb-strat-box off">
+              <div style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;">Offense to Run · ${esc(s.offensiveStrategy?.label || "")}</div>
+              <ul style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px;line-height:1.4;">
+                ${(s.offensiveStrategy?.keys || []).map(k => `<li>${esc(k)}</li>`).join("")}
+              </ul>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                ${renderPlayChips(s.offensiveStrategy?.playIds, "off")}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll("[data-strat-jump]").forEach(b => b.addEventListener("click", () => {
+      jumpToPlaybookPlay(b.getAttribute("data-strat-jump"));
+    }));
+    box.querySelectorAll("[data-strat-zone]").forEach(b => b.addEventListener("click", () => {
+      const sch = b.getAttribute("data-strat-zone");
+      setPbSubTab("zone");
+      const btn = document.querySelector(`.zb-scheme-btn[data-zb-scheme="${sch}"]`);
+      if (btn) btn.click();
+    }));
+    box.querySelectorAll("[data-strat-to-gp]").forEach(b => b.addEventListener("click", () => {
+      const s = (app.pb.strategies || []).find(x => x.id === b.getAttribute("data-strat-to-gp"));
+      if (!s) return;
+      const allIds = [...new Set([...(s.defensiveStrategy?.playIds || []), ...(s.offensiveStrategy?.playIds || [])])];
+      setPbSubTab("plans");
+      $("pbPlanCreator")?.classList.remove("hidden");
+      if ($("gpTitleInput")) $("gpTitleInput").value = `Game Plan: vs. ${s.opponentTrait}`;
+      if ($("gpOppInput")) $("gpOppInput").value = s.opponentTrait;
+      const notes = [
+        `DEFENSE: ${(s.defensiveStrategy?.keys || []).join(" ")}`,
+        `OFFENSE: ${(s.offensiveStrategy?.keys || []).join(" ")}`
+      ].filter(Boolean).join("\n");
+      if ($("gpNotesInput")) $("gpNotesInput").value = notes;
+      renderGpPlayChecklist(allIds);
+      toast(`Loaded ${allIds.length} plays into new Game Plan!`);
+    }));
+    box.querySelectorAll("[data-del-strat]").forEach(b => b.addEventListener("click", async () => {
+      const id = b.getAttribute("data-del-strat");
+      const r = await fetch(`/api/playbook/strategies/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const j = await r.json();
+      if (r.ok) { app.pb.strategies = j.strategies || []; renderStrategies(); renderPbActive(); toast("Strategy removed."); }
+    }));
+  }
+
+  document.querySelectorAll(".pb-strat-flt-btn").forEach(btn => btn.addEventListener("click", () => {
+    app.pb.stratFocus = btn.getAttribute("data-strat-flt") || "all";
+    document.querySelectorAll(".pb-strat-flt-btn").forEach(b => b.className = b === btn ? "btn-3d sm primary pb-strat-flt-btn" : "btn-3d sm ghost pb-strat-flt-btn");
+    renderStrategies();
+  }));
+  $("pbStratSearch")?.addEventListener("input", (e) => {
+    app.pb.stratSearch = e.target.value || "";
+    renderStrategies();
+  });
+  $("pbNewStratToggleBtn")?.addEventListener("click", () => {
+    const cr = $("pbStratCreator");
+    if (!cr) return;
+    const willOpen = cr.classList.contains("hidden");
+    cr.classList.toggle("hidden");
+    if (willOpen) {
+      const fill = (el, sideFilter) => {
+        if (!el) return;
+        const list = (app.pb.plays || []).filter(p => p.side === sideFilter || /Special/i.test(p.category || ""));
+        el.innerHTML = list.map(p => `
+          <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" value="${esc(p.id)}" />
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.teamCallName)} — ${esc(p.traditionalName)}</span>
+          </label>
+        `).join("");
+      };
+      fill($("stDefPlayChecklist"), "defense");
+      fill($("stOffPlayChecklist"), "offense");
+    }
+  });
+  $("stCancelBtn")?.addEventListener("click", () => $("pbStratCreator")?.classList.add("hidden"));
+  $("stSaveBtn")?.addEventListener("click", async () => {
+    const opponentTrait = ($("stTraitInput")?.value || "").trim();
+    if (!opponentTrait) return toast("Enter the opponent strength or look first.");
+    const splitLines = (v) => String(v || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const defIds = Array.from(document.querySelectorAll("#stDefPlayChecklist input:checked")).map(x => x.value);
+    const offIds = Array.from(document.querySelectorAll("#stOffPlayChecklist input:checked")).map(x => x.value);
+    const r = await fetch("/api/playbook/strategies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        opponentTrait,
+        focus: $("stFocusSelect")?.value || "defense",
+        overview: ($("stOverviewInput")?.value || "").trim(),
+        defensiveStrategy: { label: "Defensive Plan", keys: splitLines($("stDefKeysInput")?.value), playIds: defIds },
+        offensiveStrategy: { label: "Offensive Counter", keys: splitLines($("stOffKeysInput")?.value), playIds: offIds }
+      })
+    });
+    const j = await r.json();
+    if (r.ok) {
+      app.pb.strategies = j.strategies || [];
+      $("pbStratCreator")?.classList.add("hidden");
+      if ($("stTraitInput")) $("stTraitInput").value = "";
+      if ($("stOverviewInput")) $("stOverviewInput").value = "";
+      if ($("stDefKeysInput")) $("stDefKeysInput").value = "";
+      if ($("stOffKeysInput")) $("stOffKeysInput").value = "";
+      renderStrategies();
+      renderPbActive();
+      toast("Matchup strategy saved!");
+    }
+  });
+
   $("pbNewPlanToggleBtn")?.addEventListener("click", () => {
     const cr = $("pbPlanCreator");
     if (!cr) return;
     const willOpen = cr.classList.contains("hidden");
     cr.classList.toggle("hidden");
-    if (willOpen && $("gpPlayChecklist")) {
-      $("gpPlayChecklist").innerHTML = (app.pb.plays || []).slice(0, 36).map(p => `
-        <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--border);font-size:12px;font-weight:800;cursor:pointer;">
-          <input type="checkbox" class="gp-play-chk" value="${esc(p.id)}" />
-          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.teamCallName)} — ${esc(p.traditionalName)}</span>
-        </label>
-      `).join("");
-    }
+    if (willOpen) renderGpPlayChecklist();
   });
   $("gpCancelBtn")?.addEventListener("click", () => $("pbPlanCreator")?.classList.add("hidden"));
   $("gpSaveBtn")?.addEventListener("click", async () => {

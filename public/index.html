@@ -166,6 +166,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div class="seg-control" style="overflow-x:auto;max-width:100%;">
           <button id="pbTabPlays" type="button" class="seg-btn active" style="white-space:nowrap;">Plays</button>
+          <button id="pbTabStrategy" type="button" class="seg-btn" style="white-space:nowrap;">Strategy</button>
           <button id="pbTabZone" type="button" class="seg-btn" style="white-space:nowrap;">Zone &amp; Goalie</button>
           <button id="pbTabPlans" type="button" class="seg-btn" style="white-space:nowrap;">Game Plans</button>
           <button id="pbTabSituations" type="button" class="seg-btn" style="white-space:nowrap;">Situations</button>
@@ -279,6 +280,7 @@
                 <p id="pbBestText" style="margin:0;font-size:14px;color:var(--muted);"></p>
               </div>
             </div>
+            <div id="pbPlayLinksBox" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);"></div>
             <div>
               <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
                 <label for="pbNoteInput" style="font-size:14px;font-weight:900;">My Personal Notes</label>
@@ -300,6 +302,65 @@
             <div id="pbPosDetail" style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--primary);"></div>
           </div>
         </div>
+      </div>
+
+      <!-- Matchup Strategy Matrix (Offense <-> Defense Links & Counterplay) Sub-View -->
+      <div id="pbStrategyPane" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;">Offense &amp; Defense Counterplay</div>
+              <h2 style="margin:0;font-size:20px;font-weight:900;">Matchup Strategy &amp; Counterplay</h2>
+              <div style="font-size:13px;color:var(--muted);font-weight:700;margin-top:2px;">Pick what you're facing to see defensive adjustments, offensive counters, and linked plays.</div>
+            </div>
+            <button id="pbNewStratToggleBtn" type="button" class="btn-3d sm primary">+ Custom Strategy</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" data-strat-flt="all" class="btn-3d sm primary pb-strat-flt-btn">All</button>
+              <button type="button" data-strat-flt="defense" class="btn-3d sm ghost pb-strat-flt-btn">Stop Opponent</button>
+              <button type="button" data-strat-flt="offense" class="btn-3d sm ghost pb-strat-flt-btn">Beat Their Defense</button>
+              <button type="button" data-strat-flt="special" class="btn-3d sm ghost pb-strat-flt-btn">6-on-5 &amp; Special</button>
+            </div>
+            <input id="pbStratSearch" type="search" placeholder="Search matchup (e.g. strong set, lefty, M-drop, press)..." class="film-filter-input" style="max-width:320px;" />
+          </div>
+        </div>
+
+        <div id="pbStratCreator" class="card hidden" style="display:flex;flex-direction:column;gap:10px;border-color:var(--primary);">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">
+            <label class="wb-field-lbl">Opponent Strength / Look<input id="stTraitInput" type="text" placeholder="e.g. Strong Left-Handed 4-5 Side" class="film-input" style="min-width:0;min-height:40px;" /></label>
+            <label class="wb-field-lbl">Focus
+              <select id="stFocusSelect" class="film-select" style="min-height:40px;">
+                <option value="defense">Stop Opponent (Defense First)</option>
+                <option value="offense">Beat Their Defense (Offense First)</option>
+                <option value="special">6-on-5 &amp; Special Situations</option>
+              </select>
+            </label>
+          </div>
+          <label class="wb-field-lbl">Game Plan Summary
+            <input id="stOverviewInput" type="text" placeholder="Short tactical headline for your squad..." class="film-input" style="min-width:0;min-height:40px;" />
+          </label>
+          <div class="pb-strat-split">
+            <div class="pb-strat-box def">
+              <div style="font-size:12px;font-weight:900;color:#fbbf24;text-transform:uppercase;">Defense to Run</div>
+              <textarea id="stDefKeysInput" rows="2" placeholder="One key adjustment per line..." class="film-input" style="min-width:0;padding:8px 10px;resize:vertical;"></textarea>
+              <div style="font-size:11px;font-weight:800;color:var(--muted);">Link Defensive Plays:</div>
+              <div id="stDefPlayChecklist" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;"></div>
+            </div>
+            <div class="pb-strat-box off">
+              <div style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;">Offense to Run</div>
+              <textarea id="stOffKeysInput" rows="2" placeholder="One offensive counter per line..." class="film-input" style="min-width:0;padding:8px 10px;resize:vertical;"></textarea>
+              <div style="font-size:11px;font-weight:800;color:var(--muted);">Link Offensive Plays:</div>
+              <div id="stOffPlayChecklist" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;"></div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button id="stCancelBtn" type="button" class="btn-3d sm ghost">Cancel</button>
+            <button id="stSaveBtn" type="button" class="btn-3d sm primary">Save Strategy</button>
+          </div>
+        </div>
+
+        <div id="pbStrategyList" class="pb-strat-grid"></div>
       </div>
 
       <!-- Zone Blocking & Techniques Sub-View -->

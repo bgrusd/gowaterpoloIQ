@@ -1092,3 +1092,85 @@ button, input, select, textarea {
   transform: translate(-50%, -120%);
   white-space: nowrap;
 }
+
+
+/* ==================== PLAYBOOK MATCHUP STRATEGY & PLAY LINKS ==================== */
+.pb-strat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pb-strat-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .pb-strat-split {
+    grid-template-columns: 1fr;
+  }
+}
+.pb-strat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+}
+.pb-strat-box.def {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.05);
+}
+.pb-strat-box.off {
+  border-color: rgba(0, 212, 255, 0.38);
+  background: rgba(0, 212, 255, 0.05);
+}
+.pb-play-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.pb-play-link-chip:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+.pb-play-link-tag {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
+.pb-play-link-tag.def {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+.pb-play-link-tag.off {
+  background: rgba(0, 212, 255, 0.18);
+  color: #38bdf8;
+}
+[data-theme="light"] .pb-play-link-tag.def {
+  color: #92400e;
+}
+[data-theme="light"] .pb-play-link-tag.off {
+  color: #0369a1;
+}
+.pb-link-section-lbl {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}

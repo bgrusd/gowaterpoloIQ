@@ -16,7 +16,8 @@ import { createDatabase, hydrateDrillWith2D } from "./db.js";
 import {
   TACTICAL_SITUATIONS,
   INITIAL_GLOSSARY_TERMS,
-  INITIAL_GAME_PLANS
+  INITIAL_GAME_PLANS,
+  INITIAL_MATCHUP_STRATEGIES
 } from "./playbooks/playbookExtras.js";
 import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeService.js";
 import {
@@ -997,6 +998,9 @@ export function createAppServer({ dbPath } = {}) {
       if (!db.data.playbookStudyLog || typeof db.data.playbookStudyLog !== "object") {
         db.data.playbookStudyLog = {};
       }
+      if (!Array.isArray(db.data.playbookStrategies)) {
+        db.data.playbookStrategies = INITIAL_MATCHUP_STRATEGIES.map(x => ({ ...x }));
+      }
 
       if (req.method === "GET" && p === "/api/playbook") {
         return sendJson(res, 200, {
@@ -1005,8 +1009,45 @@ export function createAppServer({ dbPath } = {}) {
           situations: TACTICAL_SITUATIONS,
           glossary: db.data.playbookGlossary || [],
           gamePlans: db.data.playbookGamePlans || [],
-          studyLog: db.data.playbookStudyLog || {}
+          studyLog: db.data.playbookStudyLog || {},
+          strategies: db.data.playbookStrategies || []
         });
+      }
+
+      if (req.method === "POST" && p === "/api/playbook/strategies") {
+        const body = await readJsonBody(req);
+        const opponentTrait = String(body.opponentTrait || "").trim();
+        if (!opponentTrait) return sendJson(res, 400, { error: "Opponent trait or look is required." });
+        const id = String(body.id || `strat-${Date.now()}`).trim();
+        const normSide = (raw, fallbackLabel) => ({
+          label: String(raw?.label || fallbackLabel).trim(),
+          keys: Array.isArray(raw?.keys) ? raw.keys.map(k => String(k || "").trim()).filter(Boolean) : [],
+          playIds: Array.isArray(raw?.playIds) ? raw.playIds.map(String) : []
+        });
+        const strategy = {
+          id,
+          focus: ["defense", "offense", "special"].includes(body.focus) ? body.focus : "defense",
+          opponentTrait,
+          headline: String(body.headline || opponentTrait).trim(),
+          overview: String(body.overview || "").trim(),
+          zoneScheme: String(body.zoneScheme || "m-drop").trim(),
+          defensiveStrategy: normSide(body.defensiveStrategy, "Defense to Run"),
+          offensiveStrategy: normSide(body.offensiveStrategy, "Offense to Run"),
+          isCustom: true,
+          createdAt: Date.now()
+        };
+        const idx = db.data.playbookStrategies.findIndex(s => s.id === id);
+        if (idx >= 0) db.data.playbookStrategies[idx] = strategy;
+        else db.data.playbookStrategies.unshift(strategy);
+        db.save();
+        return sendJson(res, 200, { ok: true, strategy, strategies: db.data.playbookStrategies });
+      }
+
+      if (req.method === "DELETE" && p.startsWith("/api/playbook/strategies/")) {
+        const id = decodeURIComponent(p.slice("/api/playbook/strategies/".length));
+        db.data.playbookStrategies = (db.data.playbookStrategies || []).filter(s => s.id !== id);
+        db.save();
+        return sendJson(res, 200, { ok: true, strategies: db.data.playbookStrategies });
       }
 
       if (req.method === "POST" && p === "/api/playbook/game-plans") {
