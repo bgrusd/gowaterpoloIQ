@@ -371,105 +371,128 @@
     </section>
 
     <!-- ==================== SCREEN 4: FILM (UNIFIED 1-BUTTON WATCH & LEARN) ==================== -->
-    <!-- ==================== SCREEN 4: FILM ROOM (CLEAN HUDL-STYLE SYNCED VIDEO + 2D) ==================== -->
+    <!-- ==================== SCREEN 4: FILM ROOM (2-VIEW: LIBRARY HOME -> FULL-FOCUS GAME VIEWER) ==================== -->
     <section id="view-film" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
-      <!-- Unified Top Film Bar -->
-      <div class="card film-topbar-card">
-        <div class="film-header-row">
-          <div>
-            <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.8px;">Film Room</div>
-            <h2 style="margin:2px 0 0;font-size:21px;font-weight:900;">Game Film &amp; Synced 2D Board</h2>
+
+      <!-- VIEW 4A: FILM LIBRARY HOME (THUMBNAIL GALLERY + SEARCH + FIND NEW ON YOUTUBE) -->
+      <div id="filmLibraryHome" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card film-topbar-card">
+          <div class="film-header-row">
+            <div>
+              <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.8px;">Film Room</div>
+              <h2 style="margin:2px 0 0;font-size:24px;font-weight:900;">Game Library</h2>
+            </div>
+            <button id="filmPasteUrlToggleBtn" type="button" class="btn-3d sm primary">+ Add YouTube Link</button>
+          </div>
+
+          <!-- Unified Library Filter + YouTube Search -->
+          <div class="film-input-row">
+            <input id="filmYtSearchInput" type="search" placeholder="Filter library or search new water polo games on YouTube..." class="film-input" />
+            <button id="filmYtSearchBtn" type="button" class="btn-3d sm ghost">Find on YouTube</button>
+          </div>
+
+          <!-- Collapsible Direct YouTube URL Drawer -->
+          <div id="filmUrlDrawer" class="hidden" style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+            <div class="film-input-row">
+              <input id="filmUrlInput" type="url" value="" placeholder="Paste a public YouTube water polo game URL..." class="film-input" />
+              <select id="filmDepthSelect" class="film-select">
+                <option value="full" selected>Full Game (4Q)</option>
+                <option value="quick">Quick Highlights</option>
+              </select>
+              <button id="analyzeFilmBtn" type="button" class="btn-3d sm primary">Analyze Game</button>
+            </div>
+          </div>
+
+          <div id="filmStatusMsg" class="hidden" style="padding:10px 14px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;font-weight:700;"></div>
+        </div>
+
+        <!-- YouTube Discovery Results (Shown when user searches YouTube) -->
+        <div id="filmYtResultsWrap" class="card hidden" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">YouTube Water Polo Results · Click Any Video to Analyze</span>
+            <button id="filmCloseYtResultsBtn" type="button" class="btn-3d sm ghost">Clear</button>
+          </div>
+          <div id="filmYtResults" class="film-gallery-grid"></div>
+        </div>
+
+        <!-- Saved Games Thumbnail Gallery -->
+        <div id="filmSharedWrap" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;">
+            <span id="filmLibraryCountLbl" style="font-size:12px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.7px;">Your Film Library</span>
+          </div>
+          <div id="filmSharedShelf" class="film-gallery-grid"></div>
+        </div>
+      </div>
+
+      <!-- VIEW 4B: FULL-FOCUS SIDE-BY-SIDE GAME VIEWER (OPENS WHEN YOU CLICK A GAME) -->
+      <div id="filmViewerStage" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+        <!-- Minimal Viewer Header -->
+        <div class="film-viewer-header">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+            <button id="filmBackToLibBtn" type="button" class="btn-3d sm ghost">&lsaquo; Library</button>
+            <div style="min-width:0;">
+              <h2 id="filmViewerTitle" style="margin:0;font-size:19px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Game Film</h2>
+              <div id="filmViewerSub" style="font-size:12px;font-weight:800;color:var(--muted);"></div>
+            </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button id="filmToggleLibraryBtn" type="button" class="btn-3d sm ghost">Game Library</button>
-            <button id="filmYtSearchToggleBtn" type="button" class="btn-3d sm ghost">Find Game</button>
+            <button id="filmMarkTimeBtn" type="button" class="btn-3d sm ghost">+ Analyze Timestamp</button>
+            <div id="filmReadyBar" class="hidden" style="display:inline-flex;align-items:center;gap:8px;">
+              <span id="filmReadyText" class="hidden"></span>
+              <button id="filmOpenTrainBtn" type="button" class="btn-3d sm success">Practice Drills</button>
+            </div>
           </div>
         </div>
 
-        <!-- Primary URL / Analyze Row -->
-        <div class="film-input-row">
-          <input id="filmUrlInput" type="url" value="https://www.youtube.com/watch?v=HiAXQ18yCQQ" placeholder="Paste any YouTube water polo game link..." class="film-input" />
-          <select id="filmDepthSelect" class="film-select">
-            <option value="full" selected>Full Game (4Q)</option>
-            <option value="quick">Quick Highlights</option>
-          </select>
-          <button id="analyzeFilmBtn" type="button" class="btn-3d sm primary">Open Film</button>
-        </div>
-
-        <!-- Collapsible In-App YouTube Search -->
-        <div id="filmYtSearchPanel" class="hidden" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid var(--border);">
-          <div class="film-input-row">
-            <input id="filmYtSearchInput" type="search" placeholder="Search YouTube water polo matches..." class="film-input" />
-            <button id="filmYtSearchBtn" type="button" class="btn-3d sm ghost">Search</button>
+        <!-- Equal 50/50 Synced Video + Animated 2D Board -->
+        <div class="film-stage-grid">
+          <div class="pool-stage film-stage-pane" style="background:#081223;">
+            <iframe id="filmYtFrame" style="width:100%;height:100%;border:0;display:block;" src="about:blank" allow="autoplay; encrypted-media" allowfullscreen></iframe>
           </div>
-          <div id="filmYtResults" class="hidden" style="display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;"></div>
-        </div>
-
-        <!-- Collapsible Game Library -->
-        <div id="filmSharedWrap" class="hidden" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid var(--border);">
-          <div style="font-size:12px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">Ready-to-Watch Games</div>
-          <div id="filmSharedShelf" class="film-library-grid"></div>
-        </div>
-
-        <div id="filmStatusMsg" class="hidden" style="padding:10px 14px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;font-weight:700;"></div>
-        <div id="filmReadyBar" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;background:var(--surface-2);border:1.5px solid var(--success);">
-          <span id="filmReadyText" style="font-size:14px;font-weight:800;">Interactive plays ready!</span>
-          <button id="filmOpenTrainBtn" type="button" class="btn-3d sm success">Practice in Play</button>
-        </div>
-      </div>
-
-      <!-- Equal 50/50 Synced Stage -->
-      <div class="film-stage-grid">
-        <div class="pool-stage film-stage-pane" style="background:#081223;">
-          <iframe id="filmYtFrame" style="width:100%;height:100%;border:0;display:block;" src="about:blank" allow="autoplay; encrypted-media" allowfullscreen></iframe>
-        </div>
-        <div class="pool-stage film-stage-pane">
-          <canvas id="filmBoardCanvas" class="pool-canvas" style="width:100%;height:100%;"></canvas>
-        </div>
-      </div>
-
-      <!-- Clean Transport + Play-by-Play Panel -->
-      <div id="filmCalloutBox" class="card hidden" style="display:flex;flex-direction:column;gap:14px;">
-        <!-- Centered Media Transport Row -->
-        <div class="film-transport-bar">
-          <div class="film-transport-nav">
-            <button id="filmPrevPlayBtn" type="button" class="btn-3d sm ghost">&lsaquo; Prev Play</button>
-            <span id="filmCounterLabel" class="film-counter-pill">1 / 1</span>
-            <button id="filmNextPlayBtn" type="button" class="btn-3d sm ghost">Next Play &rsaquo;</button>
-            <button id="filmReplay2dBtn" type="button" class="btn-3d sm ghost">Replay 2D</button>
-          </div>
-          <div class="film-action-group">
-            <button id="filmSaveToPbBtn" type="button" class="btn-3d sm primary">Save to Playbook</button>
-            <button id="filmRiffWbBtn" type="button" class="btn-3d sm ghost">Edit on Whiteboard</button>
+          <div class="pool-stage film-stage-pane">
+            <canvas id="filmBoardCanvas" class="pool-canvas" style="width:100%;height:100%;"></canvas>
           </div>
         </div>
 
-        <!-- Active Play Summary -->
-        <div class="film-active-summary">
-          <div id="filmCalloutMeta" style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;"></div>
-          <div id="filmCalloutText" style="font-size:16px;font-weight:800;line-height:1.4;"></div>
-        </div>
-
-        <!-- Filter Bar -->
-        <div class="film-filter-bar">
-          <div class="seg-control">
-            <button type="button" data-fq="all" class="seg-btn active film-q-btn">All</button>
-            <button type="button" data-fq="Q1" class="seg-btn film-q-btn">Q1</button>
-            <button type="button" data-fq="Q2" class="seg-btn film-q-btn">Q2</button>
-            <button type="button" data-fq="Q3" class="seg-btn film-q-btn">Q3</button>
-            <button type="button" data-fq="Q4" class="seg-btn film-q-btn">Q4</button>
+        <!-- Transport + Play-by-Play Panel -->
+        <div id="filmCalloutBox" class="card hidden" style="display:flex;flex-direction:column;gap:14px;">
+          <div class="film-transport-bar">
+            <div class="film-transport-nav">
+              <button id="filmPrevPlayBtn" type="button" class="btn-3d sm ghost">&lsaquo; Prev Play</button>
+              <span id="filmCounterLabel" class="film-counter-pill">1 / 1</span>
+              <button id="filmNextPlayBtn" type="button" class="btn-3d sm ghost">Next Play &rsaquo;</button>
+              <button id="filmReplay2dBtn" type="button" class="btn-3d sm ghost">Replay 2D</button>
+            </div>
+            <div class="film-action-group">
+              <button id="filmSaveToPbBtn" type="button" class="btn-3d sm primary">Save to Playbook</button>
+              <button id="filmRiffWbBtn" type="button" class="btn-3d sm ghost">Edit on Whiteboard</button>
+            </div>
           </div>
-          <div class="seg-control">
-            <button type="button" data-fo="all" class="seg-btn active film-o-btn">All</button>
-            <button type="button" data-fo="goal" class="seg-btn film-o-btn">Goals</button>
-            <button type="button" data-fo="6on5" class="seg-btn film-o-btn">6-on-5</button>
-            <button type="button" data-fo="stop" class="seg-btn film-o-btn">Stops</button>
-          </div>
-          <input id="filmPlaySearch" type="search" placeholder="Filter plays..." class="film-filter-input" />
-        </div>
 
-        <!-- Aligned Scrollable Play-by-Play List -->
-        <div id="filmMomentChips" class="film-play-list"></div>
+          <div class="film-active-summary">
+            <div id="filmCalloutMeta" style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;"></div>
+            <div id="filmCalloutText" style="font-size:16px;font-weight:800;line-height:1.4;"></div>
+          </div>
+
+          <div class="film-filter-bar">
+            <div class="seg-control">
+              <button type="button" data-fq="all" class="seg-btn active film-q-btn">All</button>
+              <button type="button" data-fq="Q1" class="seg-btn film-q-btn">Q1</button>
+              <button type="button" data-fq="Q2" class="seg-btn film-q-btn">Q2</button>
+              <button type="button" data-fq="Q3" class="seg-btn film-q-btn">Q3</button>
+              <button type="button" data-fq="Q4" class="seg-btn film-q-btn">Q4</button>
+            </div>
+            <div class="seg-control">
+              <button type="button" data-fo="all" class="seg-btn active film-o-btn">All</button>
+              <button type="button" data-fo="goal" class="seg-btn film-o-btn">Goals</button>
+              <button type="button" data-fo="6on5" class="seg-btn film-o-btn">6-on-5</button>
+              <button type="button" data-fo="stop" class="seg-btn film-o-btn">Stops</button>
+            </div>
+            <input id="filmPlaySearch" type="search" placeholder="Filter plays..." class="film-filter-input" />
+          </div>
+
+          <div id="filmMomentChips" class="film-play-list"></div>
+        </div>
       </div>
     </section>
 

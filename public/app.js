@@ -1572,26 +1572,100 @@
     filmAnimRaf = requestAnimationFrame(drawFrame);
   }
 
+  // 2-View Film Room Navigation (Library Home <-> Full-Focus Game Viewer)
+  function showFilmLibraryHome() {
+    if (filmAnimRaf) { cancelAnimationFrame(filmAnimRaf); filmAnimRaf = null; }
+    $("filmViewerStage")?.classList.add("hidden");
+    $("filmLibraryHome")?.classList.remove("hidden");
+    if ($("filmYtFrame")) $("filmYtFrame").src = "about:blank";
+  }
+  function showFilmViewer(data) {
+    $("filmLibraryHome")?.classList.add("hidden");
+    $("filmViewerStage")?.classList.remove("hidden");
+    if ($("filmViewerTitle")) $("filmViewerTitle").textContent = data.title || "Game Film";
+    if ($("filmViewerSub")) $("filmViewerSub").textContent = `${(data.keyframes || []).length} plays`;
+  }
+
+  $("filmBackToLibBtn")?.addEventListener("click", showFilmLibraryHome);
+  $("filmPasteUrlToggleBtn")?.addEventListener("click", () => {
+    $("filmUrlDrawer")?.classList.toggle("hidden");
+    if (!$("filmUrlDrawer")?.classList.contains("hidden")) $("filmUrlInput")?.focus();
+  });
+  $("filmCloseYtResultsBtn")?.addEventListener("click", () => {
+    $("filmYtResultsWrap")?.classList.add("hidden");
+  });
+
+  // Analyze any specific timestamp on-demand (great for amateur poolside film!)
+  $("filmMarkTimeBtn")?.addEventListener("click", async () => {
+    const data = app.film.timeline;
+    if (!data?.youtubeUrl) return;
+    const raw = prompt("Enter video timestamp to analyze (e.g. 8:29 or 14:05):", "5:00");
+    if (!raw) return;
+    let sec = 0;
+    if (raw.includes(":")) {
+      const [m, s] = raw.split(":").map(Number);
+      sec = (m || 0) * 60 + (s || 0);
+    } else {
+      sec = Number(raw) || 0;
+    }
+    if (!Number.isFinite(sec) || sec < 0) return toast("Invalid timestamp.");
+    try {
+      const play = await runGemini({
+        title: "Analyzing Play",
+        sub: `Scanning ${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")} in high detail...`,
+        eta: "Est. ~10s",
+        targetView: "film",
+        fn: async () => {
+          const r = await fetch("/api/ai/deep-analyze-play", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ youtubeUrl: data.youtubeUrl, tSec: sec })
+          });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          return j.play;
+        }
+      });
+      if (play) {
+        const entry = { ...play, quarter: play.quarter || "Q1", hdVerified: true };
+        data.keyframes.push(entry);
+        data.keyframes.sort((a, b) => a.tSec - b.tSec);
+        const newIdx = data.keyframes.indexOf(entry);
+        if ($("filmViewerSub")) $("filmViewerSub").textContent = `${data.keyframes.length} plays`;
+        selectFilmKeyframe(Math.max(0, newIdx));
+        toast("Play added and synced!");
+      }
+    } catch (err) {
+      toast(err.message || "Could not analyze timestamp.");
+    }
+  });
+
   // Embedded In-App YouTube Search
   async function runFilmYtSearch() {
     const q = ($("filmYtSearchInput")?.value || "").trim() || "NCAA water polo full game";
+    const wrap = $("filmYtResultsWrap");
     const box = $("filmYtResults");
     if (!box) return;
-    box.classList.remove("hidden");
-    box.innerHTML = `<div style="padding:10px;color:var(--muted);font-weight:700;">Searching YouTube for "${esc(q)}"...</div>`;
+    wrap?.classList.remove("hidden");
+    box.innerHTML = `<div style="padding:12px;color:var(--muted);font-weight:700;">Searching YouTube for "${esc(q)}"...</div>`;
     try {
       const r = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
       const j = await r.json();
       const vids = j.videos || [];
       if (!vids.length) {
-        box.innerHTML = `<div style="padding:10px;color:var(--muted);font-weight:700;">No public videos found. Try another search or paste a direct URL below.</div>`;
+        box.innerHTML = `<div style="padding:12px;color:var(--muted);font-weight:700;">No public videos found. Try another search or paste a YouTube link.</div>`;
         return;
       }
       box.innerHTML = vids.slice(0, 8).map(v => `
-        <button type="button" data-pick-yt="${esc(v.youtubeUrl)}" class="pb-card" style="flex:0 0 230px;padding:10px;display:flex;flex-direction:column;gap:6px;text-align:left;">
-          <img src="${esc(v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#000;" />
-          <div style="font-size:13px;font-weight:900;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(v.title)}</div>
-          <div style="font-size:11px;font-weight:800;color:var(--primary);">${esc(v.duration || "YouTube")} · Click to Analyze</div>
+        <button type="button" data-pick-yt="${esc(v.youtubeUrl)}" class="film-gallery-card">
+          <div class="film-gallery-thumb-wrap">
+            <img src="${esc(v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`)}" alt="" />
+            <span class="film-gallery-badge">${esc(v.duration || "YouTube")}</span>
+          </div>
+          <div class="film-gallery-body">
+            <div class="film-gallery-title">${esc(v.title)}</div>
+            <div class="film-gallery-sub">Click to analyze &amp; add to library</div>
+          </div>
         </button>
       `).join("");
       box.querySelectorAll("[data-pick-yt]").forEach(btn => btn.addEventListener("click", () => {
@@ -1599,43 +1673,48 @@
         $("analyzeFilmBtn").click();
       }));
     } catch (err) {
-      box.innerHTML = `<div style="padding:10px;color:var(--error);font-weight:700;">Search failed: ${esc(err.message)}</div>`;
+      box.innerHTML = `<div style="padding:12px;color:var(--error);font-weight:700;">Search failed: ${esc(err.message)}</div>`;
     }
   }
   $("filmYtSearchBtn")?.addEventListener("click", runFilmYtSearch);
   $("filmYtSearchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFilmYtSearch(); } });
+  $("filmYtSearchInput")?.addEventListener("input", () => renderFilmLibraryGrid());
 
-  $("filmToggleLibraryBtn")?.addEventListener("click", () => {
-    $("filmSharedWrap")?.classList.toggle("hidden");
-  });
-  $("filmYtSearchToggleBtn")?.addEventListener("click", () => {
-    $("filmYtSearchPanel")?.classList.toggle("hidden");
-    if (!$("filmYtSearchPanel")?.classList.contains("hidden")) $("filmYtSearchInput")?.focus();
-  });
+  app.film.libraryGames = [];
+  function renderFilmLibraryGrid() {
+    const q = ($("filmYtSearchInput")?.value || "").trim().toLowerCase();
+    const games = (app.film.libraryGames || []).filter(g => !q || String(g.title || "").toLowerCase().includes(q));
+    if ($("filmLibraryCountLbl")) $("filmLibraryCountLbl").textContent = `Your Film Library (${games.length})`;
+    const shelf = $("filmSharedShelf");
+    if (!shelf) return;
+    if (!games.length) {
+      shelf.innerHTML = `<div style="padding:20px;color:var(--muted);font-size:14px;font-weight:700;">No games match "${esc(q)}". Click "Find on YouTube" to search new games.</div>`;
+      return;
+    }
+    shelf.innerHTML = games.map(g => `
+      <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="film-gallery-card">
+        <div class="film-gallery-thumb-wrap">
+          <img src="https://i.ytimg.com/vi/${esc(g.videoId)}/mqdefault.jpg" alt="" />
+          <span class="film-gallery-badge">${g.keyframeCount} plays</span>
+        </div>
+        <div class="film-gallery-body">
+          <div class="film-gallery-title">${esc(g.title)}</div>
+          <div class="film-gallery-sub">${esc((g.formations || []).slice(0, 3).join(" · ") || "Watch & Breakdown")}</div>
+        </div>
+      </button>
+    `).join("");
+    shelf.querySelectorAll("[data-shared-yt]").forEach(btn => btn.addEventListener("click", () => {
+      $("filmUrlInput").value = btn.getAttribute("data-shared-yt");
+      $("analyzeFilmBtn").click();
+    }));
+  }
 
   async function loadSharedFilmLibrary() {
     try {
       const r = await fetch("/api/ai/film-library");
       const j = await r.json();
-      const games = j.games || [];
-      if (!games.length) return;
-      if ($("filmToggleLibraryBtn")) $("filmToggleLibraryBtn").textContent = `Game Library (${games.length})`;
-      // Show library automatically when no film is open yet
-      if (!app.film.timeline) $("filmSharedWrap")?.classList.remove("hidden");
-      $("filmSharedShelf").innerHTML = games.map(g => `
-        <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="film-lib-card">
-          <img src="https://i.ytimg.com/vi/${esc(g.videoId)}/mqdefault.jpg" alt="" class="film-lib-thumb" />
-          <div class="film-lib-info">
-            <div class="film-lib-title">${esc(g.title)}</div>
-            <div class="film-lib-meta">${g.keyframeCount} plays</div>
-          </div>
-        </button>
-      `).join("");
-      $("filmSharedShelf").querySelectorAll("[data-shared-yt]").forEach(btn => btn.addEventListener("click", () => {
-        $("filmUrlInput").value = btn.getAttribute("data-shared-yt");
-        $("filmSharedWrap")?.classList.add("hidden");
-        $("analyzeFilmBtn").click();
-      }));
+      app.film.libraryGames = j.games || [];
+      renderFilmLibraryGrid();
     } catch (_) {}
   }
 
@@ -1836,13 +1915,12 @@
   $("analyzeFilmBtn").addEventListener("click", async () => {
     const url = $("filmUrlInput").value.trim();
     if (!url) return toast("Paste a YouTube URL first");
-    $("filmStatusMsg").classList.remove("hidden");
-    $("filmStatusMsg").textContent = "Checking shared film repository & Gemini...";
+    $("filmStatusMsg").classList.add("hidden");
     $("filmReadyBar").classList.add("hidden");
     try {
       const data = await runGemini({
-        title: "Analyzing Game Film",
-        sub: "Checking shared repo (0 tokens) or scanning with Gemini...",
+        title: "Opening Game Film",
+        sub: "Loading plays and 2D tactical breakdown...",
         eta: "Est. ~1–30s",
         targetView: "film",
         fn: async () => {
@@ -1855,9 +1933,8 @@
       });
       app.film.timeline = data;
       app.film.activeIdx = 0;
+      showFilmViewer(data);
       $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1`;
-      const cacheBadge = "";
-      $("filmStatusMsg").textContent = data.note || `${cacheBadge}${data.keyframes.length} searchable plays from "${data.title}".`;
       $("filmCalloutBox").classList.remove("hidden");
       if ($("filmPlaySearch")) $("filmPlaySearch").value = "";
       renderFilmMomentChips();

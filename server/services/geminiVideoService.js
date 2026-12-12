@@ -691,13 +691,13 @@ CRITICAL GROUND-TRUTH RULE (DO NOT HALLUCINATE):
 - NEVER log pre-game treading water, warm-ups, halftime breaks, or dead-ball lulls.
 - ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. Otherwise use "Half-Court Defense".
 
-Output up to ${count} (ONLY confirmed!) chronological key plays sorted by ascending "tSec" in seconds from the start of the full video (NEVER exceed video end time).
+Output up to ${count} (ONLY confirmed!) chronological key plays sorted by ascending "relSec" (seconds from the START OF THIS CLIP, starting at 0 — NEVER guess absolute video time; we add the clip start offset automatically!).
 
 Return STRICT COMPACT JSON (no markdown fences):
 {
   "plays": [
     {
-      "tSec": 287,
+      "relSec": 45,
       "quarter": "${quarterTag || "Q1"}",
       "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special",
       "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
@@ -742,10 +742,19 @@ Return STRICT COMPACT JSON (no markdown fences):
     const parsed = JSON.parse(rawText);
     const rawList = parsed.plays || parsed.keyframes || [];
     const offsetSec = startOffset ? parseInt(startOffset, 10) || 0 : 0;
+    const endNum = endOffset ? parseInt(endOffset, 10) || Infinity : Infinity;
+    const chunkDur = Number.isFinite(endNum) ? Math.max(60, endNum - offsetSec) : Infinity;
     const frames = rawList
       .map(kf => {
-        let tSec = Math.max(0, Number(kf.tSec || 0));
-        if (offsetSec > 0 && tSec < offsetSec - 120) tSec += offsetSec;
+        // Deterministic offset math: prefer relSec (0..chunkDur) + offsetSec; fallback cleanly if model returned absolute tSec
+        let tSec;
+        if (kf.relSec !== undefined && kf.relSec !== null && Number.isFinite(Number(kf.relSec))) {
+          const rel = Math.max(0, Number(kf.relSec));
+          tSec = rel <= chunkDur + 20 ? offsetSec + rel : rel;
+        } else {
+          const raw = Math.max(0, Number(kf.tSec || 0));
+          tSec = (offsetSec > 0 && raw <= chunkDur + 20) ? offsetSec + raw : raw;
+        }
         const geo = buildVerified2DFromPlayMeta(kf);
         return {
           tSec,
