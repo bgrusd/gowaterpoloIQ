@@ -881,10 +881,15 @@ Watch ALL frames of this 30-second possession window carefully (do NOT guess):
 1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
 2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: If an exclusion is drawn in this clip, explain HOW it was drawn (e.g., hole set sealing inside water / bad hole-D positioning, wing beating a press inside, or counter foul) AND show the sequence of steps!
 3. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6") and TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
-4. Identify the FULL tactical sequence of passes, drives, defensive shifts, and shots using as many beats/steps as needed (typically 4 to 10 beats — do NOT cram everything into 3-4 steps!) with standard USA cap numbers (O1..O6; for 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing; for 6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center).
+4. SPATIAL ORIENTATION RULE (CRITICAL FOR LEFT vs RIGHT ACCURACY): First determine which cage on screen offense is attacking ("left-cage" or "right-cage"). From the ATTACKING OFFENSE'S perspective facing the cage:
+   - If attacking the LEFT cage on screen: Left Wing (O1) / Left Flat (O2) are on the FAR side of the pool (top of frame), and Right Wing (O5) / Right Flat (O4) are on the NEAR side (bottom of frame).
+   - If attacking the RIGHT cage on screen: Left Wing (O1) / Left Flat (O2) are on the NEAR side (bottom of frame), and Right Wing (O5) / Right Flat (O4) are on the FAR side (top of frame).
+   Use this orientation to assign exact USA cap positions (6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center; 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing).
+5. Identify the FULL tactical sequence of passes, drives, defensive shifts, and shots using as many beats/steps as needed (typically 4 to 10 beats — do NOT cram everything into 3-4 steps!).
 
 Return STRICT JSON (no markdown fences):
 {
+  "attackDirection": "left-cage | right-cage",
   "correctedStartSec": ${Math.max(startSec, centerSec - 8)},
   "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
   "verifiedDefenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
