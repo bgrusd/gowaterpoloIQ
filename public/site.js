@@ -231,6 +231,144 @@
     drawRead(0);
   }
 
+  // ---------- LIVE ANIMATED GAME FILM ENGINE DEMO (CHAPTER 02) ----------
+  const feSvg = $("feBoardSvg");
+  if (feSvg) {
+    const FE_PLAYS = [
+      {
+        label: "Q1 05:01 / 6-ON-5 GOAL",
+        callout: "O4 swings dry to O5, freezes the weak defender, and hits O3 at the post for the finish.",
+        offense: [
+          { id: "O1", num: "1", x: 14, y: 16 }, { id: "O2", num: "2", x: 38, y: 16 },
+          { id: "O3", num: "3", x: 63, y: 16 }, { id: "O4", num: "4", x: 33, y: 38 },
+          { id: "O5", num: "5", x: 67, y: 38 }, { id: "O6", num: "6", x: 86, y: 16 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 22, y: 19 }, { id: "X2", num: "X2", x: 38, y: 29 },
+          { id: "X3", num: "X3", x: 60, y: 29 }, { id: "X4", num: "X4", x: 78, y: 19 },
+          { id: "X5", num: "X5", x: 45, y: 16 }
+        ],
+        seq: [
+          { from: "O4", to: "O5", color: "#00d4ff" },
+          { from: "O5", to: "O3", color: "#00d4ff" },
+          { from: "O3", to: "GOAL", color: "#ffb800" }
+        ]
+      },
+      {
+        label: "Q1 11:38 / 5M PENALTY DRAWN",
+        callout: "O3 dumps a wet entry inside to O6 sealing at 2m. Defender X6 drags from behind to draw the 5m penalty.",
+        offense: [
+          { id: "O1", num: "1", x: 15, y: 20 }, { id: "O2", num: "2", x: 29, y: 39 },
+          { id: "O3", num: "3", x: 50, y: 46 }, { id: "O4", num: "4", x: 71, y: 39 },
+          { id: "O5", num: "5", x: 85, y: 20 }, { id: "O6", num: "6", x: 50, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 21, y: 22 }, { id: "X2", num: "X2", x: 32, y: 35 },
+          { id: "X3", num: "X3", x: 50, y: 41 }, { id: "X4", num: "X4", x: 68, y: 35 },
+          { id: "X5", num: "X5", x: 79, y: 22 }, { id: "X6", num: "X6", x: 50, y: 13.5 }
+        ],
+        seq: [
+          { from: "O2", to: "O3", color: "#00d4ff" },
+          { from: "O3", to: "O6", color: "#22c55e" },
+          { from: "O6", to: "GOAL", color: "#ffb800" }
+        ]
+      },
+      {
+        label: "Q2 19:22 / EXCLUSION DRAWN",
+        callout: "O1 beats the press inside off the left wing, forcing a holding exclusion and setting up the 6-on-5.",
+        offense: [
+          { id: "O1", num: "1", x: 24, y: 18 }, { id: "O2", num: "2", x: 29, y: 39 },
+          { id: "O3", num: "3", x: 50, y: 46 }, { id: "O4", num: "4", x: 71, y: 39 },
+          { id: "O5", num: "5", x: 85, y: 20 }, { id: "O6", num: "6", x: 54, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 18, y: 22 }, { id: "X2", num: "X2", x: 32, y: 36 },
+          { id: "X3", num: "X3", x: 50, y: 41 }, { id: "X4", num: "X4", x: 68, y: 35 },
+          { id: "X5", num: "X5", x: 79, y: 22 }, { id: "X6", num: "X6", x: 55, y: 13.5 }
+        ],
+        seq: [
+          { from: "O3", to: "O2", color: "#00d4ff" },
+          { from: "O2", to: "O1", color: "#22c55e" }
+        ]
+      }
+    ];
+
+    const mkFe = (tag, attrs = {}) => {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      return el;
+    };
+
+    let feIdx = 0;
+    let feStep = 0;
+    let feInterval = null;
+
+    function renderFePlay(idx) {
+      feIdx = idx % FE_PLAYS.length;
+      feStep = 0;
+      const play = FE_PLAYS[feIdx];
+      if ($("feClipLabel")) $("feClipLabel").textContent = play.label;
+      if ($("feCallout")) $("feCallout").textContent = play.callout;
+      document.querySelectorAll(".fe-tab").forEach((b, i) => b.classList.toggle("active", i === feIdx));
+
+      const pL = $("fePlayers"), aL = $("feArrows"), bL = $("feBall");
+      pL.innerHTML = ""; aL.innerHTML = ""; bL.innerHTML = "";
+
+      // GK
+      pL.appendChild(mkFe("circle", { cx: 50, cy: 10, r: 2.6, fill: "#ef4444", stroke: "#fff", "stroke-width": 0.6 }));
+      play.defense.forEach(d => {
+        const g = mkFe("g", { transform: `translate(${d.x}, ${d.y})` });
+        g.appendChild(mkFe("circle", { cx: 0, cy: 0, r: 2.9, fill: "#1d4ed8", stroke: "#93c5fd", "stroke-width": 0.6 }));
+        const t = mkFe("text", { x: 0, y: 1, fill: "#e0f2fe", "font-size": 2.2, "font-weight": 800, "text-anchor": "middle" });
+        t.textContent = d.num;
+        g.appendChild(t);
+        pL.appendChild(g);
+      });
+      play.offense.forEach(o => {
+        const g = mkFe("g", { transform: `translate(${o.x}, ${o.y})` });
+        g.appendChild(mkFe("circle", { cx: 0, cy: 0, r: 3.1, fill: "#f5f7fa", stroke: "#00d4ff", "stroke-width": 0.7 }));
+        const t = mkFe("text", { x: 0, y: 1.05, fill: "#05070b", "font-size": 2.7, "font-weight": 900, "text-anchor": "middle" });
+        t.textContent = o.num;
+        g.appendChild(t);
+        pL.appendChild(g);
+      });
+
+      const first = play.offense.find(p => p.id === play.seq[0].from) || play.offense[0];
+      const ball = mkFe("g", { id: "feBallNode", style: "transition: transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);" });
+      ball.style.transform = `translate(${first.x + 2.8}px, ${first.y - 2.2}px)`;
+      ball.appendChild(mkFe("circle", { cx: 0, cy: 0, r: 2.0, fill: "#ffb800", stroke: "#05070b", "stroke-width": 0.5 }));
+      bL.appendChild(ball);
+
+      if (feInterval) clearInterval(feInterval);
+      const stepTick = () => {
+        const st = play.seq[feStep % play.seq.length];
+        const fromP = play.offense.find(p => p.id === st.from);
+        const toP = st.to === "GOAL" ? { x: 50, y: 6.5 } : play.offense.find(p => p.id === st.to);
+        if (fromP && toP) {
+          aL.innerHTML = "";
+          const mx = (fromP.x + toP.x) / 2;
+          const my = Math.min(fromP.y, toP.y) - 5;
+          aL.appendChild(mkFe("path", {
+            d: `M ${fromP.x} ${fromP.y} Q ${mx} ${my} ${toP.x} ${toP.y}`,
+            fill: "none", stroke: st.color, "stroke-width": 1.25, "stroke-linecap": "round"
+          }));
+          const bn = $("feBallNode");
+          if (bn) bn.style.transform = `translate(${toP.x + (st.to === "GOAL" ? 0 : 2.6)}px, ${toP.y - (st.to === "GOAL" ? 0 : 2.2)}px)`;
+          const bar = $("feProgressBar");
+          if (bar) bar.style.width = `${Math.round(((feStep % play.seq.length) + 1) / play.seq.length * 100)}%`;
+        }
+        feStep += 1;
+      };
+      setTimeout(stepTick, 350);
+      feInterval = setInterval(stepTick, 1650);
+    }
+
+    document.querySelectorAll(".fe-tab").forEach(btn => {
+      btn.addEventListener("click", () => renderFePlay(Number(btn.dataset.feIdx || 0)));
+    });
+    renderFePlay(0);
+  }
+
   // ---------- PRICING PAGE INTERACTIVE TOGGLE ----------
   const priceMatrix = $("priceMatrix");
   if (priceMatrix) {

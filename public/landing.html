@@ -117,16 +117,47 @@
     </div>
   </section>
 
-  <!-- CHAPTER 02: FILM & TELEMETRY -->
+  <!-- CHAPTER 02: LIVE ANIMATED GAME FILM ENGINE DEMO -->
   <section class="chapter">
     <div class="wrap chapter-grid flip">
       <div class="spring-in">
-        <div class="parallax-frame">
-          <img src="/hero-stadium.jpg" alt="Night water polo stadium pool" data-parallax="0.35" data-parallax-mode="scroll" />
-        </div>
-        <div class="media-caption mono">
-          <span>GAME FILM ENGINE</span>
-          <span>4-QUARTER SYNC / 30S HD PASS</span>
+        <div class="film-engine-stage" id="filmEngineStage">
+          <div class="film-engine-bar mono">
+            <span id="feClipLabel">Q1 05:01 / 6-ON-5 GOAL</span>
+            <span class="fe-hd-tag">30S HD SYNC</span>
+          </div>
+
+          <div class="film-engine-split">
+            <div class="fe-video-pane">
+              <video autoplay muted loop playsinline poster="/hero-poster.jpg" preload="metadata">
+                <source src="/hero-waterpolo.mp4" type="video/mp4" />
+              </video>
+              <div class="fe-video-hud mono">MATCH FILM</div>
+              <div class="fe-progress"><span id="feProgressBar"></span></div>
+            </div>
+
+            <div class="fe-board-pane">
+              <svg id="feBoardSvg" class="pool-svg" viewBox="0 0 100 66" role="img" aria-label="Synced 2D tactical animation">
+                <rect x="38" y="3.5" width="24" height="5.5" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="1.15" />
+                <line x1="2" y1="18" x2="98" y2="18" stroke="#ff4d6d" stroke-width="0.6" stroke-dasharray="2.4 2" opacity="0.85" />
+                <line x1="2" y1="33" x2="98" y2="33" stroke="#ffd166" stroke-width="0.6" stroke-dasharray="2.4 2" opacity="0.85" />
+                <g id="feArrows"></g>
+                <g id="fePlayers"></g>
+                <g id="feBall"></g>
+              </svg>
+              <div class="fe-video-hud mono" style="color:var(--cyan);">2D SYNCED BOARD</div>
+            </div>
+          </div>
+
+          <div class="fe-callout" id="feCallout">
+            O4 swings dry to O5, freezes the weak defender, and hits O3 at the post for the finish.
+          </div>
+
+          <div class="fe-tabs" role="tablist" aria-label="Sample extracted plays">
+            <button type="button" class="fe-tab active mono" data-fe-idx="0">Q1 05:01 · 6-on-5 Goal</button>
+            <button type="button" class="fe-tab mono" data-fe-idx="1">Q1 11:38 · 5m Drawn</button>
+            <button type="button" class="fe-tab mono" data-fe-idx="2">Q2 19:22 · Exclusion</button>
+          </div>
         </div>
       </div>
 
