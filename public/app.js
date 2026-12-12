@@ -55,7 +55,7 @@
     pb: { loaded: false, plays: [], techniques: [], situations: [], glossary: [], gamePlans: [], studyLog: {}, activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true, zbShowOutlets: true, sitCat: "all" },
     lb: { mode: "correct", category: "all" },
     film: { timeline: null, activeIdx: 0 },
-    wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null },
+    wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null, showRoster: false, rosterMap: {}, dropPreview: null, draggingRosterPlayer: null },
     teams: { list: [], activeId: null }
   };
 
@@ -2428,6 +2428,7 @@
     $("wbTitleInput").value = `${kf.formation || "Film Riff"} (${m}:${s})`;
     switchView("coach");
     renderWbSteps();
+    renderWbRosterSlots();
     renderWbCanvas();
     toast(`Loaded ${m}:${s} snapshot onto Whiteboard — draw your riff!`);
   });
@@ -2504,6 +2505,7 @@
       app.wb.defense = [{id:"X1",num:"X1",x:21,y:22},{id:"X2",num:"X2",x:31,y:36},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:69,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:50,y:13}];
       app.wb.ballHolder = "O3"; app.wb.actions = [];
     }
+    if (typeof renderWbRosterSlots === "function") renderWbRosterSlots();
     renderWbCanvas();
   }
 
@@ -2630,8 +2632,82 @@
     ctx.beginPath(); ctx.arc(geom.toX(50), geom.toY(8.5), capR * 0.9, 0, Math.PI * 2);
     ctx.fillStyle = pal.gkFill; ctx.fill(); ctx.strokeStyle = pal.gkStroke; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("GK", geom.toX(50), geom.toY(8.5));
+    if (app.wb.showRoster && app.wb.rosterMap?.GK) {
+      const gkp = app.wb.rosterMap.GK;
+      const gTag = `#${gkp.capNum || gkp.cap || "1"} ${String(gkp.name || "").split(" ")[0]}`;
+      ctx.save();
+      ctx.font = "800 10.5px Nunito, sans-serif";
+      const gw = ctx.measureText(gTag).width + 12;
+      const gx = geom.toX(50), gy = geom.toY(8.5) + capR + 11;
+      ctx.fillStyle = "rgba(8, 18, 35, 0.88)";
+      ctx.strokeStyle = "#f87171";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(gx - gw / 2, gy - 8.5, gw, 17, 8.5);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#f8fafc";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(gTag, gx, gy + 0.5);
+      ctx.restore();
+    }
     def.forEach(p => drawCap(p, false));
     off.forEach(p => drawCap(p, true));
+
+    if (app.wb.dropPreview?.player) {
+      const dp = app.wb.dropPreview;
+      const rp = dp.player;
+      const first = String(rp.name || "Player").split(" ")[0];
+      const capLbl = `#${rp.capNum || rp.cap || "?"}`;
+      let tx = geom.toX(dp.lx), ty = geom.toY(dp.ly);
+      let badgeText = `+ Add ${capLbl} ${first}`;
+      if (dp.targetCapId === "GK") {
+        tx = geom.toX(50); ty = geom.toY(8.5);
+        badgeText = `Assign GK -> ${capLbl} ${first}`;
+      } else if (dp.targetCapId) {
+        const tgt = off.find(p => p.id === dp.targetCapId);
+        if (tgt) {
+          tx = geom.toX(tgt.x); ty = geom.toY(tgt.y);
+          badgeText = `Assign #${tgt.num} -> ${capLbl} ${first}`;
+        }
+      } else {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(tx, ty, capR, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(0, 212, 255, 0.25)";
+        ctx.fill();
+        ctx.strokeStyle = "#00d4ff";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "900 11px Nunito, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(rp.capNum || rp.cap || "+"), tx, ty);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([5, 4]);
+      ctx.arc(tx, ty, capR + 9, 0, Math.PI * 2);
+      ctx.strokeStyle = "#00d4ff";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "800 11px Nunito, sans-serif";
+      const bw = ctx.measureText(badgeText).width + 14;
+      const bx = Math.max(bw / 2 + 8, Math.min(w - bw / 2 - 8, tx));
+      const by = ty + capR + 22 > h - 10 ? ty - capR - 18 : ty + capR + 18;
+      ctx.fillStyle = "rgba(4, 14, 28, 0.92)";
+      ctx.strokeStyle = "#00d4ff";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(bx - bw / 2, by - 10, bw, 20, 10);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#00d4ff";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(badgeText, bx, by + 0.5);
+      ctx.restore();
+    }
 
     const bp = frame?.bp || (() => { const h = off.find(p => p.id === app.wb.ballHolder) || off[0]; return h ? { x: h.x + 2.8, y: h.y - 2.4 } : null; })();
     if (bp) {
@@ -2674,6 +2750,7 @@
     else if (act === "move") setWbTool("move");
     else if (act === "pass") setWbTool("pass");
     else if (act === "clear") { app.wb.actions = app.wb.actions.filter(a => a.actorId !== id); renderWbCanvas(); }
+    else if (act === "remove") { removeWbCap(id); }
   }));
 
   // Dynamic Steps + Full Undo/Redo Stack
@@ -2687,7 +2764,9 @@
       defense: app.wb.defense,
       ballHolder: app.wb.ballHolder,
       actions: app.wb.actions,
-      stepCount: app.wb.stepCount
+      stepCount: app.wb.stepCount,
+      rosterMap: app.wb.rosterMap || {},
+      showRoster: Boolean(app.wb.showRoster)
     });
   }
   function pushWbHistory() {
@@ -2702,7 +2781,14 @@
     app.wb.ballHolder = s.ballHolder;
     app.wb.actions = s.actions;
     app.wb.stepCount = s.stepCount || 3;
+    if (s.rosterMap) app.wb.rosterMap = s.rosterMap;
+    if (typeof s.showRoster === "boolean") app.wb.showRoster = s.showRoster;
+    if ($("wbRosterToggleBtn")) {
+      $("wbRosterToggleBtn").textContent = `Names: ${app.wb.showRoster ? "ON" : "OFF"}`;
+      $("wbRosterToggleBtn").className = app.wb.showRoster ? "btn-3d sm primary" : "btn-3d sm ghost";
+    }
     renderWbSteps();
+    renderWbRosterSlots();
     renderWbCanvas();
   }
   function wbUndo() {
@@ -2729,7 +2815,9 @@
       ballHolder: app.wb.ballHolder,
       actions: app.wb.actions,
       stepCount: app.wb.stepCount || 1,
-      beat: app.wb.beat || 1
+      beat: app.wb.beat || 1,
+      rosterMap: app.wb.rosterMap || {},
+      showRoster: Boolean(app.wb.showRoster)
     };
     try {
       localStorage.setItem("gwpiq_wb_draft_id", app.wb.draftId);
@@ -2798,9 +2886,12 @@
           app.wb.actions = Array.isArray(d.payload?.actions) ? d.payload.actions : [];
           app.wb.stepCount = Math.max(1, Number(d.payload?.stepCount) || 1);
           app.wb.beat = 1;
+          app.wb.rosterMap = d.payload?.rosterMap || {};
+          app.wb.showRoster = Boolean(d.payload?.showRoster);
           if ($("wbTitleInput")) $("wbTitleInput").value = d.title || "Untitled Play";
           if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = "0";
           renderWbSteps();
+          renderWbRosterSlots();
           renderWbCanvas();
           loadCoachDrafts();
           toast(`Opened draft: ${d.title}`);
@@ -2840,6 +2931,8 @@
         app.wb.actions = Array.isArray(d.actions) ? d.actions : [];
         app.wb.stepCount = Math.max(1, Number(d.stepCount) || 1);
         app.wb.beat = Math.min(app.wb.stepCount, Math.max(1, Number(d.beat) || 1));
+        if (d.rosterMap) app.wb.rosterMap = d.rosterMap;
+        if (typeof d.showRoster === "boolean") app.wb.showRoster = d.showRoster;
         if (d.title && $("wbTitleInput")) $("wbTitleInput").value = d.title;
         return true;
       }
@@ -3338,6 +3431,7 @@
       $("wbTitleInput").value = play.traditionalName;
       $("wbTemplateModal").classList.add("hidden");
       renderWbSteps();
+      renderWbRosterSlots();
       renderWbCanvas();
       toast(`Loaded template "${play.traditionalName}" — tweak anything or Animate!`);
     }));
@@ -3871,9 +3965,223 @@
     }
   });
 
-  // Roster-Linked Whiteboard Controls (Smart Non-Overlapping Name Tags + Auto-Fill Starting 6)
-  app.wb.showRoster = false;
-  app.wb.rosterMap = {};
+  // Roster-Linked Whiteboard Controls (Draggable Vertical Bench + Smart Player-Count Warnings)
+  function evaluateWbPoolWarnings(announce = false) {
+    const offCount = (app.wb.offense || []).length;
+    const defCount = (app.wb.defense || []).length;
+    const gkAssigned = Boolean(app.wb.rosterMap?.GK);
+    const fieldGks = (app.wb.offense || []).filter(c => /goal/i.test(app.wb.rosterMap?.[c.id]?.position || ""));
+    const seenIds = new Map();
+    let hasDuplicate = false;
+    Object.values(app.wb.rosterMap || {}).forEach(pl => {
+      if (!pl) return;
+      const key = pl.id || pl.name;
+      if (seenIds.has(key)) hasDuplicate = true;
+      else seenIds.set(key, true);
+    });
+
+    if ($("wbPoolCounts")) {
+      $("wbPoolCounts").textContent = `${offCount} OFF · ${defCount} DEF · ${gkAssigned ? "GK Set" : "GK"}`;
+    }
+
+    const msgs = [];
+    let severity = "ok";
+    let pillLabel = "Legal";
+
+    if (offCount >= 8) {
+      severity = "alert";
+      pillLabel = "Over Limit";
+      msgs.push(`${offCount} offensive field players in pool exceeds legal water polo rules (max 6 field + GK, or 7 field in 7-on-6). Allowed for drills.`);
+    } else if (offCount === 7) {
+      severity = "warn";
+      pillLabel = "7-on-6";
+      msgs.push(gkAssigned
+        ? "7 offensive field players plus a goalkeeper assigned — in 7-on-6 empty net the goalkeeper must be pulled."
+        : "7 offensive field players in pool — 7-on-6 empty-net setup (ensure goalkeeper is pulled).");
+    } else if (offCount > 0 && offCount <= 4) {
+      severity = "warn";
+      pillLabel = "Short-Handed";
+      msgs.push(`Only ${offCount} offensive players in pool (short-handed or partial-court drill).`);
+    }
+
+    if (defCount >= 7) {
+      severity = "alert";
+      pillLabel = "Over Limit";
+      msgs.push(`${defCount} defenders in pool exceeds 6 legal field defenders.`);
+    }
+
+    if (fieldGks.length) {
+      if (severity === "ok") { severity = "warn"; pillLabel = "GK Out"; }
+      const gkList = fieldGks.map(c => `#${app.wb.rosterMap[c.id].capNum || "?"}`).join(", ");
+      msgs.push(`Goalkeeper ${gkList} is in a field spot (drop onto GK cage cap to assign in goal).`);
+    }
+
+    if (hasDuplicate) {
+      if (severity === "ok") { severity = "warn"; pillLabel = "Duplicate"; }
+      msgs.push("A player is assigned to multiple caps in the pool.");
+    }
+
+    const pill = $("wbPoolStatusPill");
+    if (pill) {
+      pill.textContent = pillLabel;
+      pill.className = `wb-count-pill ${severity}`;
+    }
+
+    const warnEl = $("wbRosterWarn");
+    if (warnEl) {
+      if (msgs.length) {
+        warnEl.className = `wb-roster-warn ${severity}`;
+        warnEl.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="flex-shrink:0;margin-top:1px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>${esc(msgs.join(" "))}</span>`;
+      } else {
+        warnEl.className = "wb-roster-warn hidden";
+        warnEl.innerHTML = "";
+      }
+    }
+
+    if (announce && msgs.length) toast(msgs[0]);
+  }
+
+  function findRosterSpotForPlayer(player) {
+    if (!player) return null;
+    const targetKey = player.id || player.name;
+    for (const [spot, rp] of Object.entries(app.wb.rosterMap || {})) {
+      if (rp && (rp.id || rp.name) === targetKey) return spot;
+    }
+    return null;
+  }
+
+  function nextOffenseCapSpec() {
+    const usedNums = new Set((app.wb.offense || []).map(c => Number(c.num)).filter(Number.isFinite));
+    const usedIds = new Set((app.wb.offense || []).map(c => c.id));
+    let n = 1;
+    while (usedNums.has(n) || usedIds.has(`O${n}`)) n++;
+    return { id: `O${n}`, num: String(n) };
+  }
+
+  function findWbDropTargetCap(pt) {
+    const gkDist = Math.hypot(pt.padX + 0.5 * pt.pw - pt.sx, pt.padY + (8.5 / 68) * pt.ph - pt.sy);
+    if (gkDist <= 26) return { id: "GK" };
+    return (app.wb.offense || []).find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= 28) || null;
+  }
+
+  function removeWbCap(capId) {
+    if (!capId) return;
+    pushWbHistory();
+    if (capId === "GK") {
+      if (app.wb.rosterMap) delete app.wb.rosterMap.GK;
+    } else {
+      app.wb.offense = (app.wb.offense || []).filter(p => p.id !== capId);
+      app.wb.defense = (app.wb.defense || []).filter(p => p.id !== capId);
+      if (app.wb.rosterMap) delete app.wb.rosterMap[capId];
+      app.wb.actions = (app.wb.actions || []).filter(a => a.actorId !== capId && a.toId !== capId);
+      if (app.wb.ballHolder === capId) app.wb.ballHolder = app.wb.offense[0]?.id || null;
+      if (app.wb.selectedId === capId) app.wb.selectedId = null;
+    }
+    renderWbSteps();
+    renderWbRosterSlots();
+    renderWbCanvas();
+    evaluateWbPoolWarnings(true);
+    autoSaveWbDraft();
+  }
+
+  function dropRosterPlayerAt(player, pt) {
+    if (!player || !pt) return;
+    const hit = findWbDropTargetCap(pt);
+    pushWbHistory();
+    if (!app.wb.rosterMap) app.wb.rosterMap = {};
+    app.wb.showRoster = true;
+    if ($("wbRosterToggleBtn")) {
+      $("wbRosterToggleBtn").textContent = "Names: ON";
+      $("wbRosterToggleBtn").className = "btn-3d sm primary";
+    }
+    const prevSpot = findRosterSpotForPlayer(player);
+    const first = String(player.name || "Player").split(" ")[0];
+    const capLbl = `#${player.capNum || player.cap || "?"}`;
+
+    if (hit && hit.id === "GK") {
+      if (prevSpot && prevSpot !== "GK") delete app.wb.rosterMap[prevSpot];
+      app.wb.rosterMap.GK = player;
+      toast(`Assigned ${capLbl} ${first} to GK`);
+    } else if (hit) {
+      if (prevSpot && prevSpot !== hit.id) {
+        if (app.wb.rosterMap[hit.id]) app.wb.rosterMap[prevSpot] = app.wb.rosterMap[hit.id];
+        else delete app.wb.rosterMap[prevSpot];
+      }
+      app.wb.rosterMap[hit.id] = player;
+      toast(`Assigned ${capLbl} ${first} to Spot #${hit.num}`);
+    } else if (prevSpot && prevSpot !== "GK") {
+      const existingCap = (app.wb.offense || []).find(p => p.id === prevSpot);
+      if (existingCap) {
+        existingCap.x = +pt.lx.toFixed(1);
+        existingCap.y = +pt.ly.toFixed(1);
+        toast(`Moved ${capLbl} ${first} in pool`);
+      } else {
+        const spec = nextOffenseCapSpec();
+        app.wb.offense.push({ id: spec.id, num: spec.num, x: +pt.lx.toFixed(1), y: +pt.ly.toFixed(1) });
+        delete app.wb.rosterMap[prevSpot];
+        app.wb.rosterMap[spec.id] = player;
+      }
+    } else {
+      if (prevSpot === "GK") delete app.wb.rosterMap.GK;
+      const spec = nextOffenseCapSpec();
+      app.wb.offense.push({ id: spec.id, num: spec.num, x: +pt.lx.toFixed(1), y: +pt.ly.toFixed(1) });
+      app.wb.rosterMap[spec.id] = player;
+      toast(`Added ${capLbl} ${first} (#${spec.num}) to pool`);
+    }
+
+    app.wb.dropPreview = null;
+    renderWbRosterSlots();
+    renderWbCanvas();
+    evaluateWbPoolWarnings(true);
+    autoSaveWbDraft();
+  }
+
+  function quickAddRosterPlayer(player) {
+    if (!player) return;
+    if (/goal/i.test(player.position || "") && !app.wb.rosterMap?.GK) {
+      pushWbHistory();
+      if (!app.wb.rosterMap) app.wb.rosterMap = {};
+      const prevSpot = findRosterSpotForPlayer(player);
+      if (prevSpot) delete app.wb.rosterMap[prevSpot];
+      app.wb.rosterMap.GK = player;
+      app.wb.showRoster = true;
+      if ($("wbRosterToggleBtn")) {
+        $("wbRosterToggleBtn").textContent = "Names: ON";
+        $("wbRosterToggleBtn").className = "btn-3d sm primary";
+      }
+      renderWbRosterSlots();
+      renderWbCanvas();
+      evaluateWbPoolWarnings(true);
+      autoSaveWbDraft();
+      toast(`Assigned #${player.capNum || "1"} to GK`);
+      return;
+    }
+
+    const openCap = (app.wb.offense || []).find(c => !app.wb.rosterMap?.[c.id]);
+    const c = $("wbCanvas");
+    const r = c ? c.getBoundingClientRect() : { left: 0, top: 0, width: 600, height: 400 };
+    if (openCap) {
+      const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+      dropRosterPlayerAt(player, {
+        sx: padX + (openCap.x / 100) * pw,
+        sy: padY + (openCap.y / 68) * ph,
+        lx: openCap.x,
+        ly: openCap.y,
+        padX, padY, pw, ph
+      });
+      return;
+    }
+    const extraCount = Math.max(0, (app.wb.offense || []).length - 6);
+    const lx = Math.max(15, Math.min(85, 50 + ((extraCount % 3) - 1) * 14));
+    const ly = Math.max(18, Math.min(54, 34 + Math.floor(extraCount / 3) * 8));
+    const padX = r.width * 0.03, padY = r.height * 0.04, pw = r.width - padX * 2, ph = r.height - padY * 2;
+    dropRosterPlayerAt(player, {
+      sx: padX + (lx / 100) * pw,
+      sy: padY + (ly / 68) * ph,
+      lx, ly, padX, padY, pw, ph
+    });
+  }
+
   function autoFillWbRoster() {
     const curTeam = (app.teams.list || []).find(t => t.id === app.teams.activeId) || app.teams.list?.[0];
     const pls = (curTeam?.players || []).filter(p => !/goal/i.test(p.position || ""));
@@ -3889,86 +4197,283 @@
     if (center) map.O6 = center;
     const lefty = pick(p => p.handedness === "left" || /left/i.test(p.position || ""));
     if (lefty) map.O4 = lefty;
-    ["O1", "O2", "O3", "O4", "O5", "O6"].forEach(spot => {
-      if (!map[spot]) {
+    (app.wb.offense || []).slice(0, 6).forEach(cap => {
+      if (!map[cap.id]) {
         const next = pick(() => true);
-        if (next) map[spot] = next;
+        if (next) map[cap.id] = next;
       }
     });
+    const gk = (curTeam?.players || []).find(p => /goal/i.test(p.position || ""));
+    if (gk) map.GK = gk;
     app.wb.rosterMap = map;
     app.wb.showRoster = true;
     if ($("wbRosterToggleBtn")) {
-      $("wbRosterToggleBtn").textContent = "Roster Overlay: ON";
+      $("wbRosterToggleBtn").textContent = "Names: ON";
       $("wbRosterToggleBtn").className = "btn-3d sm primary";
     }
     if ($("wbRosterSummary")) {
-      $("wbRosterSummary").textContent = `Showing ${Object.keys(map).length} players from ${curTeam.name} (auto-dodges overlaps!)`;
+      $("wbRosterSummary").textContent = `Showing ${curTeam.name} — drag players onto caps or open water.`;
     }
+    renderWbRosterSlots();
     renderWbCanvas();
+    evaluateWbPoolWarnings(false);
+    autoSaveWbDraft();
   }
+
+  let wbTouchDrag = null;
+  function clearWbTouchDrag() {
+    if (wbTouchDrag?.timer) clearTimeout(wbTouchDrag.timer);
+    if (wbTouchDrag?.ghost) wbTouchDrag.ghost.remove();
+    if (wbTouchDrag?.rowEl) wbTouchDrag.rowEl.classList.remove("dragging");
+    wbTouchDrag = null;
+    app.wb.draggingRosterPlayer = null;
+    app.wb.dropPreview = null;
+    $("wbCanvas")?.parentElement?.classList.remove("drop-active");
+  }
+
   function renderWbRosterSlots() {
     const teamSel = $("wbTeamSelect");
-    const grid = $("wbRosterSlotGrid");
+    const bench = $("wbRosterBench");
     const teams = app.teams.list || [];
     if (teamSel && teams.length) {
       teamSel.innerHTML = teams.map(t => `<option value="${esc(t.id)}" ${t.id === app.teams.activeId ? "selected" : ""}>${esc(t.name)}</option>`).join("");
     }
+    if ($("wbRosterToggleBtn")) {
+      $("wbRosterToggleBtn").textContent = `Names: ${app.wb.showRoster ? "ON" : "OFF"}`;
+      $("wbRosterToggleBtn").className = app.wb.showRoster ? "btn-3d sm primary" : "btn-3d sm ghost";
+    }
+    evaluateWbPoolWarnings(false);
+
+    if (!bench) return;
     const curTeam = teams.find(t => t.id === app.teams.activeId) || teams[0];
-    if (!grid) return;
-    if (!app.wb.showRoster || !curTeam?.players?.length) {
-      grid.classList.add("hidden");
+    const rawPlayers = curTeam?.players || [];
+    if (!rawPlayers.length) {
+      bench.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 4px;">No players on this squad yet. Add players in My Teams to drag them into the pool.</div>`;
       return;
     }
-    grid.classList.remove("hidden");
-    const spots = ["O1", "O2", "O3", "O4", "O5", "O6"];
-    grid.innerHTML = spots.map((sp, i) => {
-      const assigned = app.wb.rosterMap?.[sp];
+
+    const sorted = [...rawPlayers].sort((a, b) => {
+      const na = parseInt(a.capNum || a.cap, 10), nb = parseInt(b.capNum || b.cap, 10);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+
+    bench.innerHTML = sorted.map((pl, idx) => {
+      const pid = pl.id || pl.name || `p-${idx}`;
+      const spotId = findRosterSpotForPlayer(pl);
+      const capObj = spotId && spotId !== "GK" ? (app.wb.offense || []).find(c => c.id === spotId) : null;
+      const inPool = spotId === "GK" || Boolean(capObj);
+      const spotText = spotId === "GK" ? "GK" : (capObj ? `Spot #${capObj.num}` : "");
+      const capNum = pl.capNum || pl.cap || "?";
+      const avHtml = pl.avatarUrl
+        ? `<img src="${esc(pl.avatarUrl)}" alt="" />`
+        : `#${esc(capNum)}`;
+      const meta = `${esc(pl.position || "Player")}${pl.handedness === "left" ? " · Lefty" : ""}`;
       return `
-        <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:900;color:var(--muted);">
-          Spot #${i + 1}
-          <select data-roster-spot="${sp}" class="film-select" style="min-height:34px;padding:4px 8px;font-size:12px;">
-            <option value="">— Unassigned —</option>
-            ${curTeam.players.map(pl => `<option value="${esc(pl.id || pl.name)}" ${assigned && (assigned.id === pl.id || assigned.name === pl.name) ? "selected" : ""}>#${esc(pl.capNum || pl.cap || "?")} ${esc(pl.name)}</option>`).join("")}
-          </select>
-        </label>
+        <div class="wb-bench-row ${inPool ? "in-pool" : ""}" draggable="true" data-bench-idx="${idx}">
+          <span class="wb-bench-grip" title="Drag into pool">
+            <svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><circle cx="3" cy="2.5" r="1.2"/><circle cx="9" cy="2.5" r="1.2"/><circle cx="3" cy="7" r="1.2"/><circle cx="9" cy="7" r="1.2"/><circle cx="3" cy="11.5" r="1.2"/><circle cx="9" cy="11.5" r="1.2"/></svg>
+          </span>
+          <div class="wb-bench-avatar">${avHtml}</div>
+          <div class="wb-bench-info">
+            <div class="wb-bench-name">#${esc(capNum)} ${esc(pl.name)}</div>
+            <div class="wb-bench-sub">${meta}</div>
+          </div>
+          ${inPool
+            ? `<span class="wb-bench-spot">${esc(spotText)}</span><button type="button" class="wb-bench-act remove" data-bench-remove="${esc(spotId)}" title="Remove from pool">&times;</button>`
+            : `<button type="button" class="wb-bench-act" data-bench-add="${idx}" title="Add to pool">+</button>`}
+        </div>
       `;
     }).join("");
-    grid.querySelectorAll("[data-roster-spot]").forEach(sel => sel.addEventListener("change", () => {
-      const sp = sel.getAttribute("data-roster-spot");
-      const val = sel.value;
-      if (!app.wb.rosterMap) app.wb.rosterMap = {};
-      if (!val) delete app.wb.rosterMap[sp];
-      else {
-        const found = curTeam.players.find(pl => (pl.id || pl.name) === val);
-        if (found) app.wb.rosterMap[sp] = found;
-      }
-      renderWbCanvas();
+
+    bench.querySelectorAll("[data-bench-add]").forEach(btn => btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pl = sorted[Number(btn.getAttribute("data-bench-add"))];
+      if (pl) quickAddRosterPlayer(pl);
     }));
+
+    bench.querySelectorAll("[data-bench-remove]").forEach(btn => btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeWbCap(btn.getAttribute("data-bench-remove"));
+    }));
+
+    bench.querySelectorAll(".wb-bench-row").forEach(row => {
+      const pl = sorted[Number(row.getAttribute("data-bench-idx"))];
+      if (!pl) return;
+
+      row.addEventListener("dragstart", (e) => {
+        app.wb.draggingRosterPlayer = pl;
+        row.classList.add("dragging");
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = "copyMove";
+          e.dataTransfer.setData("text/plain", String(pl.id || pl.name || "player"));
+        }
+      });
+
+      row.addEventListener("dragend", () => {
+        row.classList.remove("dragging");
+        app.wb.draggingRosterPlayer = null;
+        app.wb.dropPreview = null;
+        $("wbCanvas")?.parentElement?.classList.remove("drop-active");
+        renderWbCanvas();
+      });
+
+      row.addEventListener("touchstart", (e) => {
+        if (e.target.closest(".wb-bench-act") || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        clearWbTouchDrag();
+        const startedOnGrip = Boolean(e.target.closest(".wb-bench-grip"));
+        const state = {
+          player: pl,
+          rowEl: row,
+          startX: t.clientX,
+          startY: t.clientY,
+          active: startedOnGrip,
+          ghost: null,
+          timer: null
+        };
+        if (startedOnGrip) {
+          row.classList.add("dragging");
+          const g = document.createElement("div");
+          g.className = "wb-touch-ghost";
+          g.textContent = `#${pl.capNum || pl.cap || "?"} ${String(pl.name || "").split(" ")[0]}`;
+          g.style.left = `${t.clientX}px`;
+          g.style.top = `${t.clientY}px`;
+          document.body.appendChild(g);
+          state.ghost = g;
+        } else {
+          state.timer = setTimeout(() => {
+            if (!wbTouchDrag || wbTouchDrag !== state) return;
+            state.active = true;
+            row.classList.add("dragging");
+            const g = document.createElement("div");
+            g.className = "wb-touch-ghost";
+            g.textContent = `#${pl.capNum || pl.cap || "?"} ${String(pl.name || "").split(" ")[0]}`;
+            g.style.left = `${state.startX}px`;
+            g.style.top = `${state.startY}px`;
+            document.body.appendChild(g);
+            state.ghost = g;
+          }, 190);
+        }
+        wbTouchDrag = state;
+      }, { passive: true });
+
+      row.addEventListener("touchmove", (e) => {
+        if (!wbTouchDrag || wbTouchDrag.rowEl !== row || !e.touches.length) return;
+        const t = e.touches[0];
+        const dx = t.clientX - wbTouchDrag.startX;
+        const dy = t.clientY - wbTouchDrag.startY;
+        if (!wbTouchDrag.active) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            clearWbTouchDrag();
+            return;
+          }
+          if (dx < -14 && Math.abs(dx) > Math.abs(dy)) {
+            if (wbTouchDrag.timer) clearTimeout(wbTouchDrag.timer);
+            wbTouchDrag.active = true;
+            row.classList.add("dragging");
+            const g = document.createElement("div");
+            g.className = "wb-touch-ghost";
+            g.textContent = `#${pl.capNum || pl.cap || "?"} ${String(pl.name || "").split(" ")[0]}`;
+            document.body.appendChild(g);
+            wbTouchDrag.ghost = g;
+          } else {
+            return;
+          }
+        }
+        e.preventDefault();
+        if (wbTouchDrag.ghost) {
+          wbTouchDrag.ghost.style.left = `${t.clientX}px`;
+          wbTouchDrag.ghost.style.top = `${t.clientY}px`;
+        }
+        const cv = $("wbCanvas");
+        if (!cv) return;
+        const r = cv.getBoundingClientRect();
+        const over = t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom;
+        cv.parentElement?.classList.toggle("drop-active", over);
+        if (over) {
+          const pt = wbPt({ clientX: t.clientX, clientY: t.clientY });
+          const target = findWbDropTargetCap(pt);
+          app.wb.dropPreview = { lx: pt.lx, ly: pt.ly, targetCapId: target?.id || null, player: wbTouchDrag.player };
+        } else {
+          app.wb.dropPreview = null;
+        }
+        renderWbCanvas();
+      }, { passive: false });
+
+      row.addEventListener("touchend", (e) => {
+        if (!wbTouchDrag || wbTouchDrag.rowEl !== row) return;
+        const state = wbTouchDrag;
+        const wasActive = state.active;
+        const t = e.changedTouches?.[0];
+        clearWbTouchDrag();
+        if (wasActive && t) {
+          const cv = $("wbCanvas");
+          const r = cv?.getBoundingClientRect();
+          if (r && t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) {
+            dropRosterPlayerAt(state.player, wbPt({ clientX: t.clientX, clientY: t.clientY }));
+            return;
+          }
+        }
+        renderWbCanvas();
+      });
+
+      row.addEventListener("touchcancel", () => {
+        clearWbTouchDrag();
+        renderWbCanvas();
+      });
+    });
   }
+
+  let lastDragRenderPos = null;
+  $("wbCanvas")?.addEventListener("dragover", (e) => {
+    if (!app.wb.draggingRosterPlayer) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    $("wbCanvas").parentElement?.classList.add("drop-active");
+    const pt = wbPt(e);
+    if (lastDragRenderPos && Math.hypot(pt.lx - lastDragRenderPos.lx, pt.ly - lastDragRenderPos.ly) < 0.5) return;
+    lastDragRenderPos = { lx: pt.lx, ly: pt.ly };
+    const target = findWbDropTargetCap(pt);
+    app.wb.dropPreview = { lx: pt.lx, ly: pt.ly, targetCapId: target?.id || null, player: app.wb.draggingRosterPlayer };
+    renderWbCanvas();
+  });
+  $("wbCanvas")?.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget && $("wbCanvas").contains(e.relatedTarget)) return;
+    app.wb.dropPreview = null;
+    lastDragRenderPos = null;
+    $("wbCanvas").parentElement?.classList.remove("drop-active");
+    renderWbCanvas();
+  });
+  $("wbCanvas")?.addEventListener("drop", (e) => {
+    if (!app.wb.draggingRosterPlayer) return;
+    e.preventDefault();
+    const pl = app.wb.draggingRosterPlayer;
+    app.wb.draggingRosterPlayer = null;
+    lastDragRenderPos = null;
+    $("wbCanvas").parentElement?.classList.remove("drop-active");
+    dropRosterPlayerAt(pl, wbPt(e));
+  });
 
   $("wbTeamSelect")?.addEventListener("change", (e) => {
     app.teams.activeId = e.target.value;
     autoFillWbRoster();
-    renderWbRosterSlots();
   });
 
   $("wbRosterToggleBtn")?.addEventListener("click", async () => {
     if (!app.teams.list?.length) await loadTeams();
     if (!app.wb.showRoster && !Object.keys(app.wb.rosterMap || {}).length) {
       autoFillWbRoster();
-      renderWbRosterSlots();
       return;
     }
     app.wb.showRoster = !app.wb.showRoster;
-    $("wbRosterToggleBtn").textContent = `Roster Overlay: ${app.wb.showRoster ? "ON" : "OFF"}`;
-    $("wbRosterToggleBtn").className = app.wb.showRoster ? "btn-3d sm primary" : "btn-3d sm ghost";
     renderWbRosterSlots();
     renderWbCanvas();
+    autoSaveWbDraft();
   });
   $("wbAutoFillLineupBtn")?.addEventListener("click", async () => {
     if (!app.teams.list?.length) await loadTeams();
     autoFillWbRoster();
-    renderWbRosterSlots();
     toast("Auto-filled Starting 6 by position & handedness!");
   });
   $("addTeamBtn").addEventListener("click", async () => {
