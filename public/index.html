@@ -705,9 +705,48 @@
       <div id="coachTeamsPane" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
         <div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
           <div id="teamTabsWrap" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button id="renameTeamBtn" type="button" class="btn-3d sm ghost">Rename Squad</button>
             <input id="newTeamInput" type="text" placeholder="New squad name..." style="min-height:44px;padding:8px 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;font-weight:700;" />
             <button id="addTeamBtn" type="button" class="btn-3d sm primary">+ Squad</button>
+          </div>
+        </div>
+
+        <!-- Edit Player Modal -->
+        <div id="editPlayerModal" class="modal-backdrop hidden" style="position:fixed;inset:0;z-index:96;background:rgba(4,10,20,0.75);display:flex;align-items:center;justify-content:center;padding:16px;">
+          <div class="card" style="width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <h3 style="margin:0;font-size:18px;font-weight:900;">Edit Player</h3>
+              <button id="editPlCloseBtn" type="button" class="btn-3d sm ghost">Close</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;">
+              <label class="wb-field-lbl">Player Name<input id="editPlName" type="text" class="film-input" style="min-width:0;min-height:40px;" /></label>
+              <label class="wb-field-lbl">Cap #<input id="editPlCap" type="text" class="film-input" style="min-width:0;min-height:40px;" /></label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <label class="wb-field-lbl">
+                Position
+                <select id="editPlPos" class="film-select" style="min-height:40px;">
+                  <option value="Driver">Driver</option>
+                  <option value="2m Center">2m Center</option>
+                  <option value="2m Defender">2m Defender</option>
+                  <option value="Attacker / Wing">Attacker / Wing</option>
+                  <option value="Utility">Utility</option>
+                  <option value="Goalkeeper">Goalkeeper</option>
+                </select>
+              </label>
+              <label class="wb-field-lbl">
+                Handedness
+                <select id="editPlHand" class="film-select" style="min-height:40px;">
+                  <option value="right">Right-Handed</option>
+                  <option value="left">Left-Handed</option>
+                </select>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
+              <button id="editPlDelBtn" type="button" class="btn-3d sm danger">Remove Player</button>
+              <button id="editPlSaveBtn" type="button" class="btn-3d sm primary">Save Player</button>
+            </div>
           </div>
         </div>
 

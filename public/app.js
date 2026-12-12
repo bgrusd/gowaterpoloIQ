@@ -3284,16 +3284,76 @@
         };
       }
       $("teamPlayersList").innerHTML = (cur?.players || []).map(p => `
-        <div style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-          <div>
+        <div data-edit-pl="${esc(p.id)}" style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;">
+          <div style="min-width:0;flex:1;">
             <div style="font-size:16px;font-weight:900;">#${esc(p.capNum)} ${esc(p.name)}</div>
             <div style="font-size:13px;color:var(--muted);">${esc(p.position)}${p.handedness === "left" ? " · Lefty" : ""} · IQ ${p.iqRating || 1240}</div>
           </div>
-          <div style="text-align:right;font-size:14px;font-weight:800;color:var(--primary);">${p.accuracy != null ? p.accuracy + "%" : "—"}</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:14px;font-weight:800;color:var(--primary);">${p.accuracy != null ? p.accuracy + "%" : "—"}</span>
+            <button type="button" data-edit-pl="${esc(p.id)}" class="btn-3d sm ghost" style="min-height:32px;padding:4px 10px;font-size:12px;">Edit</button>
+          </div>
         </div>
       `).join("");
+      $("teamPlayersList").querySelectorAll("[data-edit-pl]").forEach(el => el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pid = el.getAttribute("data-edit-pl");
+        const pl = (cur?.players || []).find(x => x.id === pid);
+        if (!pl) return;
+        app.teams.editingPlayerId = pid;
+        if ($("editPlName")) $("editPlName").value = pl.name || "";
+        if ($("editPlCap")) $("editPlCap").value = pl.capNum || "";
+        if ($("editPlPos")) $("editPlPos").value = pl.position || "Driver";
+        if ($("editPlHand")) $("editPlHand").value = pl.handedness === "left" ? "left" : "right";
+        $("editPlayerModal")?.classList.remove("hidden");
+      }));
+      renderWbRosterSlots();
     } catch (_) {}
   }
+
+  $("renameTeamBtn")?.addEventListener("click", async () => {
+    const cur = (app.teams.list || []).find(t => t.id === app.teams.activeId);
+    if (!cur) return;
+    const nextName = prompt("Rename squad:", cur.name);
+    if (!nextName || !nextName.trim() || nextName.trim() === cur.name) return;
+    const r = await fetch(`/api/coach/teams/${encodeURIComponent(cur.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: nextName.trim() })
+    });
+    if (r.ok) { await loadTeams(); toast(`Renamed to ${nextName.trim()}`); }
+  });
+
+  $("editPlCloseBtn")?.addEventListener("click", () => $("editPlayerModal")?.classList.add("hidden"));
+  $("editPlSaveBtn")?.addEventListener("click", async () => {
+    const tid = app.teams.activeId, pid = app.teams.editingPlayerId;
+    if (!tid || !pid) return;
+    const r = await fetch(`/api/coach/teams/${encodeURIComponent(tid)}/players/${encodeURIComponent(pid)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: $("editPlName")?.value.trim(),
+        capNum: $("editPlCap")?.value.trim(),
+        position: $("editPlPos")?.value,
+        handedness: $("editPlHand")?.value
+      })
+    });
+    if (r.ok) {
+      $("editPlayerModal")?.classList.add("hidden");
+      await loadTeams();
+      toast("Player updated!");
+    }
+  });
+  $("editPlDelBtn")?.addEventListener("click", async () => {
+    const tid = app.teams.activeId, pid = app.teams.editingPlayerId;
+    if (!tid || !pid) return;
+    const r = await fetch(`/api/coach/teams/${encodeURIComponent(tid)}/players/${encodeURIComponent(pid)}`, { method: "DELETE" });
+    if (r.ok) {
+      $("editPlayerModal")?.classList.add("hidden");
+      await loadTeams();
+      toast("Player removed.");
+    }
+  });
 
   // Roster-Linked Whiteboard Controls (Smart Non-Overlapping Name Tags + Auto-Fill Starting 6)
   app.wb.showRoster = false;

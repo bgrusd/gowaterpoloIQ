@@ -776,7 +776,35 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 201, { player, team });
       }
 
+      const teamPatchMatch = p.match(/^\/api\/coach\/teams\/([^/]+)$/);
+      if (req.method === "PATCH" && teamPatchMatch) {
+        const teamId = decodeURIComponent(teamPatchMatch[1]);
+        const team = (db.data.teams || []).find(t => t.id === teamId);
+        if (!team) return sendJson(res, 404, { error: "Team not found." });
+        const body = await readJsonBody(req);
+        if (body.name !== undefined && String(body.name).trim()) team.name = String(body.name).trim();
+        if (body.club !== undefined) team.club = String(body.club).trim();
+        if (body.level !== undefined) team.level = String(body.level).trim();
+        db.save();
+        return sendJson(res, 200, { ok: true, team });
+      }
+
       const teamDelPlayerMatch = p.match(/^\/api\/coach\/teams\/([^/]+)\/players\/([^/]+)$/);
+      if (req.method === "PATCH" && teamDelPlayerMatch) {
+        const teamId = decodeURIComponent(teamDelPlayerMatch[1]);
+        const playerId = decodeURIComponent(teamDelPlayerMatch[2]);
+        const team = (db.data.teams || []).find(t => t.id === teamId);
+        if (!team) return sendJson(res, 404, { error: "Team not found." });
+        const pl = (team.players || []).find(x => x.id === playerId);
+        if (!pl) return sendJson(res, 404, { error: "Player not found." });
+        const body = await readJsonBody(req);
+        if (body.name !== undefined && String(body.name).trim()) pl.name = String(body.name).trim();
+        if (body.capNum !== undefined) pl.capNum = String(body.capNum).trim() || pl.capNum;
+        if (body.position !== undefined) pl.position = String(body.position).trim() || pl.position;
+        if (body.handedness === "left" || body.handedness === "right") pl.handedness = body.handedness;
+        db.save();
+        return sendJson(res, 200, { ok: true, player: pl, team });
+      }
       if (req.method === "DELETE" && teamDelPlayerMatch) {
         const teamId = decodeURIComponent(teamDelPlayerMatch[1]);
         const playerId = decodeURIComponent(teamDelPlayerMatch[2]);
