@@ -2604,8 +2604,20 @@
     app.wb.raf = requestAnimationFrame(tick);
   });
 
-  // Voice / Text-to-Play AI
-  $("wbOpenAiSheetBtn").addEventListener("click", () => $("wbAiDrawer").classList.toggle("hidden"));
+  // Studio Right Inspector Rail Tabs (Setup · AI Builder · Roster) — zero vertical scrolling!
+  function setWbRailTab(tab) {
+    document.querySelectorAll(".wb-rail-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-wb-rail") === tab));
+    $("wbRailPlay")?.classList.toggle("hidden", tab !== "play");
+    $("wbRailAi")?.classList.toggle("hidden", tab !== "ai");
+    $("wbRailRoster")?.classList.toggle("hidden", tab !== "roster");
+    if (tab === "roster") {
+      (app.teams.list?.length ? Promise.resolve() : loadTeams()).then(() => renderWbRosterSlots());
+    }
+  }
+  document.querySelectorAll(".wb-rail-tab").forEach(b => b.addEventListener("click", () => setWbRailTab(b.getAttribute("data-wb-rail"))));
+
+  // Top "Voice / AI Play" button jumps directly to the AI Builder rail tab
+  $("wbOpenAiSheetBtn").addEventListener("click", () => setWbRailTab("ai"));
   let rec = null, recOn = false;
   $("wbMicBtn").addEventListener("click", () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;

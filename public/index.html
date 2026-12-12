@@ -579,87 +579,112 @@
         </div>
       </div>
 
-      <!-- Coach Whiteboard Sub-View -->
-      <div id="coachWbPane" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <input id="wbTitleInput" type="text" value="6-on-5 Weak-Side Post Split" placeholder="Play title..." style="flex:1;min-width:200px;min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:16px;font-weight:900;" />
-          <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary">Templates (61)</button>
-          <select id="wbPresetSelect" style="min-height:46px;padding:8px 14px;border-radius:16px;background:var(--surface);border:1.5px solid var(--border);font-size:15px;font-weight:800;">
-            <option value="4-2" selected>Blank 6-on-5 (4-2 USA)</option>
-            <option value="3-3">Blank 6-on-6 Front Court</option>
-            <option value="3-3-manup">Blank 6-on-5 (3-3)</option>
-            <option value="counter">Blank 3-on-2 Counter</option>
-          </select>
-        </div>
-
-        <!-- Primary Tool Dock RIGHT ABOVE the Pool Board (Obvious, Zero Guessing) -->
-        <div class="wb-dock">
-          <div class="seg-control">
-            <button id="wbMoveBtn" type="button" class="seg-btn active">Move Cap</button>
-            <button id="wbDrawBtn" type="button" class="seg-btn">Draw Swim</button>
-            <button id="wbPassBtn" type="button" class="seg-btn">Pass / Shoot</button>
-            <button id="wbOptionBtn" type="button" class="seg-btn" title="Draw a dashed Option B secondary read branch">Option B</button>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button id="wbAnimateBtn" type="button" class="btn-3d sm primary">Animate</button>
-            <button id="wbAnimBranchBtn" type="button" class="btn-3d sm ghost hidden" title="Switch which read branch to animate">Branch: Opt A</button>
-            <button id="wbUndoBtn" type="button" class="btn-3d sm ghost" title="Undo (Cmd+Z / Ctrl+Z)">Undo</button>
-            <button id="wbRedoBtn" type="button" class="btn-3d sm ghost" title="Redo (Cmd+Shift+Z / Ctrl+Y)">Redo</button>
-            <button id="wbClearBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Clear</button>
-          </div>
-        </div>
-
-        <div class="pool-stage" style="position:relative;">
-          <div class="pool-hud-top">
-            <span id="wbSelChip" class="pool-chip">Move Cap mode · Drag any cap to reposition, or drag yellow ball to pass</span>
-            <span id="wbSnapChip" class="pool-chip accent hidden">Snap</span>
-          </div>
-          <canvas id="wbCanvas" class="pool-canvas"></canvas>
-          <!-- Quick Pass-Type Popover when releasing the ball -->
-          <div id="wbPassPopup" class="wb-context-menu hidden" style="padding:8px;min-width:170px;">
-            <div id="wbPassPopupTitle" style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;padding:2px 6px 6px;">Pass / Shot Type</div>
-            <div id="wbPassPopupBtns" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-          </div>
-        </div>
-
-        <!-- Dynamic Unlimited Timeline Steps -->
-        <div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span style="font-size:12px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">Play Steps:</span>
-          <div id="wbStepsWrap" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;"></div>
-          <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Add Step</button>
-        </div>
-
-        <!-- Inline Roster-Linked Lineup Picker (No Switching to My Teams!) -->
-        <div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Roster Lineup:</span>
-            <button id="wbRosterToggleBtn" type="button" class="btn-3d sm ghost">Roster Overlay: OFF</button>
-            <select id="wbTeamSelect" class="film-select" style="min-height:36px;padding:4px 10px;"></select>
-            <button id="wbAutoFillLineupBtn" type="button" class="btn-3d sm ghost">Auto-Fill 1–6</button>
-            <span id="wbRosterSummary" style="font-size:12px;color:var(--muted);font-weight:700;">Assign roster players directly below</span>
-          </div>
-          <div id="wbRosterSlotGrid" class="hidden" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;"></div>
-        </div>
-
-        <!-- Always-Visible Voice / Text-to-Play AI Card (Full Prompt First) -->
-        <div id="wbAiDrawer" class="card" style="display:flex;flex-direction:column;gap:12px;border-color:var(--primary);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div>
-              <div style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Gemini Voice &amp; Text Play Builder</div>
-              <span style="font-size:17px;font-weight:900;">Describe or Dictate Your Full Play</span>
+      <!-- Coach Whiteboard Sub-View (Single-Viewport 2-Column Studio — Zero Vertical Scrolling!) -->
+      <div id="coachWbPane" class="wb-studio-grid">
+        <!-- LEFT: TOOL STRIP + POOL CANVAS + TIMELINE STEPS -->
+        <div class="wb-studio-main">
+          <div class="wb-dock">
+            <div class="seg-control">
+              <button id="wbMoveBtn" type="button" class="seg-btn active">Move Cap</button>
+              <button id="wbDrawBtn" type="button" class="seg-btn">Draw Swim</button>
+              <button id="wbPassBtn" type="button" class="seg-btn">Pass / Shoot</button>
+              <button id="wbOptionBtn" type="button" class="seg-btn" title="Draw a dashed Option B secondary read branch">Option B</button>
             </div>
-            <button id="wbMicBtn" type="button" class="btn-3d sm ghost">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-              <span id="wbMicLabel">Voice Dictate</span>
-            </button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button id="wbAnimateBtn" type="button" class="btn-3d sm primary">Animate</button>
+              <button id="wbAnimBranchBtn" type="button" class="btn-3d sm ghost hidden" title="Switch which read branch to animate">Branch: Opt A</button>
+              <button id="wbUndoBtn" type="button" class="btn-3d sm ghost" title="Undo (Cmd+Z / Ctrl+Z)">Undo</button>
+              <button id="wbRedoBtn" type="button" class="btn-3d sm ghost" title="Redo (Cmd+Shift+Z / Ctrl+Y)">Redo</button>
+              <button id="wbClearBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Clear</button>
+            </div>
           </div>
-          <textarea id="wbAiText" rows="3" placeholder="Speak or type your full play first (then tap Build Play with AI): e.g. 6 on 5, ball starts at 1, defense drops off 4 and doubles 2. 1 drives in, 6 shifts up, 1 passes to 6, walks in and lobs to 3 post..." style="width:100%;padding:12px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:15px;resize:none;"></textarea>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button id="wbBuildAiBtn" type="button" class="btn-3d primary" style="flex:1;">Build Play with AI</button>
-            <button id="wbCritiqueAiBtn" type="button" class="btn-3d ghost">AI Coach Review</button>
+
+          <div class="pool-stage" style="position:relative;">
+            <div class="pool-hud-top">
+              <span id="wbSelChip" class="pool-chip">Drag cap to move · Shift+Drag (or Apple Pencil) to draw · Drag ball to pass</span>
+              <span id="wbSnapChip" class="pool-chip accent hidden">Snap</span>
+            </div>
+            <canvas id="wbCanvas" class="pool-canvas"></canvas>
+            <!-- Quick Pass-Type Popover when releasing the ball -->
+            <div id="wbPassPopup" class="wb-context-menu hidden" style="padding:8px;min-width:170px;">
+              <div id="wbPassPopupTitle" style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;padding:2px 6px 6px;">Pass / Shot Type</div>
+              <div id="wbPassPopupBtns" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+            </div>
           </div>
-          <div id="wbAiOutput" class="hidden" style="padding:14px;border-radius:16px;background:var(--bg);border:1.5px solid var(--border);font-size:14px;"></div>
+
+          <!-- Slim Timeline Steps Strip -->
+          <div class="card" style="padding:8px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">Steps:</span>
+            <div id="wbStepsWrap" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;"></div>
+            <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Step</button>
+          </div>
         </div>
+
+        <!-- RIGHT: COMPACT 3-TAB INSPECTOR RAIL (PLAY · AI BUILDER · ROSTER) -->
+        <aside class="card wb-studio-rail">
+          <div class="seg-control" style="width:100%;">
+            <button type="button" data-wb-rail="play" class="seg-btn active wb-rail-tab" style="flex:1;">Setup</button>
+            <button type="button" data-wb-rail="ai" class="seg-btn wb-rail-tab" style="flex:1;">AI Builder</button>
+            <button type="button" data-wb-rail="roster" class="seg-btn wb-rail-tab" style="flex:1;">Roster</button>
+          </div>
+
+          <!-- Rail Tab 1: Play Setup & Templates -->
+          <div id="wbRailPlay" class="wb-rail-pane">
+            <label class="wb-field-lbl">
+              Play Name
+              <input id="wbTitleInput" type="text" value="6-on-5 Weak-Side Post Split" placeholder="Play title..." class="film-input" style="min-width:0;min-height:42px;" />
+            </label>
+            <label class="wb-field-lbl">
+              Starting Formation
+              <select id="wbPresetSelect" class="film-select" style="width:100%;min-height:42px;">
+                <option value="4-2" selected>Blank 6-on-5 (4-2 USA)</option>
+                <option value="3-3">Blank 6-on-6 Front Court</option>
+                <option value="3-3-manup">Blank 6-on-5 (3-3)</option>
+                <option value="counter">Blank 3-on-2 Counter</option>
+              </select>
+            </label>
+            <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary" style="width:100%;">Browse 61 Standard Templates</button>
+            <div style="padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.45;">
+              <strong style="color:var(--text);">Quick Controls:</strong><br/>
+              Drag cap = Move<br/>
+              Shift + Drag (or Apple Pencil) = Draw Swim<br/>
+              Drag Yellow Ball = Pass or Shoot
+            </div>
+          </div>
+
+          <!-- Rail Tab 2: Voice & Text AI Play Builder (No Model Branding) -->
+          <div id="wbRailAi" class="wb-rail-pane hidden">
+            <div id="wbAiDrawer" style="display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:14px;font-weight:900;">Describe or Dictate Play</span>
+                <button id="wbMicBtn" type="button" class="btn-3d sm ghost">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                  <span id="wbMicLabel">Dictate</span>
+                </button>
+              </div>
+              <textarea id="wbAiText" rows="5" placeholder="Describe the play: e.g. 6 on 5, ball starts at 1, defense drops off 4 and doubles 2. 1 drives in, 6 shifts up, 1 passes to 6, walks in and lobs to 3 post..." style="width:100%;padding:10px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);color:var(--text);font-size:13.5px;resize:vertical;"></textarea>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <button id="wbBuildAiBtn" type="button" class="btn-3d sm primary" style="width:100%;">Build Animated Play</button>
+                <button id="wbCritiqueAiBtn" type="button" class="btn-3d sm ghost" style="width:100%;">AI Coach Critique</button>
+              </div>
+              <div id="wbAiOutput" class="hidden" style="padding:10px 12px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);font-size:13px;max-height:180px;overflow-y:auto;"></div>
+            </div>
+          </div>
+
+          <!-- Rail Tab 3: Inline Roster Lineup -->
+          <div id="wbRailRoster" class="wb-rail-pane hidden">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="wbRosterToggleBtn" type="button" class="btn-3d sm ghost" style="flex:1;">Overlay: OFF</button>
+              <button id="wbAutoFillLineupBtn" type="button" class="btn-3d sm ghost" style="flex:1;">Auto-Fill 1–6</button>
+            </div>
+            <label class="wb-field-lbl">
+              Squad
+              <select id="wbTeamSelect" class="film-select" style="width:100%;min-height:38px;padding:4px 10px;"></select>
+            </label>
+            <div id="wbRosterSummary" style="font-size:12px;color:var(--muted);font-weight:700;">Turn Overlay ON to assign players to spots 1–6.</div>
+            <div id="wbRosterSlotGrid" class="hidden" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"></div>
+          </div>
+        </aside>
       </div>
 
       <!-- Coach My Teams Sub-View -->
@@ -821,7 +846,7 @@
         <circle cx="22" cy="22" r="4.5" fill="#00d4ff"/>
       </svg>
       <div style="min-width:0;flex:1;">
-        <div id="geminiHudTitle" style="font-size:15px;font-weight:900;">Gemini AI Working</div>
+        <div id="geminiHudTitle" style="font-size:15px;font-weight:900;">AI Working</div>
         <div id="geminiHudSub" style="font-size:13px;color:var(--muted);">Building play...</div>
         <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--primary);margin-top:4px;">
           <span id="geminiHudTime">0s</span>
