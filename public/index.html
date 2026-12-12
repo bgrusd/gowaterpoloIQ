@@ -592,9 +592,25 @@
           </select>
         </div>
 
+        <!-- Primary Tool Dock RIGHT ABOVE the Pool Board (Obvious, Zero Guessing) -->
+        <div class="wb-dock">
+          <div class="seg-control">
+            <button id="wbMoveBtn" type="button" class="seg-btn active">Move Cap</button>
+            <button id="wbDrawBtn" type="button" class="seg-btn">Draw Swim</button>
+            <button id="wbPassBtn" type="button" class="seg-btn">Pass / Shoot</button>
+            <button id="wbOptionBtn" type="button" class="seg-btn" title="Draw a dashed Option B secondary read branch">Option B</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="wbAnimateBtn" type="button" class="btn-3d sm primary">Animate</button>
+            <button id="wbUndoBtn" type="button" class="btn-3d sm ghost" title="Undo (Cmd+Z / Ctrl+Z)">Undo</button>
+            <button id="wbRedoBtn" type="button" class="btn-3d sm ghost" title="Redo (Cmd+Shift+Z / Ctrl+Y)">Redo</button>
+            <button id="wbClearBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Clear</button>
+          </div>
+        </div>
+
         <div class="pool-stage" style="position:relative;">
           <div class="pool-hud-top">
-            <span id="wbSelChip" class="pool-chip">Drag cap to draw · Hold cap to move · Drag ball to pass</span>
+            <span id="wbSelChip" class="pool-chip">Move Cap mode · Drag any cap to reposition, or drag yellow ball to pass</span>
             <span id="wbSnapChip" class="pool-chip accent hidden">Snap</span>
           </div>
           <canvas id="wbCanvas" class="pool-canvas"></canvas>
@@ -612,27 +628,16 @@
           <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Add Step</button>
         </div>
 
-        <!-- Roster-Linked Whiteboard Bar (Smart Non-Overlapping Name Tags) -->
-        <div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Roster Tags:</span>
-          <button id="wbRosterToggleBtn" type="button" class="btn-3d sm ghost">Roster Overlay: OFF</button>
-          <button id="wbAutoFillLineupBtn" type="button" class="btn-3d sm ghost">Auto-Fill Starting 6</button>
-          <span id="wbRosterSummary" style="font-size:12px;color:var(--muted);font-weight:700;">Assign roster players to spots 1–6 (auto-dodges overlaps during animation)</span>
-        </div>
-
-        <!-- Pool-Deck 48px Touch Dock -->
-        <div class="wb-dock">
-          <div class="seg-control">
-            <button id="wbDrawBtn" type="button" class="seg-btn active">Draw</button>
-            <button id="wbMoveBtn" type="button" class="seg-btn">Move</button>
-            <button id="wbPassBtn" type="button" class="seg-btn">Pass</button>
+        <!-- Inline Roster-Linked Lineup Picker (No Switching to My Teams!) -->
+        <div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Roster Lineup:</span>
+            <button id="wbRosterToggleBtn" type="button" class="btn-3d sm ghost">Roster Overlay: OFF</button>
+            <select id="wbTeamSelect" class="film-select" style="min-height:36px;padding:4px 10px;"></select>
+            <button id="wbAutoFillLineupBtn" type="button" class="btn-3d sm ghost">Auto-Fill 1–6</button>
+            <span id="wbRosterSummary" style="font-size:12px;color:var(--muted);font-weight:700;">Assign roster players directly below</span>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="wbAnimateBtn" type="button" class="btn-3d sm primary">Animate</button>
-            <button id="wbUndoBtn" type="button" class="btn-3d sm ghost" title="Undo (Cmd+Z / Ctrl+Z)">Undo</button>
-            <button id="wbRedoBtn" type="button" class="btn-3d sm ghost" title="Redo (Cmd+Shift+Z / Ctrl+Y)">Redo</button>
-            <button id="wbClearBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);">Clear</button>
-          </div>
+          <div id="wbRosterSlotGrid" class="hidden" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;"></div>
         </div>
 
         <!-- Always-Visible Voice / Text-to-Play AI Card (Full Prompt First) -->

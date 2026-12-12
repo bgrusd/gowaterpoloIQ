@@ -2154,9 +2154,12 @@
     const acts = app.wb.liveStroke ? [...app.wb.actions, app.wb.liveStroke] : app.wb.actions;
     acts.forEach(a => {
       if (!a.points || a.points.length < 2) return;
-      const col = a.kind === "move" ? (BEAT_COLORS[a.beat] || "#00d4ff") : "#facc15";
-      ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3; ctx.lineCap = "round";
-      if (a.kind !== "move") ctx.setLineDash([7, 5]);
+      const isOpt = Boolean(a.isOption);
+      const col = isOpt ? "#fbbf24" : (a.kind === "move" ? (BEAT_COLORS[a.beat] || "#00d4ff") : "#facc15");
+      ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = isOpt ? 2.4 : 3; ctx.lineCap = "round";
+      if (isOpt) ctx.setLineDash([4, 5]);
+      else if (a.kind !== "move") ctx.setLineDash([7, 5]);
+      ctx.globalAlpha = isOpt ? 0.78 : 1;
       ctx.beginPath();
       const p0 = a.points[0], pEnd = a.points[a.points.length - 1];
       if (a.passType === "lob") {
@@ -2169,6 +2172,11 @@
       ctx.stroke(); ctx.setLineDash([]);
       const prev = a.points[a.points.length - 2];
       drawArrow(ctx, geom.toX(prev.x), geom.toY(prev.y), geom.toX(pEnd.x), geom.toY(pEnd.y), col, false);
+      if (isOpt) {
+        const mid = a.points[Math.floor(a.points.length / 2)] || pEnd;
+        ctx.font = "900 9px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fbbf24";
+        ctx.fillText("OPT B", geom.toX(mid.x), geom.toY(mid.y) - 7);
+      }
       ctx.restore();
     });
 
@@ -2384,13 +2392,23 @@
 
   function setWbTool(t) {
     app.wb.tool = t;
+    $("wbMoveBtn")?.classList.toggle("active", t === "move");
     $("wbDrawBtn")?.classList.toggle("active", t === "draw");
     $("wbPassBtn")?.classList.toggle("active", t === "pass");
-    $("wbMoveBtn")?.classList.toggle("active", t === "move");
+    $("wbOptionBtn")?.classList.toggle("active", t === "option");
+    const hints = {
+      move: "Move Cap mode · Drag any cap to reposition, or drag yellow ball to pass",
+      draw: `Draw Swim mode (Step ${app.wb.beat}) · Drag from any cap to draw its swim path`,
+      pass: `Pass / Shoot mode (Step ${app.wb.beat}) · Drag from any white cap to a teammate or Cage`,
+      option: `Option B mode (Step ${app.wb.beat}) · Draw a dashed secondary read branch from any cap`
+    };
+    if ($("wbSelChip")) $("wbSelChip").textContent = hints[t] || hints.move;
   }
-  $("wbDrawBtn").addEventListener("click", () => setWbTool("draw"));
-  $("wbPassBtn").addEventListener("click", () => setWbTool("pass"));
-  $("wbMoveBtn").addEventListener("click", () => setWbTool("move"));
+  $("wbMoveBtn")?.addEventListener("click", () => setWbTool("move"));
+  $("wbDrawBtn")?.addEventListener("click", () => setWbTool("draw"));
+  $("wbPassBtn")?.addEventListener("click", () => setWbTool("pass"));
+  $("wbOptionBtn")?.addEventListener("click", () => setWbTool("option"));
+  setWbTool("move");
   $("wbPresetSelect").addEventListener("change", (e) => { pushWbHistory(); loadWbPreset(e.target.value); renderWbSteps(); });
   $("wbUndoBtn").addEventListener("click", wbUndo);
   $("wbRedoBtn")?.addEventListener("click", wbRedo);
@@ -2431,37 +2449,34 @@
       }
     }
 
-    // 2. Check if tapping a player cap
+    // 2. Check if tapping a player cap — obey the active mode button cleanly (no confusing hold-timer!)
     const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hr);
     if (!hit) return;
     app.wb.selectedId = hit.id;
     wbPendingCap = hit;
-    $("wbSelChip").textContent = `Selected: #${hit.num} · Step ${app.wb.beat} (hold to move, drag to draw)`;
 
     if (app.wb.tool === "move" || e.shiftKey) {
       pushWbHistory();
       app.wb.dragging = hit;
+      $("wbSelChip").textContent = `Moving #${hit.num} · Drop anywhere in the pool`;
       $("wbCanvas").setPointerCapture?.(e.pointerId);
       renderWbCanvas();
       return;
     }
 
-    // Hold (~250ms) without dragging -> switch smoothly into Move mode for this cap!
-    wbHoldMoveTimer = setTimeout(() => {
-      if (wbPendingCap && !app.wb.dragging) {
-        pushWbHistory();
-        app.wb.liveStroke = null;
-        app.wb.dragging = wbPendingCap;
-        $("wbSelChip").textContent = `Moving #${wbPendingCap.num} — drag anywhere in the pool`;
-        renderWbCanvas();
-      }
-    }, 250);
-
     const isPass = app.wb.tool === "pass" && !hit.id.startsWith("X");
+    const alreadyHasPrimary = app.wb.actions.some(a => !a.isOption && a.actorId === hit.id && a.beat === app.wb.beat && a.kind === (isPass ? "pass" : "move"));
+    const isOptBranch = app.wb.tool === "option" || alreadyHasPrimary;
+    $("wbSelChip").textContent = isOptBranch
+      ? `Drawing Option B branch for #${hit.num} · Step ${app.wb.beat}`
+      : isPass
+        ? `Passing from #${hit.num} · Step ${app.wb.beat}`
+        : `Drawing swim path for #${hit.num} · Step ${app.wb.beat}`;
     app.wb.liveStroke = {
       id: `a-${Date.now()}`, beat: app.wb.beat,
       kind: isPass ? (app.wb.arc === "shot" ? "shot" : "pass") : "move",
       actorId: hit.id, toId: null, passType: isPass ? app.wb.arc : null,
+      isOption: isOptBranch,
       points: [{ x: hit.x, y: hit.y }]
     };
     $("wbCanvas").setPointerCapture?.(e.pointerId);
@@ -2537,12 +2552,19 @@
       const el = now - t0, bi = Math.min(beats.length - 1, Math.floor(el / bMs)), lt = Math.min(1, (el - bi * bMs) / bMs);
       const off = app.wb.offense.map(p => ({ ...p })), def = app.wb.defense.map(p => ({ ...p }));
       let bp = null;
-      app.wb.actions.filter(a => a.beat <= beats[bi]).forEach(a => {
+      // Animate ONLY Primary (Option A) actions cleanly along their curved path; dashed Option B branches stay visible without glitches!
+      app.wb.actions.filter(a => !a.isOption && a.beat <= beats[bi]).forEach(a => {
         const f = a.beat < beats[bi] ? 1 : ease(lt);
-        if (a.kind === "move") {
+        if (a.kind === "move" && a.points?.length >= 2) {
           const p = [...off, ...def].find(x => x.id === a.actorId);
-          if (p) { const p0 = a.points[0], p1 = a.points[a.points.length - 1]; p.x = lerp(p0.x, p1.x, f); p.y = lerp(p0.y, p1.y, f); }
-        } else if (a.beat === beats[bi]) {
+          if (p) {
+            const idxF = f * (a.points.length - 1);
+            const i0 = Math.min(a.points.length - 2, Math.floor(idxF));
+            const segT = idxF - i0;
+            p.x = lerp(a.points[i0].x, a.points[i0 + 1].x, segT);
+            p.y = lerp(a.points[i0].y, a.points[i0 + 1].y, segT);
+          }
+        } else if (a.beat === beats[bi] && a.points?.length >= 2) {
           const p0 = a.points[0], p1 = a.points[a.points.length - 1];
           bp = { x: lerp(p0.x, p1.x, f), y: lerp(p0.y, p1.y, f) - (a.passType === "lob" ? Math.sin(f * Math.PI) * 10 : 0) };
         }
@@ -3039,20 +3061,69 @@
     }
     renderWbCanvas();
   }
+  function renderWbRosterSlots() {
+    const teamSel = $("wbTeamSelect");
+    const grid = $("wbRosterSlotGrid");
+    const teams = app.teams.list || [];
+    if (teamSel && teams.length) {
+      teamSel.innerHTML = teams.map(t => `<option value="${esc(t.id)}" ${t.id === app.teams.activeId ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+    }
+    const curTeam = teams.find(t => t.id === app.teams.activeId) || teams[0];
+    if (!grid) return;
+    if (!app.wb.showRoster || !curTeam?.players?.length) {
+      grid.classList.add("hidden");
+      return;
+    }
+    grid.classList.remove("hidden");
+    const spots = ["O1", "O2", "O3", "O4", "O5", "O6"];
+    grid.innerHTML = spots.map((sp, i) => {
+      const assigned = app.wb.rosterMap?.[sp];
+      return `
+        <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:900;color:var(--muted);">
+          Spot #${i + 1}
+          <select data-roster-spot="${sp}" class="film-select" style="min-height:34px;padding:4px 8px;font-size:12px;">
+            <option value="">— Unassigned —</option>
+            ${curTeam.players.map(pl => `<option value="${esc(pl.id || pl.name)}" ${assigned && (assigned.id === pl.id || assigned.name === pl.name) ? "selected" : ""}>#${esc(pl.capNum || pl.cap || "?")} ${esc(pl.name)}</option>`).join("")}
+          </select>
+        </label>
+      `;
+    }).join("");
+    grid.querySelectorAll("[data-roster-spot]").forEach(sel => sel.addEventListener("change", () => {
+      const sp = sel.getAttribute("data-roster-spot");
+      const val = sel.value;
+      if (!app.wb.rosterMap) app.wb.rosterMap = {};
+      if (!val) delete app.wb.rosterMap[sp];
+      else {
+        const found = curTeam.players.find(pl => (pl.id || pl.name) === val);
+        if (found) app.wb.rosterMap[sp] = found;
+      }
+      renderWbCanvas();
+    }));
+  }
+
+  $("wbTeamSelect")?.addEventListener("change", (e) => {
+    app.teams.activeId = e.target.value;
+    autoFillWbRoster();
+    renderWbRosterSlots();
+  });
+
   $("wbRosterToggleBtn")?.addEventListener("click", async () => {
     if (!app.teams.list?.length) await loadTeams();
     if (!app.wb.showRoster && !Object.keys(app.wb.rosterMap || {}).length) {
       autoFillWbRoster();
+      renderWbRosterSlots();
       return;
     }
     app.wb.showRoster = !app.wb.showRoster;
     $("wbRosterToggleBtn").textContent = `Roster Overlay: ${app.wb.showRoster ? "ON" : "OFF"}`;
     $("wbRosterToggleBtn").className = app.wb.showRoster ? "btn-3d sm primary" : "btn-3d sm ghost";
+    renderWbRosterSlots();
     renderWbCanvas();
   });
   $("wbAutoFillLineupBtn")?.addEventListener("click", async () => {
     if (!app.teams.list?.length) await loadTeams();
     autoFillWbRoster();
+    renderWbRosterSlots();
     toast("Auto-filled Starting 6 by position & handedness!");
   });
   $("addTeamBtn").addEventListener("click", async () => {
