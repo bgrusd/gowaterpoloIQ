@@ -1572,12 +1572,46 @@
     filmAnimRaf = requestAnimationFrame(drawFrame);
   }
 
+  // YouTube IFrame API controller (instant seekTo without reloading + automatic getCurrentTime() for 1-tap Mark Play!)
+  let ytPlayer = null;
+  let ytLoadedVideoId = null;
+
+  function loadOrSeekYt(videoId, startSec, autoplay = true) {
+    const t = Math.max(0, Math.floor(Number(startSec) || 0));
+    if (ytPlayer && ytLoadedVideoId === videoId && typeof ytPlayer.seekTo === "function") {
+      ytPlayer.seekTo(t, true);
+      if (autoplay && typeof ytPlayer.playVideo === "function") ytPlayer.playVideo();
+      return;
+    }
+    ytLoadedVideoId = videoId;
+    const frame = $("filmYtFrame");
+    if (!frame) return;
+    frame.src = `https://www.youtube.com/embed/${videoId}?start=${t}&autoplay=${autoplay ? 1 : 0}&rel=0&playsinline=1&iv_load_policy=3&modestbranding=1&enablejsapi=1`;
+    if (window.YT && window.YT.Player) {
+      try {
+        if (ytPlayer && typeof ytPlayer.destroy === "function") ytPlayer.destroy();
+      } catch (_) {}
+      ytPlayer = new window.YT.Player("filmYtFrame", {
+        events: {
+          onReady: () => {
+            if (autoplay && typeof ytPlayer.playVideo === "function") ytPlayer.playVideo();
+          }
+        }
+      });
+    }
+  }
+
   // 2-View Film Room Navigation (Library Home <-> Full-Focus Game Viewer)
   function showFilmLibraryHome() {
     if (filmAnimRaf) { cancelAnimationFrame(filmAnimRaf); filmAnimRaf = null; }
     $("filmViewerStage")?.classList.add("hidden");
     $("filmLibraryHome")?.classList.remove("hidden");
-    if ($("filmYtFrame")) $("filmYtFrame").src = "about:blank";
+    if (ytPlayer && typeof ytPlayer.pauseVideo === "function") {
+      try { ytPlayer.pauseVideo(); } catch (_) {}
+    } else if ($("filmYtFrame")) {
+      $("filmYtFrame").src = "about:blank";
+    }
+    ytLoadedVideoId = null;
   }
   function showFilmViewer(data) {
     $("filmLibraryHome")?.classList.add("hidden");
@@ -1595,24 +1629,24 @@
     $("filmYtResultsWrap")?.classList.add("hidden");
   });
 
-  // Analyze any specific timestamp on-demand (great for amateur poolside film!)
+  // 1-Tap "Mark This Play": automatically reads the live YouTube player timestamp — zero typing!
   $("filmMarkTimeBtn")?.addEventListener("click", async () => {
     const data = app.film.timeline;
     if (!data?.youtubeUrl) return;
-    const raw = prompt("Enter video timestamp to analyze (e.g. 8:29 or 14:05):", "5:00");
-    if (!raw) return;
-    let sec = 0;
-    if (raw.includes(":")) {
-      const [m, s] = raw.split(":").map(Number);
-      sec = (m || 0) * 60 + (s || 0);
-    } else {
-      sec = Number(raw) || 0;
+    let sec = null;
+    if (ytPlayer && typeof ytPlayer.getCurrentTime === "function") {
+      const cur = Number(ytPlayer.getCurrentTime());
+      if (Number.isFinite(cur) && cur > 0) sec = Math.floor(cur);
     }
-    if (!Number.isFinite(sec) || sec < 0) return toast("Invalid timestamp.");
+    if (sec === null) {
+      sec = Math.floor(data.keyframes?.[app.film.activeIdx]?.tSec || 0);
+      toast("Play the video first so we can grab the exact live timestamp — analyzing current play...");
+    }
+    const mm = Math.floor(sec / 60), ss = String(Math.floor(sec % 60)).padStart(2, "0");
     try {
       const play = await runGemini({
-        title: "Analyzing Play",
-        sub: `Scanning ${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")} in high detail...`,
+        title: `Analyzing ${mm}:${ss}`,
+        sub: "Scanning this possession and building the 2D animation...",
         eta: "Est. ~10s",
         targetView: "film",
         fn: async () => {
@@ -1633,10 +1667,10 @@
         const newIdx = data.keyframes.indexOf(entry);
         if ($("filmViewerSub")) $("filmViewerSub").textContent = `${data.keyframes.length} plays`;
         selectFilmKeyframe(Math.max(0, newIdx));
-        toast("Play added and synced!");
+        toast(`Marked & animated play at ${mm}:${ss}!`);
       }
     } catch (err) {
-      toast(err.message || "Could not analyze timestamp.");
+      toast(err.message || "Could not analyze this moment.");
     }
   });
 
@@ -1830,7 +1864,7 @@
     if (!data?.keyframes?.[idx]) return;
     app.film.activeIdx = idx;
     const k = data.keyframes[idx];
-    $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1&iv_load_policy=3&modestbranding=1`;
+    loadOrSeekYt(data.videoId, k.tSec, true);
     renderFilmMomentChips();
     renderFilmBoard();
     // Hybrid Auto-HD on click: seamlessly upgrade any non-HD play in background & cache forever
@@ -2025,7 +2059,7 @@
       app.film.timeline = data;
       app.film.activeIdx = 0;
       showFilmViewer(data);
-      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1&iv_load_policy=3&modestbranding=1`;
+      loadOrSeekYt(data.videoId, data.keyframes?.[0]?.tSec || 0, false);
       $("filmCalloutBox").classList.remove("hidden");
       if ($("filmPlaySearch")) $("filmPlaySearch").value = "";
       renderFilmMomentChips();
