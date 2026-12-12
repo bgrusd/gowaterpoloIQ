@@ -13,6 +13,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createDatabase, hydrateDrillWith2D } from "./db.js";
+import {
+  TACTICAL_SITUATIONS,
+  INITIAL_GLOSSARY_TERMS,
+  INITIAL_GAME_PLANS
+} from "./playbooks/playbookExtras.js";
 import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeService.js";
 import {
   SUPPORTED_GEMINI_MODELS,
@@ -982,12 +987,118 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { ok: true });
       }
 
-      // ---------- TEAM PLAYBOOK & TECHNIQUES API (PLAYER VIEW + COACH ADD/RENAME) ----------
+      // ---------- TEAM PLAYBOOK, GAME PLANS, SITUATIONS, GLOSSARY & STUDY TRACKING ----------
+      if (!Array.isArray(db.data.playbookGlossary)) {
+        db.data.playbookGlossary = INITIAL_GLOSSARY_TERMS.map(x => ({ ...x }));
+      }
+      if (!Array.isArray(db.data.playbookGamePlans)) {
+        db.data.playbookGamePlans = INITIAL_GAME_PLANS.map(x => ({ ...x }));
+      }
+      if (!db.data.playbookStudyLog || typeof db.data.playbookStudyLog !== "object") {
+        db.data.playbookStudyLog = {};
+      }
+
       if (req.method === "GET" && p === "/api/playbook") {
         return sendJson(res, 200, {
           plays: db.data.playbookPlays || [],
-          techniques: db.data.techniques || []
+          techniques: db.data.techniques || [],
+          situations: TACTICAL_SITUATIONS,
+          glossary: db.data.playbookGlossary || [],
+          gamePlans: db.data.playbookGamePlans || [],
+          studyLog: db.data.playbookStudyLog || {}
         });
+      }
+
+      if (req.method === "POST" && p === "/api/playbook/game-plans") {
+        const body = await readJsonBody(req);
+        const title = String(body.title || "").trim();
+        if (!title) return sendJson(res, 400, { error: "Game plan title is required." });
+        const id = String(body.id || `gp-${Date.now()}`).trim();
+        const plan = {
+          id,
+          title,
+          opponent: String(body.opponent || "Upcoming Opponent").trim(),
+          dateLabel: String(body.dateLabel || "Weekend Match").trim(),
+          notes: String(body.notes || "").trim(),
+          playIds: Array.isArray(body.playIds) ? body.playIds.map(String) : [],
+          createdAt: Date.now()
+        };
+        const idx = db.data.playbookGamePlans.findIndex(g => g.id === id);
+        if (idx >= 0) db.data.playbookGamePlans[idx] = plan;
+        else db.data.playbookGamePlans.unshift(plan);
+        db.save();
+        return sendJson(res, 200, { ok: true, gamePlan: plan, gamePlans: db.data.playbookGamePlans });
+      }
+
+      if (req.method === "DELETE" && p.startsWith("/api/playbook/game-plans/")) {
+        const id = decodeURIComponent(p.slice("/api/playbook/game-plans/".length));
+        db.data.playbookGamePlans = (db.data.playbookGamePlans || []).filter(g => g.id !== id);
+        db.save();
+        return sendJson(res, 200, { ok: true, gamePlans: db.data.playbookGamePlans });
+      }
+
+      if (req.method === "POST" && p === "/api/playbook/glossary") {
+        const body = await readJsonBody(req);
+        const term = String(body.term || "").trim();
+        const definition = String(body.definition || "").trim();
+        if (!term || !definition) return sendJson(res, 400, { error: "Term and definition are required." });
+        const id = String(body.id || `gl-${Date.now()}`).trim();
+        const item = {
+          id,
+          term,
+          category: String(body.category || "Team Call").trim(),
+          definition,
+          isCustom: true
+        };
+        const idx = db.data.playbookGlossary.findIndex(g => g.id === id);
+        if (idx >= 0) db.data.playbookGlossary[idx] = item;
+        else db.data.playbookGlossary.unshift(item);
+        db.save();
+        return sendJson(res, 200, { ok: true, item, glossary: db.data.playbookGlossary });
+      }
+
+      if (req.method === "DELETE" && p.startsWith("/api/playbook/glossary/")) {
+        const id = decodeURIComponent(p.slice("/api/playbook/glossary/".length));
+        db.data.playbookGlossary = (db.data.playbookGlossary || []).filter(g => g.id !== id);
+        db.save();
+        return sendJson(res, 200, { ok: true, glossary: db.data.playbookGlossary });
+      }
+
+      const pbStudyMatch = p.match(/^\/api\/playbook\/([^/]+)\/study$/);
+      if (req.method === "POST" && pbStudyMatch) {
+        const playId = decodeURIComponent(pbStudyMatch[1]);
+        const body = await readJsonBody(req);
+        const playerName = String(body.playerName || db.data.activeProfile?.name || "Player").trim();
+        const capNum = String(body.capNum || db.data.activeProfile?.capNum || "7").trim();
+        if (!Array.isArray(db.data.playbookStudyLog[playId])) db.data.playbookStudyLog[playId] = [];
+        const list = db.data.playbookStudyLog[playId];
+        const existingIdx = list.findIndex(e => String(e.playerName || "").toLowerCase() === playerName.toLowerCase());
+        const entry = {
+          playerName,
+          capNum,
+          studiedAt: Date.now(),
+          quizPassed: Boolean(body.quizPassed) || Boolean(existingIdx >= 0 && list[existingIdx].quizPassed)
+        };
+        if (existingIdx >= 0) list[existingIdx] = entry;
+        else list.unshift(entry);
+        db.save();
+        return sendJson(res, 200, { ok: true, entries: list });
+      }
+
+      const pbFilmMatch = p.match(/^\/api\/playbook\/([^/]+)\/film-link$/);
+      if (req.method === "PATCH" && pbFilmMatch) {
+        const playId = decodeURIComponent(pbFilmMatch[1]);
+        const body = await readJsonBody(req);
+        const play = (db.data.playbookPlays || []).find(pl => pl.id === playId);
+        if (!play) return sendJson(res, 404, { error: "Playbook play not found." });
+        play.filmLink = body.clear ? null : {
+          videoId: String(body.videoId || "").trim(),
+          youtubeUrl: String(body.youtubeUrl || "").trim(),
+          title: String(body.title || "Game Film Clip").trim(),
+          timestampSec: Math.max(0, Number(body.timestampSec) || 0)
+        };
+        db.save();
+        return sendJson(res, 200, { ok: true, play });
       }
 
       if (req.method === "POST" && p === "/api/playbook") {

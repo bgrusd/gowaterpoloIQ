@@ -52,7 +52,7 @@
     sfx: localStorage.getItem(KEYS.sfx) !== "0",
     gamify: { xp: 0, streak: 0, bestStreak: 0 },
     token: "",
-    pb: { loaded: false, plays: [], techniques: [], activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true },
+    pb: { loaded: false, plays: [], techniques: [], situations: [], glossary: [], gamePlans: [], studyLog: {}, activeId: null, stepIdx: 0, playing: false, raf: null, side: "offense", highlightId: null, scope: "all", cat: "all", search: "", zbSpot: "O2", zbHand: "right", zbScheme: "m-drop", zbShowOff: true, zbShowDef: true, zbShowOutlets: true, sitCat: "all" },
     lb: { mode: "correct", category: "all" },
     film: { timeline: null, activeIdx: 0 },
     wb: { tool: "draw", beat: 1, arc: "dry", offense: [], defense: [], ballHolder: "O4", actions: [], selectedId: null, snap: null, liveStroke: null, dragging: null, playing: false, raf: null },
@@ -861,6 +861,10 @@
         const data = await res.json();
         app.pb.plays = data.plays || [];
         app.pb.techniques = data.techniques || [];
+        app.pb.situations = data.situations || [];
+        app.pb.glossary = data.glossary || [];
+        app.pb.gamePlans = data.gamePlans || [];
+        app.pb.studyLog = data.studyLog || {};
         app.pb.loaded = true;
       } catch (_) {}
     }
@@ -871,6 +875,9 @@
     renderPbActive();
     renderZbCanvas();
     renderTechGrid();
+    renderGamePlans();
+    renderSituations();
+    renderGlossary();
   }
 
   function getFilteredPbPlays() {
@@ -1023,6 +1030,31 @@
     $("pbBestText").textContent = play.bestAgainst || "";
     const notes = (() => { try { return JSON.parse(localStorage.getItem(KEYS.pbNotes) || "{}"); } catch (_) { return {}; } })();
     $("pbNoteInput").value = notes[play.id] || "";
+
+    // Film-Linked Clip button visibility & label
+    const watchBtn = $("pbWatchFilmBtn");
+    if (watchBtn) {
+      if (play.filmLink?.youtubeUrl) {
+        const fm = Math.floor((play.filmLink.timestampSec || 0) / 60);
+        const fs = String(Math.floor((play.filmLink.timestampSec || 0) % 60)).padStart(2, "0");
+        watchBtn.textContent = `Watch Real Clip (${fm}:${fs})`;
+        watchBtn.classList.remove("hidden");
+      } else {
+        watchBtn.classList.add("hidden");
+      }
+    }
+
+    // Read-receipt & study counter
+    const entries = app.pb.studyLog?.[play.id] || [];
+    const me = (myProfile?.name || "Player").toLowerCase();
+    const myEntry = entries.find(e => String(e.playerName || "").toLowerCase() === me);
+    if ($("pbStudyBtn")) {
+      $("pbStudyBtn").textContent = myEntry ? (myEntry.quizPassed ? "Studied + Quiz ✓" : "Studied ✓") : "Mark Studied";
+      $("pbStudyBtn").className = myEntry ? "btn-3d sm success" : "btn-3d sm ghost";
+    }
+    if ($("pbStudyCountBadge")) {
+      $("pbStudyCountBadge").textContent = entries.length ? `Studied by ${entries.length} ${entries.length === 1 ? "player" : "players"}` : "";
+    }
 
     const steps = play.steps || [];
     const st = steps[Math.min(app.pb.stepIdx, Math.max(0, steps.length - 1))];
@@ -1214,7 +1246,21 @@
         ctx.fillStyle = pal.ballFill; ctx.fill(); ctx.strokeStyle = pal.ballStroke; ctx.lineWidth = 1.8; ctx.stroke();
       }
     });
+    // 5. Optional Goalie Counterattack Outlet Lanes (Weak-side wing release + strong-side seam)
+    if (app.pb.zbShowOutlets) {
+      const weakWing = blockLeft ? { x: 84, y: 34 } : { x: 16, y: 34 };
+      const strongSeam = blockLeft ? { x: 66, y: 44 } : { x: 34, y: 44 };
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      drawArrow(ctx, geom.toX(gkX), geom.toY(11), geom.toX(weakWing.x), geom.toY(weakWing.y), "#facc15", true);
+      drawArrow(ctx, geom.toX(gkX), geom.toY(11), geom.toX(strongSeam.x), geom.toY(strongSeam.y), "#fbbf24", false);
+      ctx.restore();
+    }
     ctx.restore();
+
+    const gkVerbal = blockLeft
+      ? "\"Right arm up! Seal left post, I own cross-cage!\""
+      : "\"Left arm up! Seal right post, I own cross-cage!\"";
 
     $("zbInfoCard").innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -1224,6 +1270,9 @@
       </div>
       <p style="margin:0 0 8px;font-size:15px;color:var(--text);">
         Lock your <strong>${blockLeft ? "RIGHT" : "LEFT"}</strong> arm straight up at 12 o'clock to seal the <strong>${blockLeft ? "Left Half (Cyan)" : "Right Half (Cyan)"}</strong> of the cage. Your goalkeeper owns the <strong>${blockLeft ? "Right Half (Green)" : "Left Half (Green)"}</strong>.
+      </p>
+      <p style="margin:0 0 8px;font-size:14px;color:#86efac;">
+        <strong>Goalie Call &amp; Sync:</strong> ${gkVerbal} GK holds the ${blockLeft ? "right" : "left"} post-to-center split, ready to launch a gold dashed counter outlet down the weak-side lane on any block.
       </p>
       <p style="margin:0;font-size:14px;color:var(--muted);">
         <strong>Team Defense Context:</strong> ${scheme.teamCue}
@@ -1244,17 +1293,363 @@
     `).join("");
   }
 
-  // Playbook Events
-  $("pbTabPlays").addEventListener("click", () => {
-    $("pbPlaysPane").classList.remove("hidden"); $("pbZonePane").classList.add("hidden");
-    $("pbTabPlays").classList.add("active"); $("pbTabZone").classList.remove("active");
-    renderPbCanvas();
-  });
-  $("pbTabZone").addEventListener("click", () => {
-    stopPbAnim();
-    $("pbPlaysPane").classList.add("hidden"); $("pbZonePane").classList.remove("hidden");
-    $("pbTabZone").classList.add("active"); $("pbTabPlays").classList.remove("active");
+  // Unified 5-Tab Playbook Navigation + New Interactive Modules
+  function setPbSubTab(tab) {
+    if (tab !== "plays") stopPbAnim();
+    const paneMap = {
+      plays: "pbPlaysPane",
+      zone: "pbZonePane",
+      plans: "pbPlansPane",
+      situations: "pbSituationsPane",
+      glossary: "pbGlossaryPane"
+    };
+    const btnMap = {
+      plays: "pbTabPlays",
+      zone: "pbTabZone",
+      plans: "pbTabPlans",
+      situations: "pbTabSituations",
+      glossary: "pbTabGlossary"
+    };
+    Object.keys(paneMap).forEach(k => {
+      $(paneMap[k])?.classList.toggle("hidden", k !== tab);
+      $(btnMap[k])?.classList.toggle("active", k === tab);
+    });
+    if (tab === "plays") renderPbCanvas();
+    if (tab === "zone") renderZbCanvas();
+    if (tab === "plans") renderGamePlans();
+    if (tab === "situations") renderSituations();
+    if (tab === "glossary") renderGlossary();
+  }
+  $("pbTabPlays")?.addEventListener("click", () => setPbSubTab("plays"));
+  $("pbTabZone")?.addEventListener("click", () => setPbSubTab("zone"));
+  $("pbTabPlans")?.addEventListener("click", () => setPbSubTab("plans"));
+  $("pbTabSituations")?.addEventListener("click", () => setPbSubTab("situations"));
+  $("pbTabGlossary")?.addEventListener("click", () => setPbSubTab("glossary"));
+
+  $("zbOutletToggleBtn")?.addEventListener("click", () => {
+    app.pb.zbShowOutlets = !app.pb.zbShowOutlets;
+    $("zbOutletToggleBtn").textContent = `Goalie Outlet Lanes: ${app.pb.zbShowOutlets ? "ON" : "OFF"}`;
+    $("zbOutletToggleBtn").className = app.pb.zbShowOutlets ? "btn-3d sm primary" : "btn-3d sm ghost";
     renderZbCanvas();
+  });
+
+  // Watch Real Clip & Link Film to Play
+  $("pbWatchFilmBtn")?.addEventListener("click", async () => {
+    const play = getPbPlay();
+    if (!play?.filmLink?.youtubeUrl) return;
+    switchView("film");
+    if ($("filmUrlInput")) $("filmUrlInput").value = play.filmLink.youtubeUrl;
+    await $("analyzeFilmBtn")?.click();
+    setTimeout(() => {
+      const kfs = app.film.timeline?.keyframes || [];
+      if (kfs.length) {
+        let bestIdx = 0, bestDiff = Infinity;
+        kfs.forEach((k, i) => {
+          const diff = Math.abs(Number(k.tSec || 0) - Number(play.filmLink.timestampSec || 0));
+          if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+        });
+        selectFilmKeyframe(bestIdx);
+      }
+      loadOrSeekYt(play.filmLink.videoId, play.filmLink.timestampSec || 0, true);
+    }, 500);
+  });
+
+  let pbFilmGamesCache = [];
+  $("pbLinkFilmBtn")?.addEventListener("click", async () => {
+    const play = getPbPlay();
+    if (!play) return;
+    try {
+      const r = await fetch("/api/ai/film-library");
+      const j = await r.json();
+      pbFilmGamesCache = j.games || [];
+    } catch (_) { pbFilmGamesCache = []; }
+    const gSel = $("pbFilmGameSelect");
+    const mSel = $("pbFilmMomentSelect");
+    if (!pbFilmGamesCache.length) {
+      toast("Analyze a YouTube game in Film Room first so you can link its clips here!");
+      return;
+    }
+    gSel.innerHTML = pbFilmGamesCache.map(g => `<option value="${esc(g.videoId)}">${esc(g.title)}</option>`).join("");
+    const loadGameMoments = async (vid) => {
+      const game = pbFilmGamesCache.find(x => x.videoId === vid);
+      if (!game) return;
+      try {
+        const res = await fetch("/api/ai/youtube-tactical-timeline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ youtubeUrl: game.youtubeUrl })
+        });
+        const tl = await res.json();
+        const kfs = tl.keyframes || [];
+        mSel.innerHTML = kfs.map(k => {
+          const fm = Math.floor(k.tSec / 60), fs = String(Math.floor(k.tSec % 60)).padStart(2, "0");
+          return `<option value="${Math.floor(k.tSec)}">${k.quarter || "Q1"} ${fm}:${fs} — ${esc(k.outcome || "")}: ${esc((k.callout || "").slice(0, 48))}</option>`;
+        }).join("") || `<option value="0">Start of game (0:00)</option>`;
+      } catch (_) { mSel.innerHTML = `<option value="0">0:00</option>`; }
+    };
+    gSel.onchange = () => loadGameMoments(gSel.value);
+    await loadGameMoments(gSel.value);
+    if ($("pbFilmSecInput")) $("pbFilmSecInput").value = "";
+    $("pbFilmLinkModal")?.classList.remove("hidden");
+  });
+  $("pbFilmLinkCloseBtn")?.addEventListener("click", () => $("pbFilmLinkModal")?.classList.add("hidden"));
+  $("pbFilmLinkSaveBtn")?.addEventListener("click", async () => {
+    const play = getPbPlay();
+    const vid = $("pbFilmGameSelect")?.value;
+    const game = pbFilmGamesCache.find(x => x.videoId === vid);
+    if (!play || !game) return;
+    const rawTyped = ($("pbFilmSecInput")?.value || "").trim();
+    let tSec = Number($("pbFilmMomentSelect")?.value || 0);
+    if (rawTyped) {
+      if (rawTyped.includes(":")) {
+        const [mm, ss] = rawTyped.split(":").map(Number);
+        if (Number.isFinite(mm) && Number.isFinite(ss)) tSec = mm * 60 + ss;
+      } else if (Number.isFinite(Number(rawTyped))) {
+        tSec = Number(rawTyped);
+      }
+    }
+    const r = await fetch(`/api/playbook/${encodeURIComponent(play.id)}/film-link`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoId: game.videoId, youtubeUrl: game.youtubeUrl, title: game.title, timestampSec: tSec })
+    });
+    const j = await r.json();
+    if (r.ok && j.play) {
+      play.filmLink = j.play.filmLink;
+      $("pbFilmLinkModal")?.classList.add("hidden");
+      renderPbActive();
+      toast("Film clip linked to play!");
+    }
+  });
+
+  // Mark Studied + Quick Knowledge Check Quiz
+  async function recordPlayStudy(playId, quizPassed = false) {
+    const r = await fetch(`/api/playbook/${encodeURIComponent(playId)}/study`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playerName: myProfile?.name || "Player",
+        capNum: myProfile?.capNum || "7",
+        quizPassed
+      })
+    });
+    const j = await r.json();
+    if (r.ok && j.entries) {
+      app.pb.studyLog[playId] = j.entries;
+      renderPbActive();
+    }
+  }
+  $("pbStudyBtn")?.addEventListener("click", async () => {
+    const play = getPbPlay();
+    if (!play) return;
+    await recordPlayStudy(play.id, false);
+    toast("Marked studied for your coach!");
+  });
+
+  $("pbQuizBtn")?.addEventListener("click", () => {
+    const play = getPbPlay();
+    if (!play) return;
+    const offList = play.positionBreakdown?.offense || [];
+    const targetPos = offList[0] || { label: "#3 Point", assignment: play.steps?.[1]?.description || play.overallDescription };
+    const stepTarget = play.steps?.[Math.min(1, (play.steps?.length || 1) - 1)];
+    const correctAns = stepTarget?.description || targetPos.assignment || play.whenToUse;
+    const otherPlays = (app.pb.plays || []).filter(x => x.id !== play.id);
+    const d1 = otherPlays[0]?.steps?.[1]?.description || "Force an immediate double-teamed entry straight into 2m without perimeter movement.";
+    const d2 = otherPlays[2]?.steps?.[1]?.description || "All perimeter attackers sprint straight toward the 2m line to crowd the middle.";
+    const choices = [
+      { text: correctAns, ok: true },
+      { text: d1, ok: false },
+      { text: d2, ok: false }
+    ].sort(() => Math.random() - 0.5);
+
+    if ($("pbQuizTitle")) $("pbQuizTitle").textContent = `Check: ${play.teamCallName || play.traditionalName}`;
+    if ($("pbQuizPrompt")) $("pbQuizPrompt").textContent = `Key Tactical Read (${stepTarget?.title || targetPos.label}): What should execute here?`;
+    const fb = $("pbQuizFeedback");
+    fb?.classList.add("hidden");
+    $("pbQuizChoices").innerHTML = choices.map((c, idx) => `
+      <button type="button" data-qopt="${idx}" class="btn-3d sm ghost" style="text-align:left;white-space:normal;line-height:1.35;padding:10px 12px;">${esc(c.text)}</button>
+    `).join("");
+    $("pbQuizChoices").querySelectorAll("[data-qopt]").forEach(btn => btn.addEventListener("click", async () => {
+      const picked = choices[Number(btn.getAttribute("data-qopt"))];
+      fb.classList.remove("hidden");
+      if (picked.ok) {
+        fb.style.background = "rgba(34,197,94,0.16)";
+        fb.style.color = "#4ade80";
+        fb.textContent = "Correct! Logged as Studied + Quiz Passed for your coach.";
+        await recordPlayStudy(play.id, true);
+      } else {
+        fb.style.background = "rgba(255,77,109,0.16)";
+        fb.style.color = "#fda4af";
+        fb.textContent = `Not quite — review the play steps and try again! Hint: ${play.bestAgainst || ""}`;
+      }
+    }));
+    $("pbQuizModal")?.classList.remove("hidden");
+  });
+  $("pbQuizCloseBtn")?.addEventListener("click", () => $("pbQuizModal")?.classList.add("hidden"));
+
+  // Game Plans / Opponent Scout Folders
+  function renderGamePlans() {
+    const listEl = $("pbPlansList");
+    if (!listEl) return;
+    const plans = app.pb.gamePlans || [];
+    if (!plans.length) {
+      listEl.innerHTML = `<div class="card" style="color:var(--muted);font-weight:700;">No game plans yet. Click + New Game Plan to build your weekend scout packet!</div>`;
+      return;
+    }
+    listEl.innerHTML = plans.map(gp => {
+      const linkedPlays = (gp.playIds || []).map(pid => (app.pb.plays || []).find(p => p.id === pid)).filter(Boolean);
+      return `
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="hud-pill primary" style="height:26px;font-size:11px;">${esc(gp.opponent || "Scout")}</span>
+                <span style="font-size:12px;font-weight:800;color:var(--muted);">${esc(gp.dateLabel || "")}</span>
+              </div>
+              <h3 style="margin:0;font-size:18px;font-weight:900;">${esc(gp.title)}</h3>
+            </div>
+            <button type="button" data-del-gp="${esc(gp.id)}" class="btn-3d sm ghost" style="color:var(--error);min-height:32px;padding:4px 10px;">Delete</button>
+          </div>
+          ${gp.notes ? `<p style="margin:0;font-size:14px;color:var(--text);line-height:1.45;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);">${esc(gp.notes)}</p>` : ""}
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${linkedPlays.map(p => `
+              <button type="button" data-jump-play="${esc(p.id)}" class="btn-3d sm ghost" style="border-color:var(--primary);">
+                ${esc(p.teamCallName || p.traditionalName)} · ${esc(p.category)} &rsaquo;
+              </button>
+            `).join("") || `<span style="font-size:12px;color:var(--muted);">No plays pinned yet.</span>`}
+          </div>
+        </div>
+      `;
+    }).join("");
+    listEl.querySelectorAll("[data-jump-play]").forEach(b => b.addEventListener("click", () => {
+      app.pb.scope = "all"; app.pb.cat = "all"; app.pb.search = "";
+      if ($("pbCatFilter")) $("pbCatFilter").value = "all";
+      if ($("pbSearchInput")) $("pbSearchInput").value = "";
+      app.pb.activeId = b.getAttribute("data-jump-play");
+      app.pb.stepIdx = 0;
+      setPbSubTab("plays");
+      renderPbStrip();
+      renderPbActive();
+    }));
+    listEl.querySelectorAll("[data-del-gp]").forEach(b => b.addEventListener("click", async () => {
+      const id = b.getAttribute("data-del-gp");
+      const r = await fetch(`/api/playbook/game-plans/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const j = await r.json();
+      if (r.ok) { app.pb.gamePlans = j.gamePlans || []; renderGamePlans(); toast("Game plan deleted."); }
+    }));
+  }
+
+  $("pbNewPlanToggleBtn")?.addEventListener("click", () => {
+    const cr = $("pbPlanCreator");
+    if (!cr) return;
+    const willOpen = cr.classList.contains("hidden");
+    cr.classList.toggle("hidden");
+    if (willOpen && $("gpPlayChecklist")) {
+      $("gpPlayChecklist").innerHTML = (app.pb.plays || []).slice(0, 36).map(p => `
+        <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--border);font-size:12px;font-weight:800;cursor:pointer;">
+          <input type="checkbox" class="gp-play-chk" value="${esc(p.id)}" />
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.teamCallName)} — ${esc(p.traditionalName)}</span>
+        </label>
+      `).join("");
+    }
+  });
+  $("gpCancelBtn")?.addEventListener("click", () => $("pbPlanCreator")?.classList.add("hidden"));
+  $("gpSaveBtn")?.addEventListener("click", async () => {
+    const title = ($("gpTitleInput")?.value || "").trim();
+    if (!title) return toast("Enter a game plan title.");
+    const playIds = Array.from(document.querySelectorAll(".gp-play-chk:checked")).map(x => x.value);
+    const r = await fetch("/api/playbook/game-plans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        opponent: $("gpOppInput")?.value.trim(),
+        dateLabel: $("gpDateInput")?.value.trim(),
+        notes: $("gpNotesInput")?.value.trim(),
+        playIds
+      })
+    });
+    const j = await r.json();
+    if (r.ok) {
+      app.pb.gamePlans = j.gamePlans || [];
+      $("pbPlanCreator")?.classList.add("hidden");
+      if ($("gpTitleInput")) $("gpTitleInput").value = "";
+      if ($("gpNotesInput")) $("gpNotesInput").value = "";
+      renderGamePlans();
+      toast("Game plan saved!");
+    }
+  });
+
+  // Tactical Situations Renderer
+  function renderSituations() {
+    const box = $("pbSituationsList");
+    if (!box) return;
+    const list = (app.pb.situations || []).filter(s => app.pb.sitCat === "all" || s.category === app.pb.sitCat);
+    box.innerHTML = list.map(s => `
+      <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+        <span class="hud-pill" style="height:26px;font-size:11px;width:fit-content;color:var(--primary);">${esc(s.category)}</span>
+        <h3 style="margin:0;font-size:18px;font-weight:900;">${esc(s.title)}</h3>
+        <p style="margin:0;font-size:14px;color:var(--muted);line-height:1.45;">${esc(s.summary)}</p>
+        <ul style="margin:2px 0;padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:5px;line-height:1.4;">
+          ${(s.keyRules || []).map(k => `<li>${esc(k)}</li>`).join("")}
+        </ul>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px solid var(--border);">
+          ${(s.calls || []).map(c => `<span style="font-size:12px;font-weight:800;padding:4px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--primary);">${esc(c)}</span>`).join("")}
+        </div>
+      </div>
+    `).join("");
+  }
+  document.querySelectorAll(".pb-sit-cat-btn").forEach(btn => btn.addEventListener("click", () => {
+    app.pb.sitCat = btn.getAttribute("data-sit-cat") || "all";
+    document.querySelectorAll(".pb-sit-cat-btn").forEach(b => b.className = b === btn ? "btn-3d sm primary pb-sit-cat-btn" : "btn-3d sm ghost pb-sit-cat-btn");
+    renderSituations();
+  }));
+
+  // Editable Team Terminology / Call-Word Glossary
+  function renderGlossary() {
+    const box = $("pbGlossaryList");
+    if (!box) return;
+    const q = ($("pbGlossarySearch")?.value || "").trim().toLowerCase();
+    const list = (app.pb.glossary || [])
+      .filter(g => !q || `${g.term} ${g.category} ${g.definition}`.toLowerCase().includes(q))
+      .sort((a, b) => String(a.term || "").localeCompare(String(b.term || "")));
+    box.innerHTML = list.map(g => `
+      <div class="card" style="padding:12px 14px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px;">
+            <strong style="font-size:16px;color:var(--text);">${esc(g.term)}</strong>
+            <span style="font-size:11px;font-weight:900;padding:2px 8px;border-radius:7px;background:var(--bg);border:1px solid var(--border);color:var(--primary);">${esc(g.category || "Team Call")}</span>
+          </div>
+          <div style="font-size:14px;color:var(--muted);line-height:1.45;">${esc(g.definition)}</div>
+        </div>
+        <button type="button" data-del-gl="${esc(g.id)}" title="Delete term" style="background:none;border:0;color:var(--muted);font-size:18px;font-weight:900;cursor:pointer;padding:2px 6px;">&times;</button>
+      </div>
+    `).join("") || `<div class="card" style="color:var(--muted);">No matching terms. Add a custom team call word above!</div>`;
+    box.querySelectorAll("[data-del-gl]").forEach(btn => btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-del-gl");
+      const r = await fetch(`/api/playbook/glossary/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const j = await r.json();
+      if (r.ok) { app.pb.glossary = j.glossary || []; renderGlossary(); toast("Term removed."); }
+    }));
+  }
+  $("pbGlossarySearch")?.addEventListener("input", renderGlossary);
+  $("glAddBtn")?.addEventListener("click", async () => {
+    const term = ($("glTermInput")?.value || "").trim();
+    const definition = ($("glDefInput")?.value || "").trim();
+    const category = ($("glCatInput")?.value || "Team Call").trim();
+    if (!term || !definition) return toast("Enter both a term and its definition.");
+    const r = await fetch("/api/playbook/glossary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ term, category, definition })
+    });
+    const j = await r.json();
+    if (r.ok) {
+      app.pb.glossary = j.glossary || [];
+      $("glTermInput").value = ""; $("glDefInput").value = "";
+      renderGlossary();
+      toast(`Added "${term}" to Glossary!`);
+    }
   });
   $("pbNewPlayBtn").addEventListener("click", () => switchView("coach"));
   $("pbInfoTabOverview").addEventListener("click", () => {

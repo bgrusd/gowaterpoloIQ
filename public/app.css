@@ -881,3 +881,9 @@ button, input, select, textarea {
   height: 6px;
   cursor: pointer;
 }
+
+@media (max-width: 720px) {
+  .pb-glossary-add-row {
+    grid-template-columns: 1fr !important;
+  }
+}

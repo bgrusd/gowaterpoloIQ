@@ -1,0 +1,118 @@
+/**
+ * Authentic Water Polo Playbook Modules:
+ *   1. Tactical Situations (2m Center Defense & Switch Rules, 5-Lane Transition & Counter,
+ *      Opening Sprint, 6m Direct Shot, End-of-Quarter Stall, 7-on-6 Emergency Rules)
+ *   2. Default Editable Team Terminology / Call-Word Glossary
+ *   3. Starter Opponent Scout / Game-Plan Folders
+ *   4. Goalkeeper & Field-Blocker Cage-Split Geometry
+ */
+
+export const TACTICAL_SITUATIONS = [
+  {
+    id: "sit-2m-def",
+    category: "2m Defense & Switches",
+    title: "2m Center Defense: Fronting vs. Behind & Drop Triggers",
+    summary: "Control inside water without gifting an exclusion. Your body position depends on where the ball is on the perimeter and whether a teammate is dropping.",
+    keyRules: [
+      "Ball at 1 or 5 (Wings): Front or 3/4-side on the ball-side hip to deny the direct wet entry lane.",
+      "Ball at 2, 3, or 4 (Flats/Point): Stay high on hips behind center — keep hands visible above water when the entry arrives.",
+      "Drop Trigger: The instant the perimeter defender (X2, X3, or X4) commits to a drop, hole-D slides strictly behind center to funnel the ball into the double team.",
+      "Never wrap both arms around center when beaten inside — release clean and trust the drop or goalie rather than conceding a 5m penalty."
+    ],
+    calls: ["\"Drop 3!\" — Point drops deep onto 2m", "\"I'm behind!\" — Center D holds goal-side", "\"Hands up!\" — Entry pass in the air"]
+  },
+  {
+    id: "sit-drive-switch",
+    category: "2m Defense & Switches",
+    title: "Pick & Drive Switch Rules (\"Switch!\" vs. \"Through!\")",
+    summary: "Clear 1-word communication prevents the #1 cause of easy backdoor goals and inside-water exclusions.",
+    keyRules: [
+      "Call \"SWITCH!\" early whenever an attacker drives across a teammate's shoulder below the 5m line and gains inside water.",
+      "The defender whose attacker is setting the pick absorbs the driver on the goal-side hip while the trailing defender pops out cleanly onto the shooter.",
+      "Call \"THROUGH!\" (stay with your player) when above 6m and you have clean outside-to-inside lane separation with no screen contact.",
+      "Goalie is the quarterback: if two field defenders hesitate on a cross-drive, goalie yells \"SWITCH!\" immediately."
+    ],
+    calls: ["\"Switch!\" — Trade assignments on goal-side", "\"Through!\" — Fight over top, no switch", "\"Pick right!\" — Early screen warning"]
+  },
+  {
+    id: "sit-counter-off",
+    category: "Transition & Counter",
+    title: "5-Lane Counterattack Offense (3-on-2 & 2-on-1 Reads)",
+    summary: "Create high-percentage man-advantage goals in the first 6 seconds after a steal, block, or missed shot.",
+    keyRules: [
+      "Early Release: Weak-side wing sprints the instant a perimeter shot leaves the opponent's hand (do not watch the ball hit the water).",
+      "Fill All 5 Lanes: Left sideline, Left seam, Middle (ball-handler/post), Right seam, Right sideline — never let two attackers swim in the same lane.",
+      "Middle Ball-Handler Attacks the Front Defender: Force the front defender to commit before dishing dry to the open wing at 4m.",
+      "Trailer Fills the 5m Slot: If the defense packs the 2m posts, the trailing 4th attacker steps into the open 5m middle lane for a catch-and-shoot."
+    ],
+    calls: ["\"Release!\" — Weak-side wing goes early", "\"Wide!\" — Stretch lanes to the lane lines", "\"Trailer!\" — Late shooter open at 5m"]
+  },
+  {
+    id: "sit-counter-def",
+    category: "Transition & Counter",
+    title: "Transition Defense Priorities (Stop Ball -> Protect Post)",
+    summary: "When caught outnumbered on a counterattack (2-on-3 or 1-on-2), protect the highest-percentage scoring zones first.",
+    keyRules: [
+      "Priority 1 — Stop the Ball: Closest defender gets hips up in front of the ball carrier around 6m to halt their momentum.",
+      "Priority 2 — Protect the Middle / 2m Post: Second defender drops to the 2.5m line directly in front of the cage to take away the easy post dump.",
+      "Priority 3 — Force the Wide Low-Angle Pass: Make them pass to the far wing so trailing defenders have 2 extra seconds to recover.",
+      "Never foul from behind inside 6m on a breakaway — that is an automatic 5m penalty shot."
+    ],
+    calls: ["\"I got ball!\" — Stop the middle driver", "\"I got post!\" — Protect 2m front of cage", "\"No foul!\" — Hands clean inside 6m"]
+  },
+  {
+    id: "sit-special-sprint",
+    category: "Special Situations",
+    title: "Opening Sprint & First-Possession Setup",
+    summary: "Win the first possession cleanly and punish slow defensive matchups in the opening 10 seconds.",
+    keyRules: [
+      "Sprinter swims straight through the ball (eyes up in final 3 strokes) and tips back cleanly to the trailing outlet — never swipe sideways.",
+      "Trailer holds 4m behind the sprinter on the strong side to receive the tip and immediately look for a cherry-picking wing.",
+      "Opposite-side wings release immediately into 1 and 5 lanes once possession is secured so center can seal deep at 2m."
+    ],
+    calls: ["\"Tip right!\" — Direction of sprint outlet", "\"Back!\" — Lost sprint, drop immediately"]
+  },
+  {
+    id: "sit-special-6m",
+    category: "Special Situations",
+    title: "6m Direct Shot, End-of-Quarter & 7-on-6 Emergency",
+    summary: "Master dead-ball geometry and clock management when a game is on the line.",
+    keyRules: [
+      "6m Direct Shot (Outside 6m Foul): Must be one continuous motion without a fake or hesitation. Shooter drops hips back cleanly behind 6m, picks up ball on the back hip, and shoots over/around the static blocker.",
+      "Protecting a 1-Goal Lead (Final 25s): Spread into a wide 5-out perimeter, keep ball away from sidelines/corners where double-teams trap, and draw ordinary fouls outside 6m instead of forcing low-percentage entries.",
+      "7-on-6 (Goalie Pulled): Goalie fills the weak-side post or point spot for a 4-3 umbrella. If a shot is blocked or turned over, the closest two perimeter players sprint immediately to press the opposing goalie so they cannot launch a full-pool empty-net heave."
+    ],
+    calls: ["\"Outside 6!\" — Direct shot live", "\"No corner!\" — Keep ball off the wall", "\"Press goalie!\" — Stop full-pool heave"]
+  }
+];
+
+export const INITIAL_GLOSSARY_TERMS = [
+  { id: "gl-1", term: "Crash / Slough", category: "Defense", definition: "A perimeter defender (usually X1 or X5 from the wing) sprints straight into 2m center to double-team and steal the entry pass, temporarily leaving their wing open." },
+  { id: "gl-2", term: "M-Drop", category: "Defense", definition: "Both flat defenders (X2 and X4) sag deep toward 2m while wings and point stay higher, forming an 'M' shape that suffocates center while daring perimeter skips." },
+  { id: "gl-3", term: "2-4 Drop", category: "Defense", definition: "Controlled zone drop from the 2-spot and 4-spot flats to help on center while keeping hands ready to zone-block outside shots." },
+  { id: "gl-4", term: "3-Drop (Point Drop)", category: "Defense", definition: "Point defender (X3) drops straight back into the middle lane to deny center entries while forcing the ball to the flats." },
+  { id: "gl-5", term: "Inside Water", category: "Offense & Defense", definition: "Holding body position between your opponent and the goal cage. On offense, inside water draws exclusions and 5m penalties; on defense, losing it is dangerous." },
+  { id: "gl-6", term: "Dry Pass vs. Wet Pass", category: "Offense", definition: "Dry pass goes hand-to-hand in the air (fast 6-on-5 ball movement); wet pass lands on the water slightly ahead of the attacker (center entries and drives)." },
+  { id: "gl-7", term: "Skip Pass", category: "Offense", definition: "A high-velocity pass fired across multiple positions (e.g., 1 to 5 or 4 to 1) to beat a shifting zone or man-down rotation." },
+  { id: "gl-8", term: "Near-Post Block (Zone Block)", category: "Defense & Goalie", definition: "Field defender elevates on eggbeater and extends one arm vertically to take away the near-side corner of the cage while the goalkeeper owns the cross-cage side." },
+  { id: "gl-9", term: "4-2 Man-Up (USA Numbering)", category: "6-on-5", definition: "Standard powerplay with 4 players on the 2m line (1=L Wing, 2=L Post, 3=R Post, 6=R Wing) and 2 shooters up top (4=L Flat, 5=R Flat)." },
+  { id: "gl-10", term: "3-3 Man-Up (Umbrella)", category: "6-on-5", definition: "Powerplay with 3 players along 2m (1=L Wing, 6=Center, 5=R Wing) and 3 perimeter shooters (2=L Flat, 3=Point, 4=R Flat)." },
+  { id: "gl-11", term: "Pop / Release", category: "Offense", definition: "Explosive backward breaststroke kick away from a pressing defender to create 1.5m of separation for a clean dry catch." },
+  { id: "gl-12", term: "Rub / Pick", category: "Offense", definition: "A teammate swims across a defender's hip line to impede pursuit, forcing a defensive switch or freeing a driver into inside water." },
+  { id: "gl-13", term: "Ball-Side / Strong Side", category: "General", definition: "The half of the pool where the ball currently sits. Weak side is the opposite side where help defenders sag off." },
+  { id: "gl-14", term: "Exclusion (20-Second Ejection)", category: "Rules", definition: "Major foul (holding, sinking, pulling back) that sends the defender to the corner re-entry box for 20 seconds, creating a 6-on-5 powerplay." },
+  { id: "gl-15", term: "5-Meter Penalty", category: "Rules", definition: "Awarded when a defender commits a foul inside 6m that prevents a probable goal (e.g., pulling down a shooter from behind with inside water)." },
+  { id: "gl-16", term: "Outlet Pass", category: "Transition", definition: "The goalkeeper's first pass immediately after a save or turnover to launch the counterattack down the weak-side lane." }
+];
+
+export const INITIAL_GAME_PLANS = [
+  {
+    id: "gp-starter-1",
+    title: "Weekend Scout: vs. Press & Drop Teams",
+    opponent: "Tournament Scout",
+    dateLabel: "Upcoming Match",
+    notes: "Attack their aggressive 1-5 press with backdoor drives and quick skips. On defense, stay high in 2-4 Drop whenever their #6 seals deep, and force their #4 lefty to shoot cross-cage through our left-arm block.",
+    playIds: ["pb-std-1", "pb-std-21", "pb-std-31"],
+    createdAt: Date.now()
+  }
+];
