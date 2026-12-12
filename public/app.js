@@ -1758,6 +1758,73 @@
     renderFilmBoard();
   });
 
+  // Quick Coach Edit Play Modal (2-second fix or delete bad play)
+  $("filmQuickEditBtn")?.addEventListener("click", () => {
+    const data = app.film.timeline;
+    const kf = data?.keyframes?.[app.film.activeIdx];
+    if (!kf) return;
+    const m = Math.floor(kf.tSec / 60), s = String(Math.floor(kf.tSec % 60)).padStart(2, "0");
+    if ($("feEditTime")) $("feEditTime").value = `${m}:${s}`;
+    if ($("feEditQuarter")) $("feEditQuarter").value = ["Q1", "Q2", "Q3", "Q4"].includes(kf.quarter) ? kf.quarter : "Q1";
+    if ($("feEditOutcome")) $("feEditOutcome").value = kf.outcome || "Goal";
+    if ($("feEditFormation")) $("feEditFormation").value = kf.formation || "6-on-6 Half-Court";
+    if ($("feEditCallout")) $("feEditCallout").value = kf.callout || "";
+    $("filmEditModal")?.classList.remove("hidden");
+  });
+  $("filmEditCloseBtn")?.addEventListener("click", () => $("filmEditModal")?.classList.add("hidden"));
+  $("filmEditSaveBtn")?.addEventListener("click", async () => {
+    const data = app.film.timeline;
+    if (!data?.videoId) return;
+    const rawT = ($("feEditTime")?.value || "").trim();
+    let tSec = data.keyframes[app.film.activeIdx]?.tSec || 0;
+    if (rawT.includes(":")) {
+      const [mm, ss] = rawT.split(":").map(Number);
+      if (Number.isFinite(mm) && Number.isFinite(ss)) tSec = mm * 60 + ss;
+    } else if (Number.isFinite(Number(rawT)) && rawT !== "") {
+      tSec = Number(rawT);
+    }
+    const r = await fetch("/api/ai/film-play", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        videoId: data.videoId,
+        keyframeIdx: app.film.activeIdx,
+        tSec,
+        quarter: $("feEditQuarter")?.value,
+        outcome: $("feEditOutcome")?.value,
+        formation: $("feEditFormation")?.value,
+        callout: $("feEditCallout")?.value
+      })
+    });
+    const j = await r.json();
+    if (r.ok && j.keyframes) {
+      data.keyframes = j.keyframes;
+      $("filmEditModal")?.classList.add("hidden");
+      renderFilmMomentChips();
+      renderFilmBoard();
+      toast("Play updated for your team!");
+    } else {
+      toast(j.error || "Could not save edit.");
+    }
+  });
+  $("filmEditDeleteBtn")?.addEventListener("click", async () => {
+    const data = app.film.timeline;
+    if (!data?.videoId) return;
+    const r = await fetch("/api/ai/film-play", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoId: data.videoId, keyframeIdx: app.film.activeIdx, action: "delete" })
+    });
+    if (r.ok) {
+      data.keyframes.splice(app.film.activeIdx, 1);
+      app.film.activeIdx = Math.max(0, Math.min(app.film.activeIdx, data.keyframes.length - 1));
+      $("filmEditModal")?.classList.add("hidden");
+      renderFilmMomentChips();
+      renderFilmBoard();
+      toast("Play removed.");
+    }
+  });
+
   function selectFilmKeyframe(idx) {
     const data = app.film.timeline;
     if (!data?.keyframes?.[idx]) return;

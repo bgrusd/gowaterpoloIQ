@@ -1619,6 +1619,38 @@ Return ONLY valid JSON with keys:
         }
       }
 
+      // ---------- COACH QUICK-EDIT / DELETE FILM PLAY ----------
+      if (req.method === "PATCH" && p === "/api/ai/film-play") {
+        const body = await readJsonBody(req);
+        const videoId = String(body.videoId || "").trim();
+        const idx = Number(body.keyframeIdx);
+        const tl = db.data.tacticalTimelines?.[videoId];
+        if (!tl || !Array.isArray(tl.keyframes) || !Number.isInteger(idx) || !tl.keyframes[idx]) {
+          return sendJson(res, 404, { error: "Film play not found." });
+        }
+        if (body.action === "delete") {
+          tl.keyframes.splice(idx, 1);
+          db.save();
+          saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
+          return sendJson(res, 200, { ok: true, deleted: true, total: tl.keyframes.length });
+        }
+        const cur = tl.keyframes[idx];
+        const next = {
+          ...cur,
+          ...(Number.isFinite(Number(body.tSec)) ? { tSec: Math.max(0, Number(body.tSec)) } : {}),
+          ...(body.quarter ? { quarter: String(body.quarter).toUpperCase() } : {}),
+          ...(body.outcome ? { outcome: String(body.outcome).trim() } : {}),
+          ...(body.formation ? { formation: String(body.formation).trim() } : {}),
+          ...(body.callout !== undefined ? { callout: String(body.callout).trim() } : {}),
+          coachVerified: true
+        };
+        tl.keyframes[idx] = next;
+        tl.keyframes.sort((a, b) => Number(a.tSec || 0) - Number(b.tSec || 0));
+        db.save();
+        saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
+        return sendJson(res, 200, { ok: true, play: next, keyframes: tl.keyframes });
+      }
+
       // ---------- ADMIN / COACH YOUTUBE AUTOMATION PANEL ----------
       if (req.method === "GET" && p === "/api/admin/youtube/search") {
         const sess = requireAdmin(req, res);

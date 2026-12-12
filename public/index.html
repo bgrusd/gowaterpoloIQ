@@ -448,6 +448,7 @@
               <button id="filmPrevPlayBtn" type="button" class="btn-3d sm ghost">&lsaquo; Prev</button>
               <span id="filmCounterLabel" class="film-counter-pill">1 / 1</span>
               <button id="filmNextPlayBtn" type="button" class="btn-3d sm ghost">Next &rsaquo;</button>
+              <button id="filmQuickEditBtn" type="button" class="btn-3d sm ghost" title="Quick Coach Edit">Edit</button>
             </div>
           </div>
 
@@ -464,6 +465,63 @@
           </div>
 
           <div id="filmMomentChips" class="film-play-list"></div>
+        </div>
+      </div>
+
+      <!-- Quick Coach Edit Play Modal -->
+      <div id="filmEditModal" class="modal-backdrop hidden" style="position:fixed;inset:0;z-index:95;background:rgba(4,10,20,0.75);display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="card" style="width:100%;max-width:460px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h3 style="margin:0;font-size:18px;font-weight:900;">Quick Edit Play</h3>
+            <button id="filmEditCloseBtn" type="button" class="btn-3d sm ghost">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;color:var(--muted);">
+              Timestamp (m:ss)
+              <input id="feEditTime" type="text" class="film-input" style="min-width:0;min-height:40px;" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;color:var(--muted);">
+              Quarter
+              <select id="feEditQuarter" class="film-select" style="min-height:40px;">
+                <option value="Q1">Q1</option><option value="Q2">Q2</option><option value="Q3">Q3</option><option value="Q4">Q4</option>
+              </select>
+            </label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;color:var(--muted);">
+              Outcome
+              <select id="feEditOutcome" class="film-select" style="min-height:40px;">
+                <option value="Goal">Goal</option>
+                <option value="6-on-5 Goal">6-on-5 Goal</option>
+                <option value="6-on-5 Stop">6-on-5 Stop</option>
+                <option value="Exclusion Drawn (6-on-5)">Exclusion Drawn (6-on-5)</option>
+                <option value="5m Penalty Drawn -> Goal">5m Penalty Drawn -> Goal</option>
+                <option value="5m Penalty Drawn -> Save">5m Penalty Drawn -> Save</option>
+                <option value="Steal / Counter">Steal / Counter</option>
+                <option value="Save / Block">Save / Block</option>
+                <option value="Timeout / Special">Timeout / Special</option>
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;color:var(--muted);">
+              Formation
+              <select id="feEditFormation" class="film-select" style="min-height:40px;">
+                <option value="6-on-6 Half-Court">6-on-6 Half-Court</option>
+                <option value="6-on-5 4-2">6-on-5 4-2</option>
+                <option value="6-on-5 3-3">6-on-5 3-3</option>
+                <option value="Transition 3-on-2">Transition 3-on-2</option>
+                <option value="Transition 2-on-1">Transition 2-on-1</option>
+                <option value="7-on-6">7-on-6</option>
+              </select>
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;color:var(--muted);">
+            Play Description
+            <textarea id="feEditCallout" rows="3" class="film-input" style="min-width:0;padding:10px 12px;resize:vertical;"></textarea>
+          </label>
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
+            <button id="filmEditDeleteBtn" type="button" class="btn-3d sm danger">Delete Play</button>
+            <button id="filmEditSaveBtn" type="button" class="btn-3d sm primary">Save Fix</button>
+          </div>
         </div>
       </div>
     </section>
