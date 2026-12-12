@@ -822,3 +822,23 @@ button, input, select, textarea {
   gap: 12px; flex-wrap: wrap; padding: 10px 14px;
   border-radius: 16px; background: var(--surface); border: 1.5px solid var(--border);
 }
+
+.film-lib-hero {
+  display: flex; flex-direction: column; gap: 12px;
+}
+.film-smart-bar {
+  display: flex; gap: 8px; align-items: center;
+}
+.film-smart-input {
+  flex: 1; min-height: 50px; padding: 10px 16px;
+  border-radius: 16px; background: var(--surface); border: 1.5px solid var(--border);
+  color: var(--text); font-size: 15px; font-weight: 700;
+}
+.film-smart-input:focus { outline: none; border-color: var(--primary); }
+.film-replay-overlay {
+  position: absolute; right: 12px; bottom: 12px;
+  padding: 6px 12px; border-radius: 10px;
+  background: rgba(4, 11, 22, 0.84); border: 1.5px solid rgba(0, 212, 255, 0.45);
+  color: var(--primary); font-size: 12px; font-weight: 900; cursor: pointer;
+}
+.film-replay-overlay:hover { background: var(--primary); color: #041122; }

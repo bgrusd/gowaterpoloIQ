@@ -1640,9 +1640,21 @@
     }
   });
 
+  // One smart bar: auto-detects YouTube URL vs. YouTube search + live library filter!
+  async function handleFilmSmartGo() {
+    const val = ($("filmSmartInput")?.value || "").trim();
+    if (!val) return;
+    if (/youtu(\.be|be\.com)/i.test(val)) {
+      $("filmUrlInput").value = val;
+      $("analyzeFilmBtn").click();
+      return;
+    }
+    await runFilmYtSearch(val);
+  }
+
   // Embedded In-App YouTube Search
-  async function runFilmYtSearch() {
-    const q = ($("filmYtSearchInput")?.value || "").trim() || "NCAA water polo full game";
+  async function runFilmYtSearch(overrideQuery = "") {
+    const q = (overrideQuery || $("filmSmartInput")?.value || "").trim() || "NCAA water polo full game";
     const wrap = $("filmYtResultsWrap");
     const box = $("filmYtResults");
     if (!box) return;
@@ -1664,7 +1676,7 @@
           </div>
           <div class="film-gallery-body">
             <div class="film-gallery-title">${esc(v.title)}</div>
-            <div class="film-gallery-sub">Click to analyze &amp; add to library</div>
+            <div class="film-gallery-sub">Click to open &amp; analyze</div>
           </div>
         </button>
       `).join("");
@@ -1676,19 +1688,20 @@
       box.innerHTML = `<div style="padding:12px;color:var(--error);font-weight:700;">Search failed: ${esc(err.message)}</div>`;
     }
   }
-  $("filmYtSearchBtn")?.addEventListener("click", runFilmYtSearch);
-  $("filmYtSearchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFilmYtSearch(); } });
-  $("filmYtSearchInput")?.addEventListener("input", () => renderFilmLibraryGrid());
+  $("filmSmartGoBtn")?.addEventListener("click", handleFilmSmartGo);
+  $("filmSmartInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); handleFilmSmartGo(); } });
+  $("filmSmartInput")?.addEventListener("input", () => renderFilmLibraryGrid());
 
   app.film.libraryGames = [];
   function renderFilmLibraryGrid() {
-    const q = ($("filmYtSearchInput")?.value || "").trim().toLowerCase();
-    const games = (app.film.libraryGames || []).filter(g => !q || String(g.title || "").toLowerCase().includes(q));
-    if ($("filmLibraryCountLbl")) $("filmLibraryCountLbl").textContent = `Your Film Library (${games.length})`;
+    const q = ($("filmSmartInput")?.value || "").trim().toLowerCase();
+    const isUrl = /youtu(\.be|be\.com)/i.test(q);
+    const games = (app.film.libraryGames || []).filter(g => !q || isUrl || String(g.title || "").toLowerCase().includes(q));
+    if ($("filmLibraryCountLbl")) $("filmLibraryCountLbl").textContent = `Saved Games (${games.length})`;
     const shelf = $("filmSharedShelf");
     if (!shelf) return;
     if (!games.length) {
-      shelf.innerHTML = `<div style="padding:20px;color:var(--muted);font-size:14px;font-weight:700;">No games match "${esc(q)}". Click "Find on YouTube" to search new games.</div>`;
+      shelf.innerHTML = `<div style="padding:20px;color:var(--muted);font-size:14px;font-weight:700;">No saved games match "${esc(q)}". Hit Go to search YouTube.</div>`;
       return;
     }
     shelf.innerHTML = games.map(g => `
