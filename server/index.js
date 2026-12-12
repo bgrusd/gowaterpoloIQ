@@ -802,6 +802,7 @@ export function createAppServer({ dbPath } = {}) {
         if (body.capNum !== undefined) pl.capNum = String(body.capNum).trim() || pl.capNum;
         if (body.position !== undefined) pl.position = String(body.position).trim() || pl.position;
         if (body.handedness === "left" || body.handedness === "right") pl.handedness = body.handedness;
+        if (body.avatarUrl !== undefined) pl.avatarUrl = String(body.avatarUrl).trim();
         db.save();
         return sendJson(res, 200, { ok: true, player: pl, team });
       }
@@ -879,6 +880,67 @@ export function createAppServer({ dbPath } = {}) {
           byCorrect,
           bySpeed
         });
+      }
+
+      // ---------- MEDIA AVATAR UPLOAD (OBJECT / FILE STORAGE — NOT FIRESTORE BLOBS!) ----------
+      if (req.method === "POST" && p === "/api/media/avatar") {
+        const body = await readJsonBody(req);
+        const dataUrl = String(body.dataUrl || "");
+        const m = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
+        if (!m) return sendJson(res, 400, { error: "Invalid image format. Use JPEG, PNG, or WebP." });
+        const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
+        const buf = Buffer.from(m[2], "base64");
+        if (buf.length > 512 * 1024) return sendJson(res, 400, { error: "Avatar image too large (max 512KB)." });
+        const uploadDir = path.join(PUBLIC_DIR, "uploads", "avatars");
+        fs.mkdirSync(uploadDir, { recursive: true });
+        const fileName = `av-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+        fs.writeFileSync(path.join(uploadDir, fileName), buf);
+        return sendJson(res, 200, { ok: true, avatarUrl: `/uploads/avatars/${fileName}` });
+      }
+
+      // ---------- PLAYER SELF-SERVICE PROFILE (SYNCS PHOTO & INFO TO COACH ROSTER!) ----------
+      if (req.method === "GET" && p === "/api/profile") {
+        const profile = db.data.activeProfile || {
+          id: "player-me",
+          name: "Player",
+          capNum: "7",
+          position: "Driver",
+          handedness: "right",
+          avatarUrl: ""
+        };
+        return sendJson(res, 200, { profile });
+      }
+
+      if (req.method === "PATCH" && p === "/api/profile") {
+        const body = await readJsonBody(req);
+        const cur = db.data.activeProfile || { id: "player-me", name: "Player", capNum: "7", position: "Driver", handedness: "right", avatarUrl: "" };
+        const prevName = cur.name;
+        const next = {
+          ...cur,
+          ...(body.name !== undefined && String(body.name).trim() ? { name: String(body.name).trim() } : {}),
+          ...(body.capNum !== undefined ? { capNum: String(body.capNum).trim() || cur.capNum } : {}),
+          ...(body.position !== undefined ? { position: String(body.position).trim() || cur.position } : {}),
+          ...(body.handedness === "left" || body.handedness === "right" ? { handedness: body.handedness } : {}),
+          ...(body.avatarUrl !== undefined ? { avatarUrl: String(body.avatarUrl).trim() } : {})
+        };
+        db.data.activeProfile = next;
+        // Propagate player profile & photo directly onto matching Coach Team Roster entry!
+        for (const team of (db.data.teams || [])) {
+          const match = (team.players || []).find(pl =>
+            pl.id === next.id ||
+            (prevName && pl.name && pl.name.toLowerCase() === prevName.toLowerCase()) ||
+            (next.name && pl.name && pl.name.toLowerCase() === next.name.toLowerCase())
+          );
+          if (match) {
+            match.name = next.name;
+            match.capNum = next.capNum;
+            match.position = next.position;
+            match.handedness = next.handedness;
+            if (next.avatarUrl) match.avatarUrl = next.avatarUrl;
+          }
+        }
+        db.save();
+        return sendJson(res, 200, { ok: true, profile: next });
       }
 
       // ---------- COACH AUTO-SAVED DRAFTS BUCKET (LOCAL + CLOUD FIRESTORE) ----------

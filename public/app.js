@@ -3283,18 +3283,35 @@
           toast(`Copied Join Link (${cur.joinCode})!`);
         };
       }
-      $("teamPlayersList").innerHTML = (cur?.players || []).map(p => `
-        <div data-edit-pl="${esc(p.id)}" style="padding:14px;border-radius:18px;background:var(--bg);border:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;">
+      app.teams.sortBy = app.teams.sortBy || "cap";
+      const sortedPlayers = [...(cur?.players || [])].sort((a, b) => {
+        if (app.teams.sortBy === "first") return String(a.name || "").localeCompare(String(b.name || ""));
+        if (app.teams.sortBy === "last") {
+          const la = String(a.name || "").trim().split(/\s+/).slice(-1)[0] || "";
+          const lb = String(b.name || "").trim().split(/\s+/).slice(-1)[0] || "";
+          return la.localeCompare(lb) || String(a.name || "").localeCompare(String(b.name || ""));
+        }
+        const na = parseInt(a.capNum, 10), nb = parseInt(b.capNum, 10);
+        if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+        return String(a.capNum || "").localeCompare(String(b.capNum || ""));
+      });
+
+      $("teamPlayersList").innerHTML = sortedPlayers.map(p => {
+        const avHtml = p.avatarUrl
+          ? `<img src="${esc(p.avatarUrl)}" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid var(--primary);flex-shrink:0;" />`
+          : `<div style="width:38px;height:38px;border-radius:50%;background:var(--surface-2);border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900;color:var(--primary);flex-shrink:0;">#${esc(p.capNum)}</div>`;
+        return `
+        <div data-edit-pl="${esc(p.id)}" style="padding:10px 14px;border-radius:14px;background:var(--bg);border:1.5px solid var(--border);display:flex;align-items:center;gap:12px;cursor:pointer;">
+          ${avHtml}
+          <span style="min-width:34px;font-size:15px;font-weight:900;color:var(--primary);font-variant-numeric:tabular-nums;">#${esc(p.capNum)}</span>
           <div style="min-width:0;flex:1;">
-            <div style="font-size:16px;font-weight:900;">#${esc(p.capNum)} ${esc(p.name)}</div>
-            <div style="font-size:13px;color:var(--muted);">${esc(p.position)}${p.handedness === "left" ? " · Lefty" : ""} · IQ ${p.iqRating || 1240}</div>
+            <div style="font-size:15px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name)}</div>
+            <div style="font-size:12px;color:var(--muted);">${esc(p.position)}${p.handedness === "left" ? " · Lefty" : ""} · IQ ${p.iqRating || 1240}</div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:14px;font-weight:800;color:var(--primary);">${p.accuracy != null ? p.accuracy + "%" : "—"}</span>
-            <button type="button" data-edit-pl="${esc(p.id)}" class="btn-3d sm ghost" style="min-height:32px;padding:4px 10px;font-size:12px;">Edit</button>
-          </div>
-        </div>
-      `).join("");
+          <span style="font-size:14px;font-weight:800;color:var(--primary);min-width:44px;text-align:right;">${p.accuracy != null ? p.accuracy + "%" : "—"}</span>
+          <button type="button" data-edit-pl="${esc(p.id)}" class="btn-3d sm ghost" style="min-height:30px;padding:3px 10px;font-size:12px;">Edit</button>
+        </div>`;
+      }).join("");
       $("teamPlayersList").querySelectorAll("[data-edit-pl]").forEach(el => el.addEventListener("click", (e) => {
         e.stopPropagation();
         const pid = el.getAttribute("data-edit-pl");
@@ -3310,6 +3327,110 @@
       renderWbRosterSlots();
     } catch (_) {}
   }
+
+  document.querySelectorAll(".roster-sort-btn").forEach(btn => btn.addEventListener("click", () => {
+    app.teams.sortBy = btn.getAttribute("data-roster-sort") || "cap";
+    document.querySelectorAll(".roster-sort-btn").forEach(b => b.classList.toggle("active", b === btn));
+    loadTeams();
+  }));
+
+  // ---------- PLAYER SELF-SERVICE PROFILE & PHOTO UPLOAD (PROPER OBJECT STORAGE) ----------
+  let myProfile = { name: "Player", capNum: "7", position: "Driver", handedness: "right", avatarUrl: "" };
+  function syncTopbarAvatar() {
+    const img = $("topbarAvatarImg"), fb = $("topbarAvatarFallback");
+    if (myProfile.avatarUrl && img && fb) {
+      img.src = myProfile.avatarUrl;
+      img.classList.remove("hidden");
+      fb.classList.add("hidden");
+    }
+  }
+  async function loadMyProfile() {
+    try {
+      const r = await fetch("/api/profile");
+      const j = await r.json();
+      if (j.profile) { myProfile = j.profile; syncTopbarAvatar(); }
+    } catch (_) {}
+  }
+  loadMyProfile();
+
+  $("profileBtn")?.addEventListener("click", async () => {
+    await loadMyProfile();
+    if ($("profNameInput")) $("profNameInput").value = myProfile.name || "";
+    if ($("profCapInput")) $("profCapInput").value = myProfile.capNum || "7";
+    if ($("profPosSelect")) $("profPosSelect").value = myProfile.position || "Driver";
+    if ($("profHandSelect")) $("profHandSelect").value = myProfile.handedness === "left" ? "left" : "right";
+    if ($("profPreviewCap")) $("profPreviewCap").textContent = `#${myProfile.capNum || "7"}`;
+    if (myProfile.avatarUrl) {
+      $("profPreviewImg").src = myProfile.avatarUrl;
+      $("profPreviewImg").classList.remove("hidden");
+      $("profPreviewCap").classList.add("hidden");
+    } else {
+      $("profPreviewImg")?.classList.add("hidden");
+      $("profPreviewCap")?.classList.remove("hidden");
+    }
+    $("profileModal")?.classList.remove("hidden");
+  });
+  $("profCloseBtn")?.addEventListener("click", () => $("profileModal")?.classList.add("hidden"));
+
+  // Auto-crop & compress uploaded photo to 256x256 JPEG (~18KB) before uploading to /api/media/avatar!
+  $("profPhotoInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const size = 256;
+        const cv = document.createElement("canvas");
+        cv.width = size; cv.height = size;
+        const ctx = cv.getContext("2d");
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2, sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        const dataUrl = cv.toDataURL("image/jpeg", 0.82);
+        const r = await fetch("/api/media/avatar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dataUrl })
+        });
+        const j = await r.json();
+        if (r.ok && j.avatarUrl) {
+          myProfile.avatarUrl = j.avatarUrl;
+          $("profPreviewImg").src = j.avatarUrl;
+          $("profPreviewImg").classList.remove("hidden");
+          $("profPreviewCap").classList.add("hidden");
+          syncTopbarAvatar();
+          toast("Photo uploaded! Click Save Profile to sync to your team roster.");
+        } else {
+          toast(j.error || "Could not upload photo.");
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  $("profSaveBtn")?.addEventListener("click", async () => {
+    const r = await fetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: $("profNameInput")?.value.trim(),
+        capNum: $("profCapInput")?.value.trim(),
+        position: $("profPosSelect")?.value,
+        handedness: $("profHandSelect")?.value,
+        avatarUrl: myProfile.avatarUrl
+      })
+    });
+    const j = await r.json();
+    if (r.ok && j.profile) {
+      myProfile = j.profile;
+      syncTopbarAvatar();
+      $("profileModal")?.classList.add("hidden");
+      loadTeams();
+      toast("Profile saved & synced to roster!");
+    }
+  });
 
   $("renameTeamBtn")?.addEventListener("click", async () => {
     const cur = (app.teams.list || []).find(t => t.id === app.teams.activeId);
