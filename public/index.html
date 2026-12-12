@@ -612,11 +612,19 @@
             </div>
           </div>
 
-          <!-- Slim Timeline Steps Strip -->
-          <div class="card" style="padding:8px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:11px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">Steps:</span>
-            <div id="wbStepsWrap" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;"></div>
-            <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Step</button>
+          <!-- Interactive Timeline Scrubber + Step Controls (Insert / Delete / Auto-Save) -->
+          <div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span id="wbScrubLabel" style="font-size:11px;font-weight:900;color:var(--primary);min-width:68px;font-variant-numeric:tabular-nums;">STEP 1.0</span>
+              <input id="wbTimelineScrubber" type="range" min="0" max="1000" value="0" class="wb-scrubber" aria-label="Play timeline scrubber" />
+              <span id="wbAutoSaveTag" style="font-size:11px;font-weight:800;color:var(--success);white-space:nowrap;">Auto-saved</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div id="wbStepsWrap" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;flex:1;"></div>
+              <button id="wbInsertStepBtn" type="button" class="btn-3d sm ghost" title="Insert a new step right after the active step">+ Insert</button>
+              <button id="wbDelStepBtn" type="button" class="btn-3d sm ghost" style="color:var(--error);" title="Delete the active step">&times; Del</button>
+              <button id="wbAddStepBtn" type="button" class="btn-3d sm ghost">+ Step</button>
+            </div>
           </div>
         </div>
 

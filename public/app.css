@@ -869,3 +869,10 @@ button, input, select, textarea {
   .wb-studio-grid { grid-template-columns: 1fr; }
   .wb-studio-rail { position: static; }
 }
+
+.wb-scrubber {
+  flex: 1;
+  accent-color: var(--primary);
+  height: 6px;
+  cursor: pointer;
+}

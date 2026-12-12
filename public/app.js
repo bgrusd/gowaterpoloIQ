@@ -2323,6 +2323,90 @@
     restoreWbSnap(app.wb.future.pop());
   }
 
+  function autoSaveWbDraft() {
+    try {
+      localStorage.setItem("gwpiq_wb_draft_v1", JSON.stringify({
+        title: $("wbTitleInput")?.value || "",
+        offense: app.wb.offense,
+        defense: app.wb.defense,
+        ballHolder: app.wb.ballHolder,
+        actions: app.wb.actions,
+        stepCount: app.wb.stepCount || 1,
+        beat: app.wb.beat || 1
+      }));
+      if ($("wbAutoSaveTag")) $("wbAutoSaveTag").textContent = "Auto-saved";
+    } catch (_) {}
+  }
+
+  function restoreWbDraft() {
+    try {
+      const raw = localStorage.getItem("gwpiq_wb_draft_v1");
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.offense) && d.offense.length) {
+        app.wb.offense = d.offense;
+        app.wb.defense = d.defense || [];
+        app.wb.ballHolder = d.ballHolder || "O1";
+        app.wb.actions = Array.isArray(d.actions) ? d.actions : [];
+        app.wb.stepCount = Math.max(1, Number(d.stepCount) || 1);
+        app.wb.beat = Math.min(app.wb.stepCount, Math.max(1, Number(d.beat) || 1));
+        if (d.title && $("wbTitleInput")) $("wbTitleInput").value = d.title;
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function computeWbFrameAt(norm01) {
+    const totalSteps = Math.max(1, app.wb.stepCount || 1, ...app.wb.actions.map(a => a.beat || 1));
+    const clamped = Math.max(0, Math.min(1, Number(norm01) || 0));
+    const scaled = clamped * totalSteps;
+    const stepIdx = Math.min(totalSteps - 1, Math.floor(scaled)); // 0-based
+    const curStepNum = stepIdx + 1;
+    const lt = scaled >= totalSteps ? 1 : (scaled - stepIdx);
+
+    const off = app.wb.offense.map(p => ({ ...p }));
+    const def = app.wb.defense.map(p => ({ ...p }));
+    let bp = null;
+    const activeBranch = app.wb.animBranch === "B";
+
+    const chosen = app.wb.actions.filter(a => {
+      if ((a.beat || 1) > curStepNum) return false;
+      if (activeBranch) {
+        const hasB = app.wb.actions.some(x => x.isOption && x.actorId === a.actorId && x.beat === a.beat && x.kind === a.kind);
+        return hasB ? Boolean(a.isOption) : !a.isOption;
+      }
+      return !a.isOption;
+    });
+
+    chosen.forEach(a => {
+      const b = a.beat || 1;
+      const f = b < curStepNum ? 1 : ease(lt);
+      if (a.kind === "move" && a.points?.length >= 2) {
+        const p = [...off, ...def].find(x => x.id === a.actorId);
+        if (p) {
+          const idxF = f * (a.points.length - 1);
+          const i0 = Math.min(a.points.length - 2, Math.floor(idxF));
+          const segT = idxF - i0;
+          p.x = lerp(a.points[i0].x, a.points[i0 + 1].x, segT);
+          p.y = lerp(a.points[i0].y, a.points[i0 + 1].y, segT);
+        }
+      } else if (a.points?.length >= 2) {
+        const p0 = a.points[0], p1 = a.points[a.points.length - 1];
+        if (b < curStepNum) {
+          bp = { x: p1.x, y: p1.y };
+        } else if (b === curStepNum && lt > 0) {
+          bp = { x: lerp(p0.x, p1.x, f), y: lerp(p0.y, p1.y, f) - (a.passType === "lob" ? Math.sin(f * Math.PI) * 10 : 0) };
+        }
+      }
+    });
+
+    if ($("wbScrubLabel")) {
+      $("wbScrubLabel").textContent = `STEP ${Math.min(totalSteps, curStepNum)}.${Math.min(9, Math.floor(lt * 10))}`;
+    }
+    return { off, def, bp, curStepNum };
+  }
+
   function renderWbSteps() {
     const wrap = $("wbStepsWrap");
     if (!wrap) return;
@@ -2332,20 +2416,71 @@
     for (let s = 1; s <= maxUsed; s++) {
       const cnt = app.wb.actions.filter(a => a.beat === s).length;
       const active = app.wb.beat === s ? "active" : "";
-      html += `<button type="button" data-step="${s}" class="seg-btn wb-step-btn ${active}" style="min-height:38px;padding:6px 12px;">Step ${s}${cnt ? ` (${cnt})` : ""}</button>`;
+      html += `<button type="button" data-step="${s}" class="seg-btn wb-step-btn ${active}" style="min-height:34px;padding:4px 10px;font-size:12px;">Step ${s}${cnt ? ` (${cnt})` : ""}</button>`;
     }
     wrap.innerHTML = html;
     wrap.querySelectorAll(".wb-step-btn").forEach(b => b.addEventListener("click", () => {
+      stopWbAnim();
       app.wb.beat = Number(b.getAttribute("data-step"));
+      const norm = (app.wb.beat - 1) / Math.max(1, app.wb.stepCount);
+      if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = String(Math.round(norm * 1000));
       renderWbSteps();
-      $("wbSelChip").textContent = `Step ${app.wb.beat} active · Drag cap to draw · Hold cap to move · Drag ball to pass`;
+      // Jump pool board live to where players & ball are at the start of this step!
+      renderWbCanvas(app.wb.beat === 1 ? null : computeWbFrameAt(norm));
+      setWbTool(app.wb.tool || "move");
     }));
+    autoSaveWbDraft();
   }
+
+  $("wbTimelineScrubber")?.addEventListener("input", (e) => {
+    stopWbAnim();
+    const norm = Number(e.target.value || 0) / 1000;
+    const frame = computeWbFrameAt(norm);
+    app.wb.beat = frame.curStepNum;
+    document.querySelectorAll(".wb-step-btn").forEach(b => b.classList.toggle("active", Number(b.getAttribute("data-step")) === app.wb.beat));
+    renderWbCanvas(norm === 0 ? null : frame);
+  });
+
   $("wbAddStepBtn")?.addEventListener("click", () => {
+    pushWbHistory();
     app.wb.stepCount = (app.wb.stepCount || 1) + 1;
     app.wb.beat = app.wb.stepCount;
+    const norm = (app.wb.beat - 1) / Math.max(1, app.wb.stepCount);
+    if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = String(Math.round(norm * 1000));
     renderWbSteps();
+    renderWbCanvas(computeWbFrameAt(norm));
   });
+
+  $("wbInsertStepBtn")?.addEventListener("click", () => {
+    pushWbHistory();
+    const after = app.wb.beat || 1;
+    app.wb.actions.forEach(a => { if ((a.beat || 1) > after) a.beat = (a.beat || 1) + 1; });
+    app.wb.stepCount = (app.wb.stepCount || 1) + 1;
+    app.wb.beat = after + 1;
+    const norm = (app.wb.beat - 1) / Math.max(1, app.wb.stepCount);
+    if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = String(Math.round(norm * 1000));
+    renderWbSteps();
+    renderWbCanvas(computeWbFrameAt(norm));
+    toast(`Inserted Step ${app.wb.beat}`);
+  });
+
+  $("wbDelStepBtn")?.addEventListener("click", () => {
+    if ((app.wb.stepCount || 1) <= 1) return toast("Play must have at least 1 step.");
+    pushWbHistory();
+    const del = app.wb.beat || 1;
+    app.wb.actions = app.wb.actions.filter(a => (a.beat || 1) !== del);
+    app.wb.actions.forEach(a => { if ((a.beat || 1) > del) a.beat = (a.beat || 1) - 1; });
+    app.wb.stepCount = Math.max(1, (app.wb.stepCount || 1) - 1);
+    app.wb.beat = Math.min(app.wb.stepCount, del);
+    const norm = (app.wb.beat - 1) / Math.max(1, app.wb.stepCount);
+    if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = String(Math.round(norm * 1000));
+    renderWbSteps();
+    renderWbCanvas(app.wb.beat === 1 ? null : computeWbFrameAt(norm));
+    toast(`Removed Step ${del}`);
+  });
+
+  $("wbTitleInput")?.addEventListener("input", autoSaveWbDraft);
+  restoreWbDraft();
   renderWbSteps();
 
   // Keyboard Undo/Redo shortcuts (Cmd+Z / Ctrl+Z, Cmd+Shift+Z / Ctrl+Y)
@@ -2517,7 +2652,7 @@
     clearTimeout(wbHoldMoveTimer);
     clearTimeout(wbLpTimer);
     wbPendingCap = null;
-    if (app.wb.dragging) { app.wb.dragging = null; renderWbCanvas(); return; }
+    if (app.wb.dragging) { app.wb.dragging = null; autoSaveWbDraft(); renderWbCanvas(); return; }
     if (!app.wb.liveStroke) return;
     const s = app.wb.liveStroke, sn = app.wb.snap;
     const pt = wbPt(e);
@@ -2560,46 +2695,19 @@
 
   $("wbAnimateBtn").addEventListener("click", () => {
     if (app.wb.playing) { stopWbAnim(); renderWbCanvas(); return; }
-    const beats = [...new Set(app.wb.actions.map(a => a.beat))].sort((a, b) => a - b);
-    if (!beats.length) return toast("Draw a path or pass first!");
+    const totalSteps = Math.max(1, app.wb.stepCount || 1, ...app.wb.actions.map(a => a.beat || 1));
+    if (!app.wb.actions.length) return toast("Draw a path or pass first!");
     app.wb.playing = true; $("wbAnimateBtn").textContent = "Stop";
-    const bMs = 1200; let t0 = null;
+    const totalMs = totalSteps * 1200; let t0 = null;
     function tick(now) {
       if (!app.wb.playing) return;
       if (t0 === null) t0 = now;
-      const el = now - t0, bi = Math.min(beats.length - 1, Math.floor(el / bMs)), lt = Math.min(1, (el - bi * bMs) / bMs);
-      const off = app.wb.offense.map(p => ({ ...p })), def = app.wb.defense.map(p => ({ ...p }));
-      let bp = null;
-      // Pick Option A or Option B cleanly per actor+beat so both branches animate smoothly!
-      const activeBranch = app.wb.animBranch === "B";
-      const chosen = app.wb.actions.filter(a => {
-        if (a.beat > beats[bi]) return false;
-        if (activeBranch) {
-          // Prefer Option B for this actor+beat if one exists, otherwise fall back to Option A
-          const hasB = app.wb.actions.some(x => x.isOption && x.actorId === a.actorId && x.beat === a.beat && x.kind === a.kind);
-          return hasB ? Boolean(a.isOption) : !a.isOption;
-        }
-        return !a.isOption;
-      });
-      chosen.forEach(a => {
-        const f = a.beat < beats[bi] ? 1 : ease(lt);
-        if (a.kind === "move" && a.points?.length >= 2) {
-          const p = [...off, ...def].find(x => x.id === a.actorId);
-          if (p) {
-            const idxF = f * (a.points.length - 1);
-            const i0 = Math.min(a.points.length - 2, Math.floor(idxF));
-            const segT = idxF - i0;
-            p.x = lerp(a.points[i0].x, a.points[i0 + 1].x, segT);
-            p.y = lerp(a.points[i0].y, a.points[i0 + 1].y, segT);
-          }
-        } else if (a.beat === beats[bi] && a.points?.length >= 2) {
-          const p0 = a.points[0], p1 = a.points[a.points.length - 1];
-          bp = { x: lerp(p0.x, p1.x, f), y: lerp(p0.y, p1.y, f) - (a.passType === "lob" ? Math.sin(f * Math.PI) * 10 : 0) };
-        }
-      });
-      renderWbCanvas({ off, def, bp });
-      if (el < beats.length * bMs) app.wb.raf = requestAnimationFrame(tick);
-      else { stopWbAnim(); renderWbCanvas(); }
+      const norm = Math.min(1, (now - t0) / totalMs);
+      if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = String(Math.round(norm * 1000));
+      const frame = computeWbFrameAt(norm);
+      renderWbCanvas(frame);
+      if (norm < 1) app.wb.raf = requestAnimationFrame(tick);
+      else { stopWbAnim(); }
     }
     app.wb.raf = requestAnimationFrame(tick);
   });
@@ -2977,7 +3085,7 @@
   });
   $("qbCanvas")?.addEventListener("pointerup", () => {
     if (!qb.liveStroke) return;
-    if (qb.liveStroke.pts.length >= 2) qb.strokes.push(qb.liveStroke);
+    if (qb.liveStroke.pts.length >= 2) { qb.strokes.push(qb.liveStroke); saveQbDraft(); }
     qb.liveStroke = null;
     renderQbCanvas();
   });
@@ -2985,13 +3093,21 @@
   document.querySelectorAll(".qb-preset-btn").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll(".qb-preset-btn").forEach(x => x.className = x === b ? "btn-3d sm primary qb-preset-btn" : "btn-3d sm ghost qb-preset-btn");
     loadQbPreset(b.getAttribute("data-qb-preset"));
+    saveQbDraft();
   }));
   document.querySelectorAll(".qb-color-btn").forEach(b => b.addEventListener("click", () => {
     qb.color = b.getAttribute("data-qb-color");
     document.querySelectorAll(".qb-color-btn").forEach(x => x.className = x === b ? "btn-3d sm primary qb-color-btn" : "btn-3d sm ghost qb-color-btn");
   }));
-  $("qbUndoBtn")?.addEventListener("click", () => { qb.strokes.pop(); renderQbCanvas(); });
-  $("qbWipeBtn")?.addEventListener("click", () => { qb.strokes = []; renderQbCanvas(); });
+  function saveQbDraft() {
+    try { localStorage.setItem("gwpiq_qb_draft_v1", JSON.stringify({ preset: qb.preset, strokes: qb.strokes })); } catch (_) {}
+  }
+  try {
+    const savedQb = JSON.parse(localStorage.getItem("gwpiq_qb_draft_v1") || "null");
+    if (savedQb?.strokes) { qb.preset = savedQb.preset || qb.preset; qb.strokes = savedQb.strokes; }
+  } catch (_) {}
+  $("qbUndoBtn")?.addEventListener("click", () => { qb.strokes.pop(); saveQbDraft(); renderQbCanvas(); });
+  $("qbWipeBtn")?.addEventListener("click", () => { qb.strokes = []; saveQbDraft(); renderQbCanvas(); });
 
   $("qbConvertAiBtn")?.addEventListener("click", async () => {
     const c = $("qbCanvas");
