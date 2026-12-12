@@ -2397,7 +2397,7 @@
     $("wbPassBtn")?.classList.toggle("active", t === "pass");
     $("wbOptionBtn")?.classList.toggle("active", t === "option");
     const hints = {
-      move: "Move Cap mode · Drag any cap to reposition, or drag yellow ball to pass",
+      move: "Drag cap to move · Shift+Drag (or Apple Pencil) to draw path · Drag ball to pass",
       draw: `Draw Swim mode (Step ${app.wb.beat}) · Drag from any cap to draw its swim path`,
       pass: `Pass / Shoot mode (Step ${app.wb.beat}) · Drag from any white cap to a teammate or Cage`,
       option: `Option B mode (Step ${app.wb.beat}) · Draw a dashed secondary read branch from any cap`
@@ -2449,16 +2449,19 @@
       }
     }
 
-    // 2. Check if tapping a player cap — obey the active mode button cleanly (no confusing hold-timer!)
+    // 2. Check if tapping a player cap:
+    //    - Mouse/Trackpad: Drag = Move Cap; Shift+Drag = Draw Swim Path; Alt+Shift+Drag = Draw Option B branch
+    //    - Apple Pencil (pointerType === "pen"): automatically draws path! Finger drags move caps (or follow active mode button)
     const hit = [...app.wb.offense, ...app.wb.defense].find(p => Math.hypot(pt.padX + (p.x / 100) * pt.pw - pt.sx, pt.padY + (p.y / 68) * pt.ph - pt.sy) <= hr);
     if (!hit) return;
     app.wb.selectedId = hit.id;
     wbPendingCap = hit;
 
-    if (app.wb.tool === "move" || e.shiftKey) {
+    const forceDraw = e.shiftKey || e.pointerType === "pen";
+    if (app.wb.tool === "move" && !forceDraw) {
       pushWbHistory();
       app.wb.dragging = hit;
-      $("wbSelChip").textContent = `Moving #${hit.num} · Drop anywhere in the pool`;
+      $("wbSelChip").textContent = `Moving #${hit.num} · Hold Shift (or Apple Pencil) to draw path`;
       $("wbCanvas").setPointerCapture?.(e.pointerId);
       renderWbCanvas();
       return;
@@ -2466,7 +2469,7 @@
 
     const isPass = app.wb.tool === "pass" && !hit.id.startsWith("X");
     const alreadyHasPrimary = app.wb.actions.some(a => !a.isOption && a.actorId === hit.id && a.beat === app.wb.beat && a.kind === (isPass ? "pass" : "move"));
-    const isOptBranch = app.wb.tool === "option" || alreadyHasPrimary;
+    const isOptBranch = app.wb.tool === "option" || e.altKey || alreadyHasPrimary;
     $("wbSelChip").textContent = isOptBranch
       ? `Drawing Option B branch for #${hit.num} · Step ${app.wb.beat}`
       : isPass
@@ -2531,6 +2534,7 @@
       }
     }
     app.wb.actions.push(s);
+    syncWbBranchToggle();
     renderWbSteps();
     renderWbCanvas();
     // Show quick pass/shot type popup right where the ball was released!
@@ -2538,6 +2542,20 @@
       openPassPopup(pt.sx, pt.sy, s, s.toId === "GOAL" || s.kind === "shot");
     }
     wbDraggedBall = false;
+  });
+
+  app.wb.animBranch = "A";
+  function syncWbBranchToggle() {
+    const hasOptB = (app.wb.actions || []).some(a => a.isOption);
+    const btn = $("wbAnimBranchBtn");
+    if (!btn) return;
+    btn.classList.toggle("hidden", !hasOptB);
+    btn.textContent = `Branch: Opt ${app.wb.animBranch}`;
+  }
+  $("wbAnimBranchBtn")?.addEventListener("click", () => {
+    app.wb.animBranch = app.wb.animBranch === "A" ? "B" : "A";
+    syncWbBranchToggle();
+    toast(`Animator set to Option ${app.wb.animBranch}`);
   });
 
   $("wbAnimateBtn").addEventListener("click", () => {
@@ -2552,8 +2570,18 @@
       const el = now - t0, bi = Math.min(beats.length - 1, Math.floor(el / bMs)), lt = Math.min(1, (el - bi * bMs) / bMs);
       const off = app.wb.offense.map(p => ({ ...p })), def = app.wb.defense.map(p => ({ ...p }));
       let bp = null;
-      // Animate ONLY Primary (Option A) actions cleanly along their curved path; dashed Option B branches stay visible without glitches!
-      app.wb.actions.filter(a => !a.isOption && a.beat <= beats[bi]).forEach(a => {
+      // Pick Option A or Option B cleanly per actor+beat so both branches animate smoothly!
+      const activeBranch = app.wb.animBranch === "B";
+      const chosen = app.wb.actions.filter(a => {
+        if (a.beat > beats[bi]) return false;
+        if (activeBranch) {
+          // Prefer Option B for this actor+beat if one exists, otherwise fall back to Option A
+          const hasB = app.wb.actions.some(x => x.isOption && x.actorId === a.actorId && x.beat === a.beat && x.kind === a.kind);
+          return hasB ? Boolean(a.isOption) : !a.isOption;
+        }
+        return !a.isOption;
+      });
+      chosen.forEach(a => {
         const f = a.beat < beats[bi] ? 1 : ease(lt);
         if (a.kind === "move" && a.points?.length >= 2) {
           const p = [...off, ...def].find(x => x.id === a.actorId);
