@@ -652,11 +652,13 @@
               </select>
             </label>
             <button id="wbOpenTemplateBtn" type="button" class="btn-3d sm primary" style="width:100%;">Browse 61 Standard Templates</button>
-            <div style="padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.45;">
-              <strong style="color:var(--text);">Quick Controls:</strong><br/>
-              Drag cap = Move<br/>
-              Shift + Drag (or Apple Pencil) = Draw Swim<br/>
-              Drag Yellow Ball = Pass or Shoot
+            <!-- Cloud Auto-Saved Drafts Bucket -->
+            <div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <span style="font-size:11px;font-weight:900;color:var(--primary);text-transform:uppercase;letter-spacing:0.6px;">Drafts (Auto-Saved)</span>
+                <button id="wbNewDraftBtn" type="button" class="btn-3d sm ghost" style="min-height:28px;padding:3px 9px;font-size:11px;">+ New Draft</button>
+              </div>
+              <div id="wbDraftsList" style="display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto;"></div>
             </div>
           </div>
 

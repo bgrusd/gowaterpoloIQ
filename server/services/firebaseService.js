@@ -271,3 +271,32 @@ export async function saveTacticalTimelineToFirestore(timeline, idToken = "", cf
     return { synced: false, reason: err.message };
   }
 }
+
+
+/**
+ * Persists a coach's auto-saved whiteboard/quickboard draft to Cloud Firestore (`coachDrafts/{draftId}`).
+ */
+export async function saveCoachDraftToFirestore(draft, idToken = "", overrideCfg = {}) {
+  const cfg = getFirebaseConfig(overrideCfg);
+  if (!cfg.projectId || !draft?.id) return { synced: false };
+  const docId = String(draft.id).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/coachDrafts/${encodeURIComponent(docId)}`;
+  const headers = { "Content-Type": "application/json" };
+  if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  const body = {
+    fields: {
+      id: { stringValue: docId },
+      type: { stringValue: String(draft.type || "animated") },
+      title: { stringValue: String(draft.title || "Untitled Draft") },
+      ownerUid: { stringValue: String(draft.ownerUid || "coach") },
+      payloadJson: { stringValue: JSON.stringify(draft.payload || {}) },
+      updatedAt: { integerValue: String(draft.updatedAt || Date.now()) }
+    }
+  };
+  try {
+    const res = await fetch(url, { method: "PATCH", headers, body: JSON.stringify(body) });
+    return { synced: res.ok };
+  } catch (err) {
+    return { synced: false, reason: err.message };
+  }
+}

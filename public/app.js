@@ -2323,20 +2323,115 @@
     restoreWbSnap(app.wb.future.pop());
   }
 
+  let wbCloudSaveTimer = null;
+  app.wb.draftId = localStorage.getItem("gwpiq_wb_draft_id") || `wb-${Date.now()}`;
+
   function autoSaveWbDraft() {
+    const payload = {
+      title: $("wbTitleInput")?.value || "Untitled Play Draft",
+      offense: app.wb.offense,
+      defense: app.wb.defense,
+      ballHolder: app.wb.ballHolder,
+      actions: app.wb.actions,
+      stepCount: app.wb.stepCount || 1,
+      beat: app.wb.beat || 1
+    };
     try {
-      localStorage.setItem("gwpiq_wb_draft_v1", JSON.stringify({
-        title: $("wbTitleInput")?.value || "",
-        offense: app.wb.offense,
-        defense: app.wb.defense,
-        ballHolder: app.wb.ballHolder,
-        actions: app.wb.actions,
-        stepCount: app.wb.stepCount || 1,
-        beat: app.wb.beat || 1
+      localStorage.setItem("gwpiq_wb_draft_id", app.wb.draftId);
+      localStorage.setItem("gwpiq_wb_draft_v1", JSON.stringify(payload));
+    } catch (_) {}
+    if ($("wbAutoSaveTag")) $("wbAutoSaveTag").textContent = "Saving...";
+    clearTimeout(wbCloudSaveTimer);
+    wbCloudSaveTimer = setTimeout(async () => {
+      try {
+        const r = await fetch("/api/coach/drafts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: app.wb.draftId, type: "animated", title: payload.title, payload })
+        });
+        if (r.ok) {
+          if ($("wbAutoSaveTag")) $("wbAutoSaveTag").textContent = "Saved to Cloud";
+          loadCoachDrafts();
+        }
+      } catch (_) {
+        if ($("wbAutoSaveTag")) $("wbAutoSaveTag").textContent = "Saved locally";
+      }
+    }, 1200);
+  }
+
+  async function loadCoachDrafts() {
+    const box = $("wbDraftsList");
+    if (!box) return;
+    try {
+      const r = await fetch("/api/coach/drafts");
+      const j = await r.json();
+      const drafts = j.drafts || [];
+      if (!drafts.length) {
+        box.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:4px 2px;">No saved drafts yet. Start drawing and it auto-saves here.</div>`;
+        return;
+      }
+      box.innerHTML = drafts.map(d => {
+        const active = d.id === app.wb.draftId;
+        const tag = d.type === "quickboard" ? "Quick" : "Studio";
+        return `
+          <div style="display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:10px;background:${active ? "rgba(0,212,255,0.12)" : "var(--bg)"};border:1px solid ${active ? "var(--primary)" : "var(--border)"};">
+            <button type="button" data-open-draft="${esc(d.id)}" style="flex:1;min-width:0;text-align:left;background:none;border:0;color:var(--text);cursor:pointer;padding:0;">
+              <div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.title)}</div>
+              <div style="font-size:10px;font-weight:800;color:var(--muted);">${tag} · ${new Date(d.updatedAt || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+            </button>
+            <button type="button" data-del-draft="${esc(d.id)}" title="Delete draft" style="background:none;border:0;color:var(--muted);font-size:15px;font-weight:900;cursor:pointer;padding:2px 6px;">&times;</button>
+          </div>
+        `;
+      }).join("");
+      box.querySelectorAll("[data-open-draft]").forEach(btn => btn.addEventListener("click", () => {
+        const d = drafts.find(x => x.id === btn.getAttribute("data-open-draft"));
+        if (!d) return;
+        if (d.type === "quickboard") {
+          qb.draftId = d.id;
+          qb.preset = d.payload?.preset || "65-42";
+          qb.strokes = Array.isArray(d.payload?.strokes) ? d.payload.strokes : [];
+          $("coachTabQuick")?.click();
+          loadQbPreset(qb.preset);
+          qb.strokes = Array.isArray(d.payload?.strokes) ? d.payload.strokes : [];
+          renderQbCanvas();
+          toast(`Opened Quick Board draft: ${d.title}`);
+        } else {
+          app.wb.draftId = d.id;
+          app.wb.offense = d.payload?.offense || app.wb.offense;
+          app.wb.defense = d.payload?.defense || app.wb.defense;
+          app.wb.ballHolder = d.payload?.ballHolder || "O1";
+          app.wb.actions = Array.isArray(d.payload?.actions) ? d.payload.actions : [];
+          app.wb.stepCount = Math.max(1, Number(d.payload?.stepCount) || 1);
+          app.wb.beat = 1;
+          if ($("wbTitleInput")) $("wbTitleInput").value = d.title || "Untitled Play";
+          if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = "0";
+          renderWbSteps();
+          renderWbCanvas();
+          loadCoachDrafts();
+          toast(`Opened draft: ${d.title}`);
+        }
       }));
-      if ($("wbAutoSaveTag")) $("wbAutoSaveTag").textContent = "Auto-saved";
+      box.querySelectorAll("[data-del-draft]").forEach(btn => btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-del-draft");
+        await fetch(`/api/coach/drafts/${encodeURIComponent(id)}`, { method: "DELETE" });
+        loadCoachDrafts();
+      }));
     } catch (_) {}
   }
+
+  $("wbNewDraftBtn")?.addEventListener("click", () => {
+    app.wb.draftId = `wb-${Date.now()}`;
+    if ($("wbTitleInput")) $("wbTitleInput").value = "New Play Draft";
+    loadWbPreset($("wbPresetSelect")?.value || "4-2");
+    app.wb.actions = [];
+    app.wb.stepCount = 1;
+    app.wb.beat = 1;
+    if ($("wbTimelineScrubber")) $("wbTimelineScrubber").value = "0";
+    renderWbSteps();
+    renderWbCanvas();
+    toast("Started a new auto-saved draft.");
+  });
+  setTimeout(loadCoachDrafts, 600);
 
   function restoreWbDraft() {
     try {
@@ -3099,8 +3194,26 @@
     qb.color = b.getAttribute("data-qb-color");
     document.querySelectorAll(".qb-color-btn").forEach(x => x.className = x === b ? "btn-3d sm primary qb-color-btn" : "btn-3d sm ghost qb-color-btn");
   }));
+  let qbCloudTimer = null;
+  qb.draftId = localStorage.getItem("gwpiq_qb_draft_id") || `qb-${Date.now()}`;
   function saveQbDraft() {
-    try { localStorage.setItem("gwpiq_qb_draft_v1", JSON.stringify({ preset: qb.preset, strokes: qb.strokes })); } catch (_) {}
+    try {
+      localStorage.setItem("gwpiq_qb_draft_id", qb.draftId);
+      localStorage.setItem("gwpiq_qb_draft_v1", JSON.stringify({ preset: qb.preset, strokes: qb.strokes }));
+    } catch (_) {}
+    clearTimeout(qbCloudTimer);
+    qbCloudTimer = setTimeout(() => {
+      fetch("/api/coach/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: qb.draftId,
+          type: "quickboard",
+          title: `Timeout Sketch (${qb.preset})`,
+          payload: { preset: qb.preset, strokes: qb.strokes }
+        })
+      }).then(() => loadCoachDrafts()).catch(() => {});
+    }, 1500);
   }
   try {
     const savedQb = JSON.parse(localStorage.getItem("gwpiq_qb_draft_v1") || "null");

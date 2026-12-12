@@ -35,7 +35,8 @@ import {
   fetchVideoAnalysisFromFirestore,
   saveVideoAnalysisToFirestore,
   fetchTacticalTimelineFromFirestore,
-  saveTacticalTimelineToFirestore
+  saveTacticalTimelineToFirestore,
+  saveCoachDraftToFirestore
 } from "./services/firebaseService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -850,6 +851,45 @@ export function createAppServer({ dbPath } = {}) {
           byCorrect,
           bySpeed
         });
+      }
+
+      // ---------- COACH AUTO-SAVED DRAFTS BUCKET (LOCAL + CLOUD FIRESTORE) ----------
+      if (req.method === "GET" && p === "/api/coach/drafts") {
+        const list = Array.isArray(db.data.coachDrafts) ? db.data.coachDrafts : [];
+        return sendJson(res, 200, {
+          drafts: [...list].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        });
+      }
+
+      if (req.method === "POST" && p === "/api/coach/drafts") {
+        const body = await readJsonBody(req);
+        if (!Array.isArray(db.data.coachDrafts)) db.data.coachDrafts = [];
+        const id = String(body.id || `draft-${Date.now()}`).trim();
+        const draft = {
+          id,
+          type: body.type === "quickboard" ? "quickboard" : "animated",
+          title: String(body.title || (body.type === "quickboard" ? "Quick Board Sketch" : "Untitled Play Draft")).trim(),
+          ownerUid: String(body.ownerUid || "coach"),
+          payload: body.payload || {},
+          updatedAt: Date.now()
+        };
+        const idx = db.data.coachDrafts.findIndex(d => d.id === id);
+        if (idx >= 0) db.data.coachDrafts[idx] = draft;
+        else db.data.coachDrafts.unshift(draft);
+        // Keep latest 40 drafts cleanly
+        if (db.data.coachDrafts.length > 40) db.data.coachDrafts = db.data.coachDrafts.slice(0, 40);
+        db.save();
+        saveCoachDraftToFirestore(draft, "", getActiveFirebaseCfg()).catch(() => {});
+        return sendJson(res, 200, { ok: true, draft });
+      }
+
+      if (req.method === "DELETE" && p.startsWith("/api/coach/drafts/")) {
+        const id = decodeURIComponent(p.slice("/api/coach/drafts/".length));
+        if (Array.isArray(db.data.coachDrafts)) {
+          db.data.coachDrafts = db.data.coachDrafts.filter(d => d.id !== id);
+          db.save();
+        }
+        return sendJson(res, 200, { ok: true });
       }
 
       // ---------- TEAM PLAYBOOK & TECHNIQUES API (PLAYER VIEW + COACH ADD/RENAME) ----------
