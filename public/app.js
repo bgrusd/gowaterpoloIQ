@@ -1752,7 +1752,7 @@
     if (!data?.keyframes?.[idx]) return;
     app.film.activeIdx = idx;
     const k = data.keyframes[idx];
-    $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
+    $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1&iv_load_policy=3&modestbranding=1`;
     renderFilmMomentChips();
     renderFilmBoard();
     // Hybrid Auto-HD on click: seamlessly upgrade any non-HD play in background & cache forever
@@ -1947,7 +1947,7 @@
       app.film.timeline = data;
       app.film.activeIdx = 0;
       showFilmViewer(data);
-      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1`;
+      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1&iv_load_policy=3&modestbranding=1`;
       $("filmCalloutBox").classList.remove("hidden");
       if ($("filmPlaySearch")) $("filmPlaySearch").value = "";
       renderFilmMomentChips();
