@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About | goWaterPolo IQ</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=DM+Sans:wght@400;500;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+  <header class="topbar scrolled" id="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand-link">
+        <img src="/logo.png" alt="goWaterPolo IQ" />
+        <span>goWaterPolo <span class="brand-tag">IQ</span></span>
+      </a>
+      <nav class="nav-menu" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/platform">Platform</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/about" class="active">About</a>
+      </nav>
+      <div class="nav-right">
+        <button type="button" class="btn btn-outline btn-sm hide-mob" data-open-join>Team Code</button>
+        <a href="/app" class="btn btn-solid btn-sm">Launch App</a>
+        <button type="button" class="burger" id="burgerBtn" aria-label="Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="7" x2="21" y2="7"/><line x1="3" y1="17" x2="21" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="Mobile">
+    <a href="/">Home</a>
+    <a href="/platform">Platform</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/about">About</a>
+  </nav>
+
+  <section class="page-hero">
+    <div class="wrap">
+      <div class="hero-kicker mono">ABOUT</div>
+      <h1>BUILT BY WATER POLO PEOPLE.</h1>
+      <p>Founded by Brandon Grusd. Former Stanford water polo player, interventional radiologist, and water polo father.</p>
+    </div>
+  </section>
+
+  <!-- FULL-WIDTH PARALLAX POOLSIDE VIDEO SPREAD -->
+  <section class="chapter" style="padding:56px 0;">
+    <div class="wrap spring-in">
+      <div class="parallax-frame" style="aspect-ratio:21 / 9;">
+        <video autoplay muted loop playsinline poster="/about-teammates-poster.jpg" preload="metadata" data-parallax="0.3" data-parallax-mode="scroll">
+          <source src="/about-teammates.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <div class="media-caption mono">
+        <span>GOWATERPOLO IQ</span>
+        <span>CLUB / HIGH SCHOOL / COLLEGE / INTERNATIONAL / PRO</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- EDITORIAL FOUNDER STORY (ZERO BOXES, CLEAN MAGAZINE TYPOGRAPHY) -->
+  <section class="chapter">
+    <div class="wrap editorial-spread spring-in">
+      <div>
+        <span class="chapter-num mono">FOUNDER</span>
+        <h2 class="editorial-lead">BRANDON GRUSD</h2>
+        <div class="data-list" style="margin-top:28px;">
+          <div class="data-row">
+            <span class="data-row-label" style="font-size:20px;">Stanford Water Polo</span>
+            <span class="data-row-meta mono">ALUM</span>
+          </div>
+          <div class="data-row">
+            <span class="data-row-label" style="font-size:20px;">Harvard-Westlake</span>
+            <span class="data-row-meta mono">PREP</span>
+          </div>
+          <div class="data-row">
+            <span class="data-row-label" style="font-size:20px;">Interventional Radiologist</span>
+            <span class="data-row-meta mono">MD / LA JOLLA</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="editorial-prose">
+        <p>Water polo is one of the fastest pattern-recognition games in sports. Whether you are a 12U athlete learning your first 6-on-5 rotation or a collegiate, international, or professional roster preparing for a championship match, the game slows down the moment you learn to read defensive cues early.</p>
+        <p>After playing at Harvard-Westlake and Stanford, and spending my career in interventional radiology making split-second visual decisions under pressure, I watched my own son come up through the sport and saw the same gap everywhere on deck. Conditioning and shooting get hours every week, while structured IQ training and fast game-film breakdown still lag behind.</p>
+        <p>goWaterPolo IQ exists to give athletes and coaches at every level a dedicated place to study the game, break down real match video, and run modern playbooks without the friction of legacy tools.</p>
+
+        <div style="margin-top:32px;display:flex;flex-wrap:wrap;gap:12px;">
+          <a href="/app" class="btn btn-cyan">Try the App</a>
+          <button type="button" class="btn btn-outline" data-legal="contact">Contact Brandon</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <a href="/" class="brand-link"><img src="/logo.png" alt="goWaterPolo IQ" /><span>goWaterPolo <span class="brand-tag">IQ</span></span></a>
+        <div class="footer-nav">
+          <a href="/">Home</a><a href="/platform">Platform</a><a href="/pricing">Pricing</a>
+          <button type="button" data-legal="privacy">Privacy</button><button type="button" data-legal="terms">Terms</button><button type="button" data-legal="contact">Contact</button>
+        </div>
+      </div>
+      <div class="footer-bottom mono"><span>&copy; 2026 goWaterPolo IQ</span><span>iq.gowaterpolo.com</span></div>
+    </div>
+  </footer>
+
+  <div class="modal-bg" id="joinModal" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-top"><h3 style="font-size:28px;">JOIN YOUR TEAM</h3><button type="button" class="modal-x" data-close-modal="joinModal">&times;</button></div>
+      <form id="joinCodeForm"><input type="text" id="joinCodeInput" class="code-field" placeholder="LJU-14N" maxlength="12" required /><button type="submit" class="btn btn-cyan" style="width:100%;">Continue</button></form>
+    </div>
+  </div>
+  <div class="modal-bg" id="legalModal" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-top"><h3 id="legalTitle" style="font-size:28px;">INFO</h3><button type="button" class="modal-x" data-close-modal="legalModal">&times;</button></div>
+      <div id="legalBody" style="color:var(--muted);font-size:14px;line-height:1.65;"></div>
+    </div>
+  </div>
+  <script src="/site.js"></script>
+</body>
+</html>

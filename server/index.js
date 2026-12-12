@@ -1794,16 +1794,23 @@ Return ONLY valid JSON with keys:
         return sendJson(res, 200, { ok: true, geminiModel: db.data.settings.geminiModel });
       }
 
-      // ---------- STATIC FRONTEND SPA & LANDING PAGE ----------
+      // ---------- STATIC FRONTEND SPA & MULTI-PAGE EDITORIAL SITE ----------
       if (p === "/" && url.searchParams.get("join")) {
         res.writeHead(302, { Location: `/app${url.search}` });
         return res.end();
       }
-      const safeRel = p === "/"
-        ? "landing.html"
-        : (p === "/app" || p === "/app/")
-          ? "index.html"
-          : p.replace(/^\/+/, "");
+      const cleanRoutes = {
+        "/": "landing.html",
+        "/platform": "platform.html",
+        "/platform/": "platform.html",
+        "/pricing": "pricing.html",
+        "/pricing/": "pricing.html",
+        "/about": "about.html",
+        "/about/": "about.html",
+        "/app": "index.html",
+        "/app/": "index.html"
+      };
+      const safeRel = cleanRoutes[p] || p.replace(/^\/+/, "");
       const filePath = path.join(PUBLIC_DIR, safeRel);
       if (filePath.startsWith(PUBLIC_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         const ext = path.extname(filePath).toLowerCase();

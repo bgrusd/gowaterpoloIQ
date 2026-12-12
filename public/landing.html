@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>goWaterPolo IQ | Train Smarter. Read Faster. Win the Pool.</title>
-  <meta name="description" content="Interactive water polo IQ training, AI YouTube game film breakdown, 61-play animated playbook, and iPad timeout whiteboard for club, high school, college, international, and pro water polo." />
+  <title>goWaterPolo IQ | See The Game One Beat Ahead</title>
+  <meta name="description" content="Water polo IQ, AI game film, and pool-deck playbooks built for club, high school, college, international, and pro teams." />
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/landing.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=DM+Sans:wght@400;500;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/site.css" />
   <script>
-    // Team invite links (?join=CODE) go straight into the app onboarding flow
     (function () {
       var p = new URLSearchParams(window.location.search);
       if (p.get("join")) window.location.replace("/app" + window.location.search);
@@ -19,383 +18,200 @@
   </script>
 </head>
 <body>
-  <!-- STICKY GLASS NAVIGATION -->
-  <header class="nav" id="topNav">
-    <div class="container nav-inner">
-      <a href="#top" class="brand">
-        <img src="/logo.png" alt="goWaterPolo IQ logo" />
-        <span>goWaterPolo <span class="brand-iq">IQ</span></span>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand-link">
+        <img src="/logo.png" alt="goWaterPolo IQ" />
+        <span>goWaterPolo <span class="brand-tag">IQ</span></span>
       </a>
-
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#how-it-works">How It Works</a>
-        <a href="#features">Features</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#about">About Us</a>
+      <nav class="nav-menu" aria-label="Main">
+        <a href="/" class="active">Home</a>
+        <a href="/platform">Platform</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/about">About</a>
       </nav>
-
-      <div class="nav-actions">
-        <button type="button" class="btn btn-ghost btn-sm hide-sm" id="openJoinModalBtn">Team Code</button>
-        <a href="/app" class="btn btn-ghost btn-sm hide-sm">Sign In</a>
-        <a href="/app" class="btn btn-primary btn-sm">Launch App</a>
-        <button type="button" class="menu-btn" id="mobileMenuBtn" aria-label="Toggle Menu">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      <div class="nav-right">
+        <button type="button" class="btn btn-outline btn-sm hide-mob" data-open-join>Team Code</button>
+        <a href="/app" class="btn btn-solid btn-sm">Launch App</a>
+        <button type="button" class="burger" id="burgerBtn" aria-label="Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="7" x2="21" y2="7"/><line x1="3" y1="17" x2="21" y2="17"/></svg>
         </button>
-      </div>
-    </div>
-
-    <div class="mobile-drawer" id="mobileDrawer">
-      <a href="#how-it-works" class="drawer-link">How It Works</a>
-      <a href="#features" class="drawer-link">Features</a>
-      <a href="#pricing" class="drawer-link">Pricing</a>
-      <a href="#about" class="drawer-link">About Us</a>
-      <div style="display:flex;gap:10px;padding-top:8px;">
-        <button type="button" class="btn btn-ghost" style="flex:1;" id="mobileJoinBtn">Have a Team Code?</button>
-        <a href="/app" class="btn btn-primary" style="flex:1;">Sign In / Start</a>
       </div>
     </div>
   </header>
 
-  <!-- HERO SECTION WITH 7-SECOND AERIAL WATER POLO VIDEO + ANIMATED WATER CAUSTICS -->
-  <section class="hero" id="top">
-    <div class="hero-video-wrap" aria-hidden="true">
-      <video class="hero-video" autoplay muted loop playsinline poster="/hero-poster.jpg" preload="metadata">
+  <nav class="mobile-nav" id="mobileNav" aria-label="Mobile">
+    <a href="/">Home</a>
+    <a href="/platform">Platform</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/about">About</a>
+    <div style="display:flex;gap:10px;padding-top:18px;">
+      <button type="button" class="btn btn-outline" style="flex:1;" data-open-join>Team Code</button>
+      <a href="/app" class="btn btn-cyan" style="flex:1;">Launch App</a>
+    </div>
+  </nav>
+
+  <!-- FULL-BLEED AERIAL WATER POLO HERO WITH SCROLL PARALLAX -->
+  <section class="hero-splash">
+    <div class="hero-media" data-parallax="0.32" data-parallax-mode="hero" aria-hidden="true">
+      <video autoplay muted loop playsinline poster="/hero-poster.jpg" preload="metadata">
         <source src="/hero-waterpolo.mp4" type="video/mp4" />
       </video>
-      <canvas class="hero-caustics" id="heroCausticsCanvas"></canvas>
-      <div class="hero-overlay"></div>
+    </div>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <div class="wrap hero-content">
+      <div class="hero-kicker mono">Club / High School / College / International / Pro</div>
+      <h1 class="hero-h1">SEE THE GAME <span class="accent">ONE BEAT AHEAD.</span></h1>
+      <div class="hero-bottom-row">
+        <p class="hero-lead">Water polo IQ, synced game film, and pool-deck playbooks. Built for athletes and coaches at every level.</p>
+        <div class="hero-actions">
+          <a href="/app" class="btn btn-cyan">Start Free</a>
+          <button type="button" class="btn btn-outline" data-open-join>Have a Team Code?</button>
+        </div>
+      </div>
     </div>
 
-    <div class="container hero-grid">
-      <div>
-        <div class="eyebrow">
-          <span class="pulse-dot"></span>
-          Club, High School, College, International &amp; Pro Water Polo
+    <div class="scroll-cue mono" aria-hidden="true">
+      <span>SCROLL</span>
+      <span class="scroll-line"></span>
+    </div>
+  </section>
+
+  <!-- CHAPTER 01: INTERACTIVE READ -->
+  <section class="chapter">
+    <div class="wrap chapter-grid">
+      <div class="spring-in">
+        <span class="chapter-num mono">01 / READ</span>
+        <h2 class="chapter-title">THE BALL MOVES FASTER THAN YOU SWIM.</h2>
+        <p class="chapter-copy">
+          Games are decided in the half-second before the pass. Tap the board to read the shift right now.
+        </p>
+        <a href="/platform" class="btn btn-outline">Explore the Platform</a>
+      </div>
+
+      <div class="tactical-frame spring-in" data-delay="120">
+        <div class="tactical-bar mono">
+          <span id="liveReadTag">6-ON-5 (4-2) / SHOT CLOCK :11</span>
+          <strong>TAP A WHITE CAP</strong>
         </div>
-        <h1 class="hero-title">
-          THINK FASTER THAN THE <span class="accent">SHOT CLOCK.</span>
-        </h1>
-        <p class="hero-sub">
-          The interactive water polo IQ arena. Train 250+ live reads, turn any YouTube match film into a synced 2D tactical board in seconds, and run your playbook from an iPad on the pool deck.
+        <svg id="livePoolSvg" class="pool-svg" viewBox="0 0 100 66" role="img" aria-label="Interactive water polo read">
+          <rect x="38" y="3.5" width="24" height="5.5" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="1.15" />
+          <line x1="2" y1="18" x2="98" y2="18" stroke="#ff4d6d" stroke-width="0.6" stroke-dasharray="2.4 2" opacity="0.85" />
+          <text x="4" y="16.4" fill="#ff94a6" font-size="2.8" font-weight="800">2M</text>
+          <line x1="2" y1="33" x2="98" y2="33" stroke="#ffd166" stroke-width="0.6" stroke-dasharray="2.4 2" opacity="0.85" />
+          <text x="4" y="31.4" fill="#ffe08a" font-size="2.8" font-weight="800">5M</text>
+          <line x1="2" y1="41" x2="98" y2="41" stroke="rgba(255,255,255,0.32)" stroke-width="0.45" stroke-dasharray="1.8 2" />
+          <g id="poolArrows"></g>
+          <g id="poolPlayers"></g>
+          <g id="poolBall"></g>
+        </svg>
+        <div class="tactical-status">
+          <div class="tactical-msg" id="liveReadMsg">X5 just slid to the left post. Tap the open white cap.</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" id="replayReadBtn">Replay</button>
+            <button type="button" class="btn btn-solid btn-sm" id="nextReadBtn">Next Read</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 02: FILM & TELEMETRY -->
+  <section class="chapter">
+    <div class="wrap chapter-grid flip">
+      <div class="spring-in">
+        <div class="parallax-frame">
+          <img src="/hero-stadium.jpg" alt="Night water polo stadium pool" data-parallax="0.35" data-parallax-mode="scroll" />
+        </div>
+        <div class="media-caption mono">
+          <span>GAME FILM ENGINE</span>
+          <span>4-QUARTER SYNC / 30S HD PASS</span>
+        </div>
+      </div>
+
+      <div class="spring-in" data-delay="120">
+        <span class="chapter-num mono">02 / FILM &amp; DECK</span>
+        <h2 class="chapter-title">FROM MATCH VIDEO TO THE TIMEOUT BOARD.</h2>
+        <p class="chapter-copy">
+          Break down full games automatically, save key possessions straight to your playbook, and sketch adjustments live on an iPad during a 60-second timeout.
         </p>
 
-        <div class="hero-ctas">
-          <a href="/app" class="btn btn-primary btn-lg">
-            Start Free
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-          </a>
-          <button type="button" class="btn btn-ghost btn-lg" id="heroJoinBtn">Have a Team Code?</button>
-        </div>
-
-        <div class="hero-meta">
-          <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00d4ff" stroke-width="2.3"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            iPad, iPhone &amp; Web
-          </span>
-          <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffb800" stroke-width="2.3"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            Zero Credit Card to Try
-          </span>
-          <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2.3"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            USA Water Polo Numbering
-          </span>
-        </div>
-      </div>
-
-      <!-- INTERACTIVE PLAYABLE HERO WIDGET -->
-      <div class="demo-card" id="heroDemoCard">
-        <div class="demo-head">
-          <span class="demo-badge" id="demoBadge">LIVE IQ DEMO · READ 1 OF 2</span>
-          <span class="demo-clock" id="demoClock">SHOT CLOCK :11</span>
-        </div>
-
-        <div class="demo-pool-wrap">
-          <svg id="heroPoolSvg" class="demo-pool-svg" viewBox="0 0 100 66" role="img" aria-label="Interactive water polo 2D tactical challenge">
-            <!-- Pool surface & lane markings -->
-            <defs>
-              <linearGradient id="poolWater" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#0c4678" />
-                <stop offset="55%" stop-color="#0a5896" />
-                <stop offset="100%" stop-color="#07345a" />
-              </linearGradient>
-              <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="1.2" result="blur" />
-                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-              </filter>
-            </defs>
-            <rect x="0" y="0" width="100" height="66" fill="url(#poolWater)" />
-            <!-- Goal Cage -->
-            <rect x="38" y="3.5" width="24" height="5.5" rx="1" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="1.2" />
-            <!-- 2m Red Line -->
-            <line x1="2" y1="18" x2="98" y2="18" stroke="#ff5c77" stroke-width="0.65" stroke-dasharray="2.4 2" opacity="0.8" />
-            <text x="4" y="16.5" fill="#ff94a6" font-size="3" font-weight="800">2M</text>
-            <!-- 5m Yellow Line -->
-            <line x1="2" y1="33" x2="98" y2="33" stroke="#ffd166" stroke-width="0.65" stroke-dasharray="2.4 2" opacity="0.8" />
-            <text x="4" y="31.5" fill="#ffe08a" font-size="3" font-weight="800">5M</text>
-            <!-- 6m Subtle Line -->
-            <line x1="2" y1="41" x2="98" y2="41" stroke="rgba(186,230,253,0.45)" stroke-width="0.5" stroke-dasharray="1.8 2" />
-            <text x="4" y="39.5" fill="rgba(186,230,253,0.7)" font-size="2.7" font-weight="700">6M</text>
-
-            <!-- Dynamic layers populated by landing.js -->
-            <g id="demoArrowsLayer"></g>
-            <g id="demoPlayersLayer"></g>
-            <g id="demoBallLayer"></g>
-          </svg>
-        </div>
-
-        <div class="demo-prompt">
-          <div class="demo-prompt-title" id="demoPromptTitle">6-on-5 Powerplay (4-2): Tap the open teammate!</div>
-          <div class="demo-prompt-sub" id="demoPromptSub">Ball is at Left Flat (#4). Watch X5 crash hard to the strong post. Tap any white cap to make the read.</div>
-          <div class="demo-feedback" id="demoFeedback"></div>
-        </div>
-
-        <div class="demo-foot">
-          <span class="demo-xp" id="demoXp">TRY IT RIGHT NOW: TAP A WHITE CAP</span>
-          <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-ghost btn-sm" id="demoReplayBtn">Replay Shift</button>
-            <button type="button" class="btn btn-primary btn-sm" id="demoNextBtn">Next Read</button>
+        <div class="data-list">
+          <div class="data-row">
+            <span class="data-row-label">Interactive IQ Reads</span>
+            <span class="data-row-meta mono">250+ OFFENSE &amp; DEFENSE</span>
+          </div>
+          <div class="data-row">
+            <span class="data-row-label">Standard Playbook</span>
+            <span class="data-row-meta mono">61 ANIMATED SETS</span>
+          </div>
+          <div class="data-row">
+            <span class="data-row-label">Hybrid Auto-HD Film</span>
+            <span class="data-row-meta mono">SHARED TEAM VAULT</span>
           </div>
         </div>
-      </div>
-    </div>
-  </section>
 
-  <!-- KINETIC MARQUEE TICKER -->
-  <div class="marquee-bar" aria-hidden="true">
-    <div class="marquee-track">
-      <span class="marquee-item"><span class="marquee-dot"></span>250+ TACTICAL READS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>61 STANDARD PLAYBOOK PLAYS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>30-SECOND HD AI GAME FILM</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>GREASE-PEN TIMEOUT WHITEBOARD</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>TEAM LEADERBOARDS &amp; XP</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>4 WATER POLO SEASONS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>IPAD, IPHONE &amp; WEB</span>
-      <!-- Duplicate for seamless infinite loop -->
-      <span class="marquee-item"><span class="marquee-dot"></span>250+ TACTICAL READS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>61 STANDARD PLAYBOOK PLAYS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>30-SECOND HD AI GAME FILM</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>GREASE-PEN TIMEOUT WHITEBOARD</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>TEAM LEADERBOARDS &amp; XP</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>4 WATER POLO SEASONS</span>
-      <span class="marquee-item"><span class="marquee-dot"></span>IPAD, IPHONE &amp; WEB</span>
-    </div>
-  </div>
-
-  <!-- ANIMATED STATS COUNTER BAR -->
-  <section class="band" style="padding:56px 0;">
-    <div class="container">
-      <div class="stats-grid">
-        <div class="stat-card reveal">
-          <div class="stat-num" data-count="250" data-suffix="+">250+</div>
-          <div class="stat-lbl">Interactive Game-Speed IQ Reads</div>
-        </div>
-        <div class="stat-card reveal">
-          <div class="stat-num" data-count="61" data-suffix="">61</div>
-          <div class="stat-lbl">Pre-Loaded Standard Water Polo Plays</div>
-        </div>
-        <div class="stat-card reveal">
-          <div class="stat-num" data-count="30" data-suffix="s">30s</div>
-          <div class="stat-lbl">Hybrid Auto-HD Game Film Recognition</div>
-        </div>
-        <div class="stat-card reveal">
-          <div class="stat-num" data-count="4" data-suffix="">4</div>
-          <div class="stat-lbl">Seasonal Passes (Fall · Winter · Spring · JO)</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- INTERACTIVE ROLE SWITCHER: PLAYERS & PARENTS VS. COACHES & CLUBS -->
-  <section class="band band-alt" id="how-it-works">
-    <div class="container">
-      <div class="section-head reveal">
-        <div class="section-kicker">Built for Both Sides of the Pool Deck</div>
-        <h2 class="section-title">One platform. Two tailored experiences.</h2>
-        <p class="section-sub">Switch below to see how athletes sharpen their decision speed, and how coaches turn raw game film and timeout sketches into team mastery at every level.</p>
-        <div class="role-tabs" role="tablist" aria-label="Role view switcher">
-          <button type="button" class="role-tab active" data-role="athlete" role="tab" aria-selected="true">For Players &amp; Parents</button>
-          <button type="button" class="role-tab" data-role="coach" role="tab" aria-selected="false">For Coaches &amp; Clubs</button>
-        </div>
-      </div>
-
-      <div class="role-stage reveal" id="roleStage">
-        <div class="role-list" id="roleList"></div>
-        <div class="visual-panel" id="roleVisual"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3-PILLAR DEEP DIVE FEATURES -->
-  <section class="band" id="features">
-    <div class="container">
-      <div class="section-head reveal">
-        <div class="section-kicker">What Makes goWaterPolo IQ Different</div>
-        <h2 class="section-title">Every tactical rep your team needs, built for the pool deck.</h2>
-        <p class="section-sub">Designed from the ground up for touchscreens, iPads, and phones. Fast enough for a 60-second timeout, deep enough for NCAA, international, and pro film study.</p>
-      </div>
-
-      <div class="pillars-grid">
-        <article class="pillar-card reveal">
-          <span class="pillar-tag">AI Game Film Sync</span>
-          <h3>YouTube Game to 4-Quarter Tactical Timeline</h3>
-          <p>Search any water polo match on YouTube or paste your team's game recording. Our 2-pass Gemini engine logs goals, 6-on-5s, exclusions drawn, and 5m penalty buildups, then auto-upgrades key plays to 30-second HD.</p>
-          <div class="pillar-mini">Shared Film Library: once a game is analyzed, every player on your team loads it instantly at zero extra AI cost.</div>
-        </article>
-
-        <article class="pillar-card reveal">
-          <span class="pillar-tag">Playbook &amp; Zone Lab</span>
-          <h3>61 Standard Plays + Interactive Zone Blocking</h3>
-          <p>Browse 6-on-6, 6-on-5, 5-on-6, 7-on-6, 5-on-5, and Timeout plays with step-by-step animations, cap spotlights, player notes, and a live Team Zone-Blocking Lab (M-Drop, 2-4 Drop, 3-Drop, Gapping).</p>
-          <div class="pillar-mini">Coaches save any film play or whiteboard sketch directly into their Team Playbook with their own team call names.</div>
-        </article>
-
-        <article class="pillar-card reveal">
-          <span class="pillar-tag">Pool-Deck Whiteboard</span>
-          <h3>Grease-Pen Timeout Board to Animated Play</h3>
-          <p>Need to draw a play during a 60-second timeout? Tap a 1-click setup (6-on-5, 6-on-6, Press), sketch with wet-erase markers on your iPad, and let AI convert your drawing into a crisp animated play with your actual roster cap numbers.</p>
-          <div class="pillar-mini">Smart Roster Tags automatically place player names &amp; cap numbers without overlapping defenders or pool walls.</div>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <!-- INTERACTIVE PRICING (MONTHLY / 3-MO SEASON PASS / ANNUAL) -->
-  <section class="band band-alt" id="pricing">
-    <div class="container">
-      <div class="section-head reveal">
-        <div class="section-kicker">Simple, Water-Polo-Native Pricing</div>
-        <h2 class="section-title">Pay monthly, by the 3-month season, or annually.</h2>
-        <p class="section-sub">Built around the 4 USA Water Polo club &amp; high school seasons. Start free, join with your coach's team code, or unlock your entire club.</p>
-
-        <div class="billing-toggle-wrap">
-          <div class="billing-toggle" role="tablist" aria-label="Billing period">
-            <button type="button" class="billing-btn" data-billing="monthly">Monthly</button>
-            <button type="button" class="billing-btn active" data-billing="season">
-              Season Pass (3 Mos) <span class="save-chip">SAVE ~10%</span>
-            </button>
-            <button type="button" class="billing-btn" data-billing="annual">
-              Annual <span class="save-chip">2 MOS FREE</span>
-            </button>
-          </div>
-          <div class="season-note" id="seasonNote">Fits Fall (Sep–Nov) · Winter (Dec–Feb) · Spring (Mar–May) · Summer JO (Jun–Aug)</div>
-        </div>
-      </div>
-
-      <div class="pricing-grid reveal" id="pricingGrid"></div>
-    </div>
-  </section>
-
-  <!-- ABOUT US -->
-  <section class="band" id="about">
-    <div class="container">
-      <div class="about-grid">
-        <div class="about-card reveal">
-          <div class="section-kicker">About Us</div>
-          <h2 class="about-quote" style="margin-bottom:14px;">Founded by Brandon Grusd</h2>
-          <p style="color:#8cd8ff;font-size:14px;font-weight:800;letter-spacing:0.02em;margin:0 0 18px;">
-            Former Stanford Water Polo Player · Water Polo Father · Lifelong Student of the Game
-          </p>
-          <p style="color:var(--muted);font-size:15px;line-height:1.7;margin:0 0 16px;">
-            I grew up in the pool, played collegiately at Stanford, and now spend my weekends on deck watching my son compete. Across every level of water polo, the biggest separator is rarely who swims the fastest. It is who sees the game one beat ahead.
-          </p>
-          <p style="color:var(--muted);font-size:15px;line-height:1.7;margin:0 0 16px;">
-            Building real water polo IQ has always been hard to scale. Coaches are juggling wet whiteboards during timeouts and hours of unclipped game video, while players rarely get structured reps reading defenses outside of live scrimmages.
-          </p>
-          <p style="color:var(--muted);font-size:15px;line-height:1.7;margin:0;">
-            goWaterPolo IQ was built to close that gap for the entire sport: youth and club teams, high school programs, college rosters, international squads, and professional leagues.
-          </p>
-        </div>
-
-        <div class="about-pillars reveal">
-          <div class="about-video-card">
-            <video class="about-video" autoplay muted loop playsinline poster="/about-teammates-poster.jpg" preload="metadata">
-              <source src="/about-teammates.mp4" type="video/mp4" />
-            </video>
-            <div class="about-video-caption">
-              <span class="pulse-dot"></span>
-              Built for every level: Club, High School, College, International &amp; Pro
-            </div>
-          </div>
-          <div class="about-point">
-            <h4>Stanford-Level Tactical Standards</h4>
-            <p>Standard cap numbering, real 4-2 and 3-3 man-up reads, exclusion-drawn tracking, zone-blocking mechanics, and 5m penalty buildup analysis built specifically for water polo.</p>
-          </div>
-          <div class="about-point">
-            <h4>From Youth Deck to Pro Film Room</h4>
-            <p>Approachable and engaging for developing athletes on an iPad or phone, while giving high school, collegiate, international, and pro coaches fast AI film breakdown and custom playbooks.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- FINAL CTA BANNER -->
-  <section class="band" style="padding-top:16px;">
-    <div class="container">
-      <div class="cta-banner reveal">
-        <h2>Ready to raise your team's Water Polo IQ?</h2>
-        <p>Start training free in 30 seconds, join your coach's roster with a 6-character team code, or set up your club for the upcoming season.</p>
-        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
-          <a href="/app" class="btn btn-primary btn-lg">Launch goWaterPolo IQ</a>
-          <button type="button" class="btn btn-gold btn-lg" id="footerJoinBtn">Join With Team Code</button>
+        <div style="margin-top:28px;display:flex;flex-wrap:wrap;gap:12px;">
+          <a href="/pricing" class="btn btn-solid">View Pricing</a>
+          <a href="/about" class="btn btn-outline">Our Story</a>
         </div>
       </div>
     </div>
   </section>
 
   <!-- FOOTER -->
-  <footer class="footer">
-    <div class="container">
-      <div class="footer-inner">
-        <a href="#top" class="brand">
-          <img src="/logo.png" alt="goWaterPolo IQ logo" />
-          <span>goWaterPolo <span class="brand-iq">IQ</span></span>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <a href="/" class="brand-link">
+          <img src="/logo.png" alt="goWaterPolo IQ" />
+          <span>goWaterPolo <span class="brand-tag">IQ</span></span>
         </a>
-        <div class="footer-links">
-          <a href="#how-it-works">How It Works</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#about">About Us</a>
-          <button type="button" data-legal="privacy">Privacy Policy</button>
-          <button type="button" data-legal="terms">Terms of Service</button>
-          <button type="button" data-legal="contact">Contact &amp; Club Beta</button>
+        <div class="footer-nav">
+          <a href="/platform">Platform</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/about">About</a>
+          <button type="button" data-legal="privacy">Privacy</button>
+          <button type="button" data-legal="terms">Terms</button>
+          <button type="button" data-legal="contact">Contact</button>
         </div>
       </div>
-      <div class="footer-copy">
-        <span>&copy; <span id="yearNow">2026</span> goWaterPolo IQ. All rights reserved.</span>
-        <span>iq.gowaterpolo.com · Built for iPad, iPhone &amp; Web</span>
+      <div class="footer-bottom mono">
+        <span>&copy; 2026 goWaterPolo IQ</span>
+        <span>iq.gowaterpolo.com / iPad, iPhone &amp; Web</span>
       </div>
     </div>
   </footer>
 
-  <!-- TEAM JOIN CODE MODAL -->
-  <div class="modal-backdrop" id="joinModal" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle">
-    <div class="modal-box">
-      <div class="modal-head">
-        <h3 id="joinModalTitle">Join Your Team Roster</h3>
-        <button type="button" class="modal-close" data-close-modal="joinModal" aria-label="Close">&times;</button>
+  <!-- TEAM CODE MODAL -->
+  <div class="modal-bg" id="joinModal" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-top">
+        <h3 style="font-size:28px;">JOIN YOUR TEAM</h3>
+        <button type="button" class="modal-x" data-close-modal="joinModal" aria-label="Close">&times;</button>
       </div>
       <p style="margin:0;color:var(--muted);font-size:14px;line-height:1.5;">
-        Enter the 6-character Team Code from your coach (for example, <strong style="color:var(--cyan);">LJU-14N</strong>) to jump straight into your team's playbook, film, and leaderboard.
+        Enter the 6-character Team Code from your coach to open your roster, playbook, and film room.
       </p>
       <form id="joinCodeForm">
-        <input type="text" id="joinCodeInput" class="code-input" placeholder="LJU-14N" maxlength="12" autocomplete="off" required />
-        <button type="submit" class="btn btn-primary" style="width:100%;">Continue to Team Onboarding</button>
+        <input type="text" id="joinCodeInput" class="code-field" placeholder="LJU-14N" maxlength="12" autocomplete="off" required />
+        <button type="submit" class="btn btn-cyan" style="width:100%;">Continue</button>
       </form>
     </div>
   </div>
 
   <!-- LEGAL / CONTACT MODAL -->
-  <div class="modal-backdrop" id="legalModal" role="dialog" aria-modal="true" aria-labelledby="legalModalTitle">
-    <div class="modal-box" style="max-width:560px;">
-      <div class="modal-head">
-        <h3 id="legalModalTitle">Information</h3>
-        <button type="button" class="modal-close" data-close-modal="legalModal" aria-label="Close">&times;</button>
+  <div class="modal-bg" id="legalModal" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-top">
+        <h3 id="legalTitle" style="font-size:28px;">INFO</h3>
+        <button type="button" class="modal-x" data-close-modal="legalModal" aria-label="Close">&times;</button>
       </div>
-      <div id="legalModalBody" style="color:var(--muted);font-size:14px;line-height:1.65;max-height:60vh;overflow:auto;"></div>
+      <div id="legalBody" style="color:var(--muted);font-size:14px;line-height:1.65;"></div>
     </div>
   </div>
 
-  <script src="/landing.js"></script>
+  <script src="/site.js"></script>
 </body>
 </html>

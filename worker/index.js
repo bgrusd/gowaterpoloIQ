@@ -122,16 +122,24 @@ export default {
       return jsonRes(review);
     }
 
-    // Serve static landing page (/) and web app (/app) via Cloudflare Assets
+    // Serve static multi-page editorial site (/, /platform, /pricing, /about) & app (/app)
     if (env.ASSETS) {
       if (p === "/" && url.searchParams.get("join")) {
         return Response.redirect(new URL(`/app${url.search}`, url.origin).toString(), 302);
       }
-      if (p === "/") {
-        return env.ASSETS.fetch(new Request(new URL("/landing.html", url.origin), request));
-      }
-      if (p === "/app" || p === "/app/") {
-        return env.ASSETS.fetch(new Request(new URL("/index.html", url.origin), request));
+      const routeMap = {
+        "/": "/landing.html",
+        "/platform": "/platform.html",
+        "/platform/": "/platform.html",
+        "/pricing": "/pricing.html",
+        "/pricing/": "/pricing.html",
+        "/about": "/about.html",
+        "/about/": "/about.html",
+        "/app": "/index.html",
+        "/app/": "/index.html"
+      };
+      if (routeMap[p]) {
+        return env.ASSETS.fetch(new Request(new URL(routeMap[p], url.origin), request));
       }
       return env.ASSETS.fetch(request);
     }
