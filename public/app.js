@@ -1440,36 +1440,136 @@
     }
   }
 
+  let filmAnimRaf = null;
+
   function renderFilmBoard() {
     const c = $("filmBoardCanvas");
     if (!c) return;
+    if (filmAnimRaf) { cancelAnimationFrame(filmAnimRaf); filmAnimRaf = null; }
     const kf = app.film.timeline?.keyframes?.[app.film.activeIdx];
     const ctx = c.getContext("2d");
-    const { w, h, dpr } = sizeCanvas(c, 0.62);
+    const { w, h, dpr } = sizeCanvas(c, 0.68);
     const pal = getPoolPalette();
-    const geom = drawPoolBase(ctx, w, h, dpr, pal);
-    if (!kf) return;
-    ctx.save(); ctx.scale(dpr, dpr);
-    const capR = 13;
-    // Draw clean animated-whiteboard pass/drive/shot arrows when HD sequence is present
-    (kf.actions || []).forEach(a => {
-      if (!a.points || a.points.length < 2) return;
-      const p0 = a.points[0], p1 = a.points[a.points.length - 1];
-      const col = a.kind === "shot" ? "#00e676" : a.kind === "pass" ? "#facc15" : "#00d4ff";
-      drawArrow(ctx, geom.toX(p0.x), geom.toY(p0.y), geom.toX(p1.x), geom.toY(p1.y), col, a.kind !== "move");
-    });
-    (kf.defense || []).forEach(p => {
-      ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
-      ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
-    });
-    (kf.offense || []).forEach(p => {
-      ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
-      ctx.fillStyle = pal.offFill; ctx.fill(); ctx.strokeStyle = p.id === kf.ballHolder ? "#facc15" : pal.offStroke; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.fillStyle = pal.offText; ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
-    });
-    ctx.restore();
+    if (!kf) {
+      drawPoolBase(ctx, w, h, dpr, pal);
+      return;
+    }
+
+    // Build beat-by-beat animated steps from HD actions (or a live formation shift fallback while HD upgrades)
+    const rawActions = Array.isArray(kf.actions) ? kf.actions.filter(a => a.points && a.points.length >= 2) : [];
+    const beats = [...new Set(rawActions.map(a => Number(a.beat || 1)))].sort((a, b) => a - b);
+    const beatMs = 1350;
+    const totalBeats = Math.max(1, beats.length);
+    const loopMs = totalBeats * beatMs + 900;
+    const startedAt = performance.now();
+
+    function drawFrame(now) {
+      const elapsed = (now - startedAt) % loopMs;
+      const geom = drawPoolBase(ctx, w, h, dpr, pal);
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const capR = 13;
+
+      // Clone base positions so player drives animate smoothly
+      const offMap = {};
+      (kf.offense || []).forEach(p => { offMap[p.id] = { ...p }; });
+      const defList = (kf.defense || []).map(p => ({ ...p }));
+
+      const curBeatIdx = Math.min(totalBeats - 1, Math.floor(elapsed / beatMs));
+      const curBeatNum = beats[curBeatIdx] || 1;
+      const beatProg = Math.min(1, (elapsed - curBeatIdx * beatMs) / (beatMs * 0.82));
+      const ease = 1 - Math.pow(1 - beatProg, 3);
+
+      // Apply completed & active player moves
+      rawActions.forEach(a => {
+        const b = Number(a.beat || 1);
+        if (a.kind === "move" && offMap[a.actorId]) {
+          const p0 = a.points[0], p1 = a.points[a.points.length - 1];
+          if (b < curBeatNum) {
+            offMap[a.actorId].x = p1.x; offMap[a.actorId].y = p1.y;
+          } else if (b === curBeatNum) {
+            offMap[a.actorId].x = p0.x + (p1.x - p0.x) * ease;
+            offMap[a.actorId].y = p0.y + (p1.y - p0.y) * ease;
+          }
+        }
+      });
+
+      // Draw faint completed arrows + bright active beat arrows
+      let ballPos = null;
+      const holder = offMap[kf.ballHolder] || Object.values(offMap)[0];
+      if (holder) ballPos = { x: holder.x + 2.6, y: holder.y - 2.2 };
+
+      rawActions.forEach(a => {
+        const b = Number(a.beat || 1);
+        const p0 = a.points[0], p1 = a.points[a.points.length - 1];
+        const col = a.kind === "shot" ? "#22c55e" : a.kind === "pass" ? "#facc15" : "#00d4ff";
+        if (b < curBeatNum) {
+          ctx.globalAlpha = 0.25;
+          drawArrow(ctx, geom.toX(p0.x), geom.toY(p0.y), geom.toX(p1.x), geom.toY(p1.y), col, a.kind !== "move");
+          ctx.globalAlpha = 1;
+          if (a.kind === "pass" || a.kind === "shot") ballPos = { x: p1.x, y: p1.y };
+        } else if (b === curBeatNum) {
+          const cx = p0.x + (p1.x - p0.x) * ease;
+          const cy = p0.y + (p1.y - p0.y) * ease;
+          drawArrow(ctx, geom.toX(p0.x), geom.toY(p0.y), geom.toX(cx), geom.toY(cy), col, a.kind !== "move");
+          if (a.kind === "pass" || a.kind === "shot") {
+            const arcLift = (a.passType === "lob" || a.passType === "skip") ? Math.sin(ease * Math.PI) * 5.5 : Math.sin(ease * Math.PI) * 1.8;
+            ballPos = { x: cx, y: cy - arcLift };
+          }
+        }
+      });
+
+      // Draw Goalkeeper
+      ctx.beginPath(); ctx.arc(geom.toX(50), geom.toY(10.5), capR - 1, 0, Math.PI * 2);
+      ctx.fillStyle = "#ef4444"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "900 10px Nunito, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("GK", geom.toX(50), geom.toY(10.5));
+
+      // Draw Defense
+      defList.forEach(p => {
+        ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
+        ctx.fillStyle = pal.defFill; ctx.fill(); ctx.strokeStyle = pal.defStroke; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "900 11px Nunito, sans-serif";
+        ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
+      });
+
+      // Draw Offense
+      Object.values(offMap).forEach(p => {
+        ctx.beginPath(); ctx.arc(geom.toX(p.x), geom.toY(p.y), capR, 0, Math.PI * 2);
+        ctx.fillStyle = pal.offFill; ctx.fill();
+        ctx.strokeStyle = p.id === kf.ballHolder ? "#facc15" : pal.offStroke;
+        ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = pal.offText; ctx.font = "900 12px Nunito, sans-serif";
+        ctx.fillText(p.num, geom.toX(p.x), geom.toY(p.y));
+      });
+
+      // Draw Animated Yellow Water Polo Ball
+      if (ballPos) {
+        const bx = geom.toX(ballPos.x), by = geom.toY(ballPos.y);
+        ctx.beginPath(); ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#facc15"; ctx.fill();
+        ctx.strokeStyle = "#1c1000"; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // Live Step HUD Pill on top-left of board
+      const hudText = rawActions.length
+        ? `STEP ${curBeatIdx + 1} / ${totalBeats} · LIVE 2D PLAY`
+        : kf._hdLoading
+          ? "UPGRADING TO 30S HD ANIMATION..."
+          : "FORMATION SNAPSHOT · CLICK 30S HD TO ANIMATE";
+      ctx.fillStyle = "rgba(4, 11, 22, 0.82)";
+      ctx.fillRect(10, 10, Math.min(w - 20, hudText.length * 6.8 + 20), 24);
+      ctx.fillStyle = rawActions.length ? "#00d4ff" : "#fbbf24";
+      ctx.font = "900 10px Nunito, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(hudText, 20, 22);
+
+      ctx.restore();
+      if (rawActions.length && !$("view-film")?.classList.contains("hidden")) {
+        filmAnimRaf = requestAnimationFrame(drawFrame);
+      }
+    }
+
+    filmAnimRaf = requestAnimationFrame(drawFrame);
   }
 
   // Embedded In-App YouTube Search

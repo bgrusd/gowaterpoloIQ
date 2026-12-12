@@ -635,6 +635,8 @@ function isNonActionPlay(kf) {
   const outcome = String(kf.outcome || "").toLowerCase();
   const isHighValue = /goal|penalty|exclusion|6-on-5|save|block|steal|counter|timeout/.test(outcome);
   const text = String(kf.callout || "").toLowerCase();
+  // Always drop broadcast slow-motion / instant replays (even if labeled Goal)
+  if (/\b(replay|slow[\s-]?mo|slow motion|instant replay|another angle|re-shown|shown again)\b/.test(text)) return true;
   const nonActionPattern = /\b(treading water|warm[\s-]?up|start of the match|before the sprint|opening sprint setup|players gather|waiting for (the )?whistle|halftime|between quarters|clock stopped|teams switch ends|dead water)\b/;
   if (nonActionPattern.test(text) && !isHighValue) return true;
   if (Number(kf.tSec || 0) <= 12 && !isHighValue && /start|begin|tread|line up|set up/.test(text)) return true;
@@ -685,6 +687,7 @@ CRITICAL GROUND-TRUTH RULE (DO NOT HALLUCINATE):
   3. EXCLUSION / 6-ON-5: A defender swims to the ejection corner/box OR offense visibly sets up 6-on-5 (4-2 or 3-3) around the 2m line. Log "Exclusion Drawn (6-on-5)" and/or "6-on-5 Goal" / "6-on-5 Stop".
   4. SAVE / COUNTER: Clear goalie block/save or breakaway counterattack with caps visibly separating down pool.
 - NEVER log generic filler like "opening possession battle" or "perimeter steal" unless you clearly see the turnover and transition.
+- NEVER LOG BROADCAST REPLAYS / SLOW-MOTION REPLAYS: On televised games, a goal is often re-shown in slow motion 10-45 seconds later. SKIP all slow-mo replays, alternate camera angles, and replay graphics — log ONLY the original LIVE play!
 - NEVER log pre-game treading water, warm-ups, halftime breaks, or dead-ball lulls.
 - ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. Otherwise use "Half-Court Defense".
 
