@@ -763,3 +763,18 @@ button, input, select, textarea {
   }
   .fpr-badge { display: none; }
 }
+
+.film-transport-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+.film-transport-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.film-counter-pill {
+  font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 900;
+  color: var(--primary); background: var(--bg); border: 1.5px solid var(--border);
+  padding: 6px 12px; border-radius: 10px;
+}
+.film-active-summary {
+  padding: 12px 14px; border-radius: 14px;
+  background: var(--bg); border: 1.5px solid var(--border);
+}

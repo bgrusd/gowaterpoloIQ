@@ -1555,8 +1555,8 @@
       const hudText = rawActions.length
         ? `STEP ${curBeatIdx + 1} / ${totalBeats} · LIVE 2D PLAY`
         : kf._hdLoading
-          ? "UPGRADING TO 30S HD ANIMATION..."
-          : "FORMATION SNAPSHOT · CLICK 30S HD TO ANIMATE";
+          ? "ANIMATING 2D PLAY..."
+          : "FORMATION SNAPSHOT";
       ctx.fillStyle = "rgba(4, 11, 22, 0.82)";
       ctx.fillRect(10, 10, Math.min(w - 20, hudText.length * 6.8 + 20), 24);
       ctx.fillStyle = rawActions.length ? "#00d4ff" : "#fbbf24";
@@ -1619,7 +1619,7 @@
       const j = await r.json();
       const games = j.games || [];
       if (!games.length) return;
-      if ($("filmToggleLibraryBtn")) $("filmToggleLibraryBtn").textContent = `Shared Library (${games.length})`;
+      if ($("filmToggleLibraryBtn")) $("filmToggleLibraryBtn").textContent = `Game Library (${games.length})`;
       // Show library automatically when no film is open yet
       if (!app.film.timeline) $("filmSharedWrap")?.classList.remove("hidden");
       $("filmSharedShelf").innerHTML = games.map(g => `
@@ -1627,7 +1627,7 @@
           <img src="https://i.ytimg.com/vi/${esc(g.videoId)}/mqdefault.jpg" alt="" class="film-lib-thumb" />
           <div class="film-lib-info">
             <div class="film-lib-title">${esc(g.title)}</div>
-            <div class="film-lib-meta">${g.keyframeCount} plays · Instant Load</div>
+            <div class="film-lib-meta">${g.keyframeCount} plays</div>
           </div>
         </button>
       `).join("");
@@ -1650,6 +1650,9 @@
     if (!kfs?.length) return;
     const nextIdx = Math.min(kfs.length - 1, app.film.activeIdx + 1);
     selectFilmKeyframe(nextIdx);
+  });
+  $("filmReplay2dBtn")?.addEventListener("click", () => {
+    renderFilmBoard();
   });
 
   function selectFilmKeyframe(idx) {
@@ -1713,12 +1716,12 @@
       });
 
     const cur = data.keyframes[app.film.activeIdx];
+    if ($("filmCounterLabel")) $("filmCounterLabel").textContent = `${app.film.activeIdx + 1} / ${data.keyframes.length}`;
     if (cur) {
       const m = Math.floor(cur.tSec / 60), s = String(Math.floor(cur.tSec % 60)).padStart(2, "0");
       const qTag = cur.quarter ? `${cur.quarter} · ` : "";
       const oTag = cur.outcome ? ` · ${cur.outcome}` : "";
-      const hdTag = cur.hdVerified ? " · HD Verified" : cur._hdLoading ? " · Upgrading to 30s HD..." : "";
-      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${qTag}${m}:${s} · ${cur.formation || "Half-Court"}${oTag}${hdTag}`;
+      if ($("filmCalloutMeta")) $("filmCalloutMeta").textContent = `${qTag}${m}:${s} · ${cur.formation || "Half-Court"}${oTag}`;
       $("filmCalloutText").textContent = cur.callout || "";
     }
 
@@ -1853,7 +1856,7 @@
       app.film.timeline = data;
       app.film.activeIdx = 0;
       $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(data.keyframes?.[0]?.tSec || 0)}&rel=0&playsinline=1`;
-      const cacheBadge = data.cached ? `Loaded instantly from Shared Film Repository (0 AI tokens used!) — ` : `Freshly extracted with ${data.modelUsed || "Gemini"} & saved to Shared Film Repository — `;
+      const cacheBadge = "";
       $("filmStatusMsg").textContent = data.note || `${cacheBadge}${data.keyframes.length} searchable plays from "${data.title}".`;
       $("filmCalloutBox").classList.remove("hidden");
       if ($("filmPlaySearch")) $("filmPlaySearch").value = "";
