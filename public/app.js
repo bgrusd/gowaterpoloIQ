@@ -1704,7 +1704,17 @@
       shelf.innerHTML = `<div style="padding:20px;color:var(--muted);font-size:14px;font-weight:700;">No saved games match "${esc(q)}". Hit Go to search YouTube.</div>`;
       return;
     }
-    shelf.innerHTML = games.map(g => `
+    const shortForm = (f) => {
+      const s = String(f || "");
+      if (/6-on-5/i.test(s)) return "6-on-5";
+      if (/6-on-6/i.test(s)) return "6-on-6";
+      if (/transition|counter/i.test(s)) return "Counter";
+      if (/7-on-6/i.test(s)) return "7-on-6";
+      return s;
+    };
+    shelf.innerHTML = games.map(g => {
+      const tags = [...new Set((g.formations || []).map(shortForm).filter(Boolean))].slice(0, 3);
+      return `
       <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="film-gallery-card">
         <div class="film-gallery-thumb-wrap">
           <img src="https://i.ytimg.com/vi/${esc(g.videoId)}/mqdefault.jpg" alt="" />
@@ -1712,10 +1722,11 @@
         </div>
         <div class="film-gallery-body">
           <div class="film-gallery-title">${esc(g.title)}</div>
-          <div class="film-gallery-sub">${esc((g.formations || []).slice(0, 3).join(" · ") || "Watch & Breakdown")}</div>
+          <div class="film-gallery-sub">${esc(tags.join(" · ") || "Watch & Breakdown")}</div>
         </div>
       </button>
-    `).join("");
+    `;
+    }).join("");
     shelf.querySelectorAll("[data-shared-yt]").forEach(btn => btn.addEventListener("click", () => {
       $("filmUrlInput").value = btn.getAttribute("data-shared-yt");
       $("analyzeFilmBtn").click();
