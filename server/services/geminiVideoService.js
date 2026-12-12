@@ -674,18 +674,21 @@ export async function extractTacticalGameTimeline(video, options = {}) {
 
   async function extractSingleWindow({ label, quarterTag, focusInstructions, count, startOffset, endOffset }) {
     const prompt = `
-You are an Olympic water polo video analyst logging EVERY key play in "${video.title}".
+You are an Olympic water polo video analyst logging ONLY VISUALLY CONFIRMED key plays in "${video.title}".
 SCOPE: ${focusInstructions}
 
-Output ${count} chronological key plays in this clip (sorted by ascending "tSec" in seconds from the start of the full video; NEVER exceed the actual video end time).
-PRIORITIZE:
-1. EVERY goal scored in this clip. IMPORTANT FOR 5m PENALTIES: Do NOT log the static penalty shot itself — instead rewind to the START of the live possession (often 15-28 seconds BEFORE the penalty shot, since clearing out after the whistle takes 10-15s) that DREW the 5m penalty (e.g., 2m center seal, inside-water drive, or counterattack foul), label outcome "5m Penalty Drawn -> Goal" (or "Save"), and explain HOW offense drew the penalty and what defense did wrong!
-2. EVERY 6-on-5 man-up / power play (both goals AND stops) — AND whenever visible, also log the play that DREW the exclusion (label outcome "Exclusion Drawn (6-on-5)" and note whether it came from 2m center seal/bad hole-D positioning, inside-water drive, or counterattack foul!)
-3. Key goalie saves/blocks, steals, counterattacks, and timeout specials
+CRITICAL GROUND-TRUTH RULE (DO NOT HALLUCINATE):
+- NEVER invent, guess, or pad plays to hit a number. If you can only visually confirm 3 plays in this window, return ONLY 3 plays.
+- ONLY log a play when you see concrete visual evidence in the frames:
+  1. GOAL: Ball enters cage AND/OR teams swim back to half-pool for a center restart / scoreboard increments.
+  2. 5m PENALTY DRAWN: Players clear outside 5m for a penalty shot -> rewind 15-28s BEFORE the penalty shot to the live play that drew the foul, label "5m Penalty Drawn -> Goal" (or "Save").
+  3. EXCLUSION / 6-ON-5: A defender swims to the ejection corner/box OR offense visibly sets up 6-on-5 (4-2 or 3-3) around the 2m line. Log "Exclusion Drawn (6-on-5)" and/or "6-on-5 Goal" / "6-on-5 Stop".
+  4. SAVE / COUNTER: Clear goalie block/save or breakaway counterattack with caps visibly separating down pool.
+- NEVER log generic filler like "opening possession battle" or "perimeter steal" unless you clearly see the turnover and transition.
+- NEVER log pre-game treading water, warm-ups, halftime breaks, or dead-ball lulls.
+- ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. Otherwise use "Half-Court Defense".
 
-SILENT / POOLSIDE CAMERA RULE: If there is NO play-by-play commentary or scoreboard overlay, watch the pool action closely from the opening sprint onward — do NOT under-report Q1 or Q2 possessions just because there is no audio commentary. Look for visual cues: whistle/arm-up exclusions, players swimming to the ejection box, ball hitting the net, goalie blocks, and rapid counter transitions.
-NO NON-ACTION FRAMES: NEVER log pre-game treading water (e.g. 0:01), warm-ups, halftime breaks, or dead-ball lulls. Every entry MUST be an actual live possession, shot, exclusion drawn, penalty drawn, save, or steal.
-ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. If the camera angle is wide or unclear, use "Half-Court Defense" instead of guessing.
+Output up to ${count} (ONLY confirmed!) chronological key plays sorted by ascending "tSec" in seconds from the start of the full video (NEVER exceed video end time).
 
 Return STRICT COMPACT JSON (no markdown fences):
 {
@@ -693,11 +696,11 @@ Return STRICT COMPACT JSON (no markdown fences):
     {
       "tSec": 287,
       "quarter": "${quarterTag || "Q1"}",
-      "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special | Key Play",
+      "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special",
       "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
       "defenseScheme": "Half-Court Defense | Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Transition Recovery",
       "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-      "callout": "1 concise tactical sentence naming players/teams if visible and what happened."
+      "callout": "1 concise, specific sentence stating cap color (white/dark) and the exact visual event you observed."
     }
   ]
 }
@@ -706,7 +709,7 @@ Return STRICT COMPACT JSON (no markdown fences):
     const videoPart = {
       fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
       videoMetadata: {
-        fps: 0.25,
+        fps: 0.5,
         ...(startOffset ? { startOffset } : {}),
         ...(endOffset ? { endOffset } : {})
       }
@@ -775,7 +778,7 @@ Return STRICT COMPACT JSON (no markdown fences):
           count: 14,
           startOffset: `${s}s`,
           endOffset: `${e}s`,
-          focusInstructions: `Log 10 to 14 real live plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Default quarter label for this window is ${qTags[Math.min(i, 3)]} unless a visible scoreboard clearly shows another quarter.`
+          focusInstructions: `Log ONLY visually confirmed plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Do NOT invent plays to fill a quota. Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Default quarter label for this window is ${qTags[Math.min(i, 3)]} unless a visible scoreboard clearly shows another quarter.`
         };
       });
       const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));

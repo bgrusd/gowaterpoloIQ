@@ -1505,23 +1505,81 @@
   $("filmYtSearchBtn")?.addEventListener("click", runFilmYtSearch);
   $("filmYtSearchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFilmYtSearch(); } });
 
+  $("filmToggleLibraryBtn")?.addEventListener("click", () => {
+    $("filmSharedWrap")?.classList.toggle("hidden");
+  });
+  $("filmYtSearchToggleBtn")?.addEventListener("click", () => {
+    $("filmYtSearchPanel")?.classList.toggle("hidden");
+    if (!$("filmYtSearchPanel")?.classList.contains("hidden")) $("filmYtSearchInput")?.focus();
+  });
+
   async function loadSharedFilmLibrary() {
     try {
       const r = await fetch("/api/ai/film-library");
       const j = await r.json();
       const games = j.games || [];
       if (!games.length) return;
-      $("filmSharedWrap")?.classList.remove("hidden");
+      if ($("filmToggleLibraryBtn")) $("filmToggleLibraryBtn").textContent = `Shared Library (${games.length})`;
+      // Show library automatically when no film is open yet
+      if (!app.film.timeline) $("filmSharedWrap")?.classList.remove("hidden");
       $("filmSharedShelf").innerHTML = games.map(g => `
-        <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="btn-3d sm ghost" style="max-width:320px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          ${esc(g.title)} (${g.keyframeCount} plays)
+        <button type="button" data-shared-yt="${esc(g.youtubeUrl)}" class="film-lib-card">
+          <img src="https://i.ytimg.com/vi/${esc(g.videoId)}/mqdefault.jpg" alt="" class="film-lib-thumb" />
+          <div class="film-lib-info">
+            <div class="film-lib-title">${esc(g.title)}</div>
+            <div class="film-lib-meta">${g.keyframeCount} plays · Instant Load</div>
+          </div>
         </button>
       `).join("");
       $("filmSharedShelf").querySelectorAll("[data-shared-yt]").forEach(btn => btn.addEventListener("click", () => {
         $("filmUrlInput").value = btn.getAttribute("data-shared-yt");
+        $("filmSharedWrap")?.classList.add("hidden");
         $("analyzeFilmBtn").click();
       }));
     } catch (_) {}
+  }
+
+  $("filmPrevPlayBtn")?.addEventListener("click", () => {
+    const kfs = app.film.timeline?.keyframes;
+    if (!kfs?.length) return;
+    const nextIdx = Math.max(0, app.film.activeIdx - 1);
+    selectFilmKeyframe(nextIdx);
+  });
+  $("filmNextPlayBtn")?.addEventListener("click", () => {
+    const kfs = app.film.timeline?.keyframes;
+    if (!kfs?.length) return;
+    const nextIdx = Math.min(kfs.length - 1, app.film.activeIdx + 1);
+    selectFilmKeyframe(nextIdx);
+  });
+
+  function selectFilmKeyframe(idx) {
+    const data = app.film.timeline;
+    if (!data?.keyframes?.[idx]) return;
+    app.film.activeIdx = idx;
+    const k = data.keyframes[idx];
+    $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
+    renderFilmMomentChips();
+    renderFilmBoard();
+    // Hybrid Auto-HD on click: seamlessly upgrade any non-HD play in background & cache forever
+    if (k && !k.hdVerified && !k._hdLoading && data.aiMode === "live-gemini") {
+      k._hdLoading = true;
+      renderFilmMomentChips();
+      fetch("/api/ai/deep-analyze-play", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ youtubeUrl: data.youtubeUrl, tSec: k.tSec, keyframeIdx: idx })
+      })
+        .then(r => r.ok ? r.json() : null)
+        .then(j => {
+          k._hdLoading = false;
+          if (j?.play && data.keyframes[idx]) {
+            data.keyframes[idx] = { ...data.keyframes[idx], ...j.play, hdVerified: true };
+            renderFilmMomentChips();
+            if (app.film.activeIdx === idx) renderFilmBoard();
+          }
+        })
+        .catch(() => { k._hdLoading = false; });
+    }
   }
 
   app.film.quarter = "all";
@@ -1564,39 +1622,27 @@
       $("filmCalloutText").textContent = cur.callout || "";
     }
 
-    $("filmMomentChips").innerHTML = matched.map(({ k, origIdx }) => `
-      <button type="button" data-kf="${origIdx}" class="btn-3d sm ${origIdx === app.film.activeIdx ? "primary" : "ghost"}">
-        ${k.quarter ? `${esc(k.quarter)} · ` : ""}${Math.floor(k.tSec / 60)}:${String(Math.floor(k.tSec % 60)).padStart(2, "0")} · ${esc(k.outcome || k.formation || "Play")}${k.hdVerified ? " · HD" : ""}
-      </button>
-    `).join("") || `<div style="color:var(--muted);font-size:14px;font-weight:700;">No plays match this filter.</div>`;
+    $("filmMomentChips").innerHTML = matched.map(({ k, origIdx }) => {
+      const m = Math.floor(k.tSec / 60), s = String(Math.floor(k.tSec % 60)).padStart(2, "0");
+      const active = origIdx === app.film.activeIdx;
+      const o = String(k.outcome || k.formation || "Play");
+      const isGoal = /goal/i.test(o);
+      const isPen = /penalty/i.test(o);
+      const isEx = /exclusion|6-on-5/i.test(o);
+      const badgeCls = isGoal ? "goal" : isPen ? "penalty" : isEx ? "excl" : "neutral";
+      return `
+        <button type="button" data-kf="${origIdx}" class="film-play-row ${active ? "active" : ""}">
+          <span class="fpr-time">${m}:${s}</span>
+          <span class="fpr-q">${esc(k.quarter || "Q1")}</span>
+          <span class="fpr-badge ${badgeCls}">${esc(o)}</span>
+          <span class="fpr-text">${esc(k.callout || k.formation || "")}</span>
+          ${k.hdVerified ? `<span class="fpr-hd">HD</span>` : ""}
+        </button>
+      `;
+    }).join("") || `<div style="padding:16px;color:var(--muted);font-size:14px;font-weight:700;text-align:center;">No plays match this filter.</div>`;
 
     $("filmMomentChips").querySelectorAll("[data-kf]").forEach(b => b.addEventListener("click", () => {
-      const idx = Number(b.getAttribute("data-kf"));
-      app.film.activeIdx = idx;
-      const k = data.keyframes[idx];
-      $("filmYtFrame").src = `https://www.youtube.com/embed/${data.videoId}?start=${Math.floor(k.tSec)}&autoplay=1&rel=0&playsinline=1`;
-      renderFilmMomentChips();
-      renderFilmBoard();
-      // Hybrid Auto-HD on click: seamlessly upgrade any non-HD play in background & cache forever
-      if (k && !k.hdVerified && !k._hdLoading && data.aiMode === "live-gemini") {
-        k._hdLoading = true;
-        renderFilmMomentChips();
-        fetch("/api/ai/deep-analyze-play", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ youtubeUrl: data.youtubeUrl, tSec: k.tSec, keyframeIdx: idx })
-        })
-          .then(r => r.ok ? r.json() : null)
-          .then(j => {
-            k._hdLoading = false;
-            if (j?.play && data.keyframes[idx]) {
-              data.keyframes[idx] = { ...data.keyframes[idx], ...j.play, hdVerified: true };
-              renderFilmMomentChips();
-              if (app.film.activeIdx === idx) renderFilmBoard();
-            }
-          })
-          .catch(() => { k._hdLoading = false; });
-      }
+      selectFilmKeyframe(Number(b.getAttribute("data-kf")));
     }));
   }
 
