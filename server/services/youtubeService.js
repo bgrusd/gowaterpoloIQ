@@ -154,10 +154,22 @@ export function buildWaterPoloScopedQuery(rawQuery) {
   return `water polo ${cleaned}`;
 }
 
-export function isStrictlyWaterPoloVideo(video) {
-  const hay = `${video.title || ""} ${video.channelTitle || ""} ${(video.tags || []).join(" ")}`;
+export function isStrictlyWaterPoloVideo(video, rawQuery = "") {
+  const hay = `${video.title || ""} ${video.channelTitle || ""} ${video.description || ""} ${(video.tags || []).join(" ")}`;
   if (NON_WATER_POLO_BLOCK_RE.test(hay)) return false;
-  return WATER_POLO_REQUIRED_RE.test(hay);
+  if (WATER_POLO_REQUIRED_RE.test(hay)) return true;
+
+  const stopWords = new Set(["water", "polo", "vs", "game", "full"]);
+  const queryTokens = String(rawQuery || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !stopWords.has(t));
+
+  if (queryTokens.length > 0) {
+    const hayLower = hay.toLowerCase();
+    return queryTokens.every((tok) => hayLower.includes(tok));
+  }
+  return false;
 }
 
 export function extractYouTubeVideoId(inputUrl) {
@@ -176,7 +188,240 @@ export function extractYouTubeVideoId(inputUrl) {
   return null;
 }
 
-async function searchYouTubePublicWaterPolo(scopedQuery, maxResults = 12) {
+export function extractYouTubePlaylistId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  const listMatch = raw.match(/[?&]list=([A-Za-z0-9_-]{10,})/);
+  if (listMatch) return listMatch[1];
+  try {
+    const u = new URL(raw);
+    const listParam = u.searchParams.get("list");
+    if (listParam && /^[A-Za-z0-9_-]{10,}$/.test(listParam)) return listParam;
+  } catch (_) {}
+  if (/^(PL|UU)[A-Za-z0-9_-]{10,}$/.test(raw)) return raw;
+  return null;
+}
+
+function decodeXmlEntities(str) {
+  return String(str || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .trim();
+}
+
+function extractYtInitialData(html) {
+  const idx = html.indexOf("ytInitialData");
+  if (idx === -1) return null;
+  const eqIdx = html.indexOf("=", idx);
+  if (eqIdx === -1) return null;
+  const start = html.indexOf("{", eqIdx);
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === "\\") {
+        escape = true;
+      } else if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, i + 1));
+        } catch (_) {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function parseYouTubePlaylistRss(xmlText) {
+  const firstEntryIdx = xmlText.indexOf("<entry>");
+  const headerXml = firstEntryIdx >= 0 ? xmlText.slice(0, firstEntryIdx) : xmlText;
+  const headerTitleMatch = headerXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const playlistTitle = headerTitleMatch ? decodeXmlEntities(headerTitleMatch[1]) : "";
+
+  const entries = [];
+  const entryRe = /<entry>([\s\S]*?)<\/entry>/gi;
+  let m;
+  while ((m = entryRe.exec(xmlText)) !== null) {
+    const block = m[1];
+    const vid = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i)?.[1] || "").trim();
+    if (!/^[A-Za-z0-9_-]{11}$/.test(vid)) continue;
+    const title = decodeXmlEntities(block.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "");
+    const publishedRaw = (block.match(/<published>([^<]+)<\/published>/i)?.[1] || "").trim();
+    const publishedMatch = publishedRaw.match(/^(\d{4}-\d{2}-\d{2})/);
+    const publishedAt = publishedMatch ? publishedMatch[1] : "";
+    const authorBlock = block.match(/<author>([\s\S]*?)<\/author>/i)?.[1] || "";
+    const channelTitle = decodeXmlEntities(authorBlock.match(/<name[^>]*>([\s\S]*?)<\/name>/i)?.[1] || "");
+    const description = decodeXmlEntities(block.match(/<media:description[^>]*>([\s\S]*?)<\/media:description>/i)?.[1] || "");
+    const thumb = (block.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i)?.[1] || "").trim();
+    entries.push({
+      videoId: vid,
+      youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
+      title: title || `Water Polo Video (${vid})`,
+      channelTitle: channelTitle || "YouTube",
+      publishedAt,
+      duration: "",
+      thumbnail: thumb || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      description
+    });
+  }
+  return { playlistTitle, entries };
+}
+
+function parseYouTubePlaylistHtml(html) {
+  const data = extractYtInitialData(html);
+  if (!data) return { playlistTitle: "", entries: [] };
+
+  const playlistTitle = String(
+    data.metadata?.playlistMetadataRenderer?.title ||
+    data.header?.playlistHeaderRenderer?.title?.simpleText ||
+    (data.header?.playlistHeaderRenderer?.title?.runs || []).map(r => r.text).join("") ||
+    ""
+  ).trim();
+
+  const seen = new Set();
+  const entries = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.playlistVideoRenderer && node.playlistVideoRenderer.videoId) {
+      const pvr = node.playlistVideoRenderer;
+      const vid = pvr.videoId;
+      if (!seen.has(vid) && /^[A-Za-z0-9_-]{11}$/.test(vid)) {
+        seen.add(vid);
+        const title = (pvr.title?.runs || []).map(x => x.text).join("").trim() || pvr.title?.simpleText || "";
+        const channelTitle = (pvr.shortBylineText?.runs || []).map(x => x.text).join("").trim() || "YouTube";
+        const duration = pvr.lengthText?.simpleText || (pvr.lengthText?.runs || []).map(x => x.text).join("").trim() || "";
+        const thumbs = pvr.thumbnail?.thumbnails || [];
+        const thumbUrl = thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        entries.push({
+          videoId: vid,
+          youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
+          title: title || `Water Polo Video (${vid})`,
+          channelTitle,
+          publishedAt: "",
+          duration,
+          thumbnail: thumbUrl,
+          description: ""
+        });
+      }
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+    } else {
+      for (const val of Object.values(node)) walk(val);
+    }
+  };
+  walk(data);
+  return { playlistTitle, entries };
+}
+
+export async function fetchYouTubePlaylistVideos(playlistUrlOrId, { maxResults = 50 } = {}) {
+  const playlistId = extractYouTubePlaylistId(playlistUrlOrId);
+  if (!playlistId) {
+    throw new Error("Could not extract a valid YouTube playlist ID (expected a URL with ?list=... or a PL.../UU... ID).");
+  }
+  const playlistUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`;
+  const rssUrl = `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`;
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9"
+  };
+
+  const [rssRes, htmlRes] = await Promise.allSettled([
+    fetch(rssUrl, { headers }).then(async (r) => {
+      if (!r.ok) throw new Error(`RSS HTTP ${r.status}`);
+      return parseYouTubePlaylistRss(await r.text());
+    }),
+    fetch(playlistUrl, { headers }).then(async (r) => {
+      if (!r.ok) throw new Error(`Playlist page HTTP ${r.status}`);
+      return parseYouTubePlaylistHtml(await r.text());
+    })
+  ]);
+
+  const rssData = rssRes.status === "fulfilled" ? rssRes.value : null;
+  const htmlData = htmlRes.status === "fulfilled" ? htmlRes.value : null;
+  if (!rssData && !htmlData) {
+    throw new Error("Could not load that YouTube playlist. Make sure the playlist is Public or Unlisted.");
+  }
+
+  const rssById = new Map();
+  for (const e of rssData?.entries || []) {
+    rssById.set(e.videoId, e);
+  }
+
+  const mergedMap = new Map();
+  // Start with HTML entries (captures >15 videos in playlist order) and enrich with RSS dates/descriptions
+  for (const e of htmlData?.entries || []) {
+    const rssHit = rssById.get(e.videoId);
+    mergedMap.set(e.videoId, {
+      videoId: e.videoId,
+      youtubeUrl: e.youtubeUrl,
+      title: rssHit?.title || e.title,
+      channelTitle: rssHit?.channelTitle || e.channelTitle || "YouTube",
+      publishedAt: rssHit?.publishedAt || e.publishedAt || "",
+      duration: e.duration || "",
+      thumbnail: rssHit?.thumbnail || e.thumbnail || `https://i.ytimg.com/vi/${e.videoId}/hqdefault.jpg`,
+      description: rssHit?.description || e.description || ""
+    });
+  }
+  // Include any RSS entries not present in HTML (or if HTML failed)
+  for (const e of rssData?.entries || []) {
+    if (!mergedMap.has(e.videoId)) {
+      mergedMap.set(e.videoId, e);
+    }
+  }
+
+  const filtered = [];
+  for (const item of mergedMap.values()) {
+    const hay = `${item.title || ""} ${item.channelTitle || ""} ${item.description || ""}`;
+    if (NON_WATER_POLO_BLOCK_RE.test(hay)) continue;
+    filtered.push(item);
+  }
+
+  // Sort newest-first when dates are present; undated items follow in playlist order
+  const withOrder = filtered.map((v, idx) => ({ v, idx }));
+  withOrder.sort((a, b) => {
+    const da = a.v.publishedAt || "";
+    const db = b.v.publishedAt || "";
+    if (da && db && da !== db) return db.localeCompare(da);
+    if (da && !db) return -1;
+    if (!da && db) return 1;
+    return a.idx - b.idx;
+  });
+
+  const title = htmlData?.playlistTitle || rssData?.playlistTitle || `YouTube Playlist (${playlistId})`;
+  const cap = Math.max(1, Math.min(200, Number(maxResults) || 50));
+
+  return {
+    playlistId,
+    playlistUrl,
+    title,
+    videos: withOrder.slice(0, cap).map(x => x.v)
+  };
+}
+
+async function searchYouTubePublicWaterPolo(scopedQuery, maxResults = 12, rawQuery = "") {
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(scopedQuery)}`;
   const res = await fetch(url, {
     headers: {
@@ -202,6 +447,7 @@ async function searchYouTubePublicWaterPolo(scopedQuery, maxResults = 12) {
         seen.add(vid);
         const title = (vr.title?.runs || []).map(x => x.text).join("").trim();
         const channelTitle = (vr.ownerText?.runs || vr.longBylineText?.runs || []).map(x => x.text).join("").trim() || "YouTube";
+        const description = (vr.detailedMetadataSnippets?.[0]?.snippetText?.runs || vr.descriptionSnippet?.runs || []).map(x => x.text).join("").trim();
         const duration = vr.lengthText?.simpleText || "Match Video";
         const publishedAt = vr.publishedTimeText?.simpleText || "";
         const viewCount = vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || "";
@@ -210,13 +456,14 @@ async function searchYouTubePublicWaterPolo(scopedQuery, maxResults = 12) {
           youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
           title: title || `Water Polo Video (${vid})`,
           channelTitle,
+          description,
           duration,
           publishedAt,
           viewCount,
           thumbnail: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
           isDemoCatalog: false
         };
-        if (isStrictlyWaterPoloVideo(item)) {
+        if (isStrictlyWaterPoloVideo(item, rawQuery)) {
           found.push(item);
         }
       }
@@ -254,11 +501,12 @@ export async function searchYouTubeVideos(query, { apiKey = process.env.YOUTUBE_
         youtubeUrl: `https://www.youtube.com/watch?v=${item.id?.videoId}`,
         title: item.snippet?.title || "Water Polo Match Clip",
         channelTitle: item.snippet?.channelTitle || "YouTube",
+        description: item.snippet?.description || "",
         duration: "Match Clip",
         publishedAt: (item.snippet?.publishedAt || "").slice(0, 10),
         thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || "",
         isDemoCatalog: false
-      })).filter(v => v.videoId && isStrictlyWaterPoloVideo(v)).slice(0, maxResults);
+      })).filter(v => v.videoId && isStrictlyWaterPoloVideo(v, rawQuery)).slice(0, maxResults);
 
       if (items.length > 0) {
         return { source: "youtube-api-v3", query: rawQuery, scopedQuery, waterPoloOnly: true, videos: items };
@@ -270,7 +518,7 @@ export async function searchYouTubeVideos(query, { apiKey = process.env.YOUTUBE_
 
   // 2. Live YouTube Water Polo Search (strictly filtered to water polo — no YouTube API key required)
   try {
-    const liveItems = await searchYouTubePublicWaterPolo(scopedQuery, maxResults);
+    const liveItems = await searchYouTubePublicWaterPolo(scopedQuery, maxResults, rawQuery);
     if (liveItems.length > 0) {
       return {
         source: "youtube-live-waterpolo",
@@ -312,14 +560,23 @@ export async function resolveYouTubeUrl(url) {
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   let durationSec = 0;
+  let publishedAt = null;
   try {
     const pageRes = await fetch(canonicalUrl, {
-      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" }
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9"
+      }
     });
     if (pageRes.ok) {
       const html = await pageRes.text();
       const lm = html.match(/"lengthSeconds":"(\d+)"/);
       if (lm) durationSec = Number(lm[1]) || 0;
+      const pm =
+        html.match(/"publishDate":"(\d{4}-\d{2}-\d{2})/) ||
+        html.match(/"uploadDate":"(\d{4}-\d{2}-\d{2})/) ||
+        html.match(/itemprop="(?:datePublished|uploadDate)"[^>]*content="(\d{4}-\d{2}-\d{2})/i);
+      if (pm) publishedAt = pm[1];
     }
   } catch (_) {}
 
@@ -337,7 +594,7 @@ export async function resolveYouTubeUrl(url) {
         thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
         duration: durationSec ? `${mins}:${secs}` : "Auto-detected",
         durationSec,
-        publishedAt: new Date().toISOString().slice(0, 10),
+        publishedAt,
         isDemoCatalog: false
       };
     }
@@ -351,7 +608,7 @@ export async function resolveYouTubeUrl(url) {
     thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
     duration: durationSec ? `${Math.floor(durationSec / 60)}:${String(durationSec % 60).padStart(2, "0")}` : "Unknown",
     durationSec,
-    publishedAt: new Date().toISOString().slice(0, 10),
+    publishedAt,
     isDemoCatalog: false
   };
 }

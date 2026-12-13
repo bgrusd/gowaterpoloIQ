@@ -21,6 +21,13 @@ import {
 } from "./playbooks/playbookExtras.js";
 import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeService.js";
 import {
+  applyFilmMetaPatch,
+  buildMergedFilmLibrary,
+  subscribeFilmPlaylist,
+  syncFilmPlaylists,
+  upsertFilmMetaOnAnalyze
+} from "./services/filmLibraryService.js";
+import {
   SUPPORTED_GEMINI_MODELS,
   DEFAULT_GEMINI_MODEL,
   resolveGeminiApiKey,
@@ -96,7 +103,7 @@ function sendJson(res, status, data) {
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-GWP-App-Key"
   });
   res.end(body);
 }
@@ -291,7 +298,7 @@ export function createAppServer({ dbPath } = {}) {
         res.writeHead(204, {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization"
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-GWP-App-Key"
         });
         return res.end();
       }
@@ -1684,27 +1691,85 @@ export function createAppServer({ dbPath } = {}) {
       // ---------- SHARED SYSTEM-WIDE EXTRACTED FILM REPOSITORY (0 DUPLICATE AI SPEND) ----------
       if (req.method === "GET" && p === "/api/ai/film-library") {
         const timelines = db.data.tacticalTimelines || {};
-        const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-        const games = Object.values(timelines)
-          .filter(t => t && Array.isArray(t.keyframes) && t.keyframes.length)
-          .map(t => ({
-            videoId: t.videoId,
-            youtubeUrl: t.youtubeUrl || `https://www.youtube.com/watch?v=${t.videoId}`,
-            title: t.title || `YouTube Game (${t.videoId})`,
-            aiMode: t.aiMode || "live-gemini",
-            modelUsed: t.modelUsed || DEFAULT_GEMINI_MODEL,
-            keyframeCount: t.keyframes.length,
-            analyzedAt: t.analyzedAt || 0,
-            formations: [...new Set(t.keyframes.map(k => k.formation).filter(Boolean))].slice(0, 4),
-            sampleCallouts: t.keyframes.slice(0, 3).map(k => k.callout)
-          }))
-          .filter(g => {
-            if (!q) return true;
-            const hay = `${g.title} ${g.formations.join(" ")} ${g.sampleCallouts.join(" ")}`.toLowerCase();
-            return hay.includes(q);
-          })
-          .sort((a, b) => (b.analyzedAt || 0) - (a.analyzedAt || 0));
+        const filmMeta = db.data.filmMeta || {};
+        const games = buildMergedFilmLibrary({
+          timelines,
+          filmMeta,
+          query: url.searchParams.get("q") || ""
+        });
         return sendJson(res, 200, { games });
+      }
+
+      if (req.method === "PATCH" && p === "/api/ai/film-meta") {
+        const body = await readJsonBody(req);
+        if (!db.data.filmMeta || typeof db.data.filmMeta !== "object") db.data.filmMeta = {};
+        const result = applyFilmMetaPatch(db.data.filmMeta, db.data.tacticalTimelines || {}, body);
+        if (result.error) return sendJson(res, result.status || 400, { error: result.error });
+        db.save();
+        return sendJson(res, 200, { ok: true, meta: result.meta });
+      }
+
+      if (req.method === "GET" && p === "/api/film/playlists") {
+        const filmPlaylists = db.data.filmPlaylists || {};
+        const playlists = Object.values(filmPlaylists)
+          .filter(Boolean)
+          .sort((a, b) => (Number(b.updatedAt || 0) - Number(a.updatedAt || 0)));
+        return sendJson(res, 200, { playlists });
+      }
+
+      if (req.method === "POST" && p === "/api/film/playlists") {
+        const body = await readJsonBody(req);
+        if (!db.data.filmPlaylists || typeof db.data.filmPlaylists !== "object") db.data.filmPlaylists = {};
+        if (!db.data.filmMeta || typeof db.data.filmMeta !== "object") db.data.filmMeta = {};
+        if (!db.data.tacticalTimelines || typeof db.data.tacticalTimelines !== "object") db.data.tacticalTimelines = {};
+        try {
+          const result = await subscribeFilmPlaylist({
+            body,
+            filmPlaylists: db.data.filmPlaylists,
+            filmMeta: db.data.filmMeta,
+            timelines: db.data.tacticalTimelines
+          });
+          if (result.error) return sendJson(res, result.status || 400, { error: result.error });
+          db.save();
+          return sendJson(res, 201, result);
+        } catch (err) {
+          return sendJson(res, 400, { error: err?.message || "Could not subscribe to playlist." });
+        }
+      }
+
+      if (req.method === "POST" && p === "/api/film/playlists/sync") {
+        const body = await readJsonBody(req);
+        if (!db.data.filmPlaylists || typeof db.data.filmPlaylists !== "object") db.data.filmPlaylists = {};
+        if (!db.data.filmMeta || typeof db.data.filmMeta !== "object") db.data.filmMeta = {};
+        if (!db.data.tacticalTimelines || typeof db.data.tacticalTimelines !== "object") db.data.tacticalTimelines = {};
+        try {
+          const result = await syncFilmPlaylists({
+            playlistId: body.playlistId || "",
+            filmPlaylists: db.data.filmPlaylists,
+            filmMeta: db.data.filmMeta,
+            timelines: db.data.tacticalTimelines
+          });
+          if (result.error) return sendJson(res, result.status || 400, { error: result.error });
+          db.save();
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 400, { error: err?.message || "Could not sync playlist." });
+        }
+      }
+
+      const playlistDeleteMatch = p.match(/^\/api\/film\/playlists\/([^/]+)$/);
+      if (req.method === "DELETE" && (p === "/api/film/playlists" || playlistDeleteMatch)) {
+        const body = p === "/api/film/playlists" ? await readJsonBody(req) : {};
+        const targetId = decodeURIComponent(
+          playlistDeleteMatch?.[1] || url.searchParams.get("id") || body.playlistId || ""
+        ).trim();
+        if (!targetId) return sendJson(res, 400, { error: "Playlist id is required." });
+        if (!db.data.filmPlaylists?.[targetId]) {
+          return sendJson(res, 404, { error: "Playlist subscription not found." });
+        }
+        delete db.data.filmPlaylists[targetId];
+        db.save();
+        return sendJson(res, 200, { ok: true, deletedId: targetId });
       }
 
       // ---------- LIVE TACTICAL GAME VIEW TIMELINE (YOUTUBE -> SYNCED 2D GAME RADAR) ----------
@@ -1724,12 +1789,17 @@ export function createAppServer({ dbPath } = {}) {
         if (!db.data.tacticalTimelines || typeof db.data.tacticalTimelines !== "object") {
           db.data.tacticalTimelines = {};
         }
+        if (!db.data.filmMeta || typeof db.data.filmMeta !== "object") {
+          db.data.filmMeta = {};
+        }
         const forceReanalyze = Boolean(body.forceReanalyze);
         const depth = body.depth === "quick" ? "quick" : "full";
         const cached = !forceReanalyze ? db.data.tacticalTimelines[video.videoId] : null;
         const cacheSufficient = cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length && (depth === "quick" || cached.depth === "full" || cached.keyframes.length >= 28);
         if (cacheSufficient) {
-          return sendJson(res, 200, { ...cached, cached: true, cacheSource: "local-shared-repo" });
+          upsertFilmMetaOnAnalyze(db.data.filmMeta, video, body);
+          db.save();
+          return sendJson(res, 200, { ...cached, publishedAt: cached.publishedAt || video.publishedAt || "", cached: true, cacheSource: "local-shared-repo" });
         }
 
         // Check Cloud Firestore shared system-wide repo before spending any Gemini tokens!
@@ -1737,9 +1807,13 @@ export function createAppServer({ dbPath } = {}) {
           const fsHit = await fetchTacticalTimelineFromFirestore(video.videoId, "", getActiveFirebaseCfg());
           const fsSufficient = fsHit.found && fsHit.timeline && (depth === "quick" || fsHit.timeline.keyframes.length >= 28);
           if (fsSufficient) {
-            db.data.tacticalTimelines[video.videoId] = fsHit.timeline;
+            db.data.tacticalTimelines[video.videoId] = {
+              ...fsHit.timeline,
+              publishedAt: fsHit.timeline.publishedAt || video.publishedAt || ""
+            };
+            upsertFilmMetaOnAnalyze(db.data.filmMeta, video, body);
             db.save();
-            return sendJson(res, 200, { ...fsHit.timeline, cached: true, cacheSource: "firestore-shared-repo" });
+            return sendJson(res, 200, { ...db.data.tacticalTimelines[video.videoId], cached: true, cacheSource: "firestore-shared-repo" });
           }
         }
 
@@ -1756,8 +1830,13 @@ export function createAppServer({ dbPath } = {}) {
             allowDemo: body.allowDemo !== false
           });
           if (timeline.aiMode === "live-gemini") {
-            const toSave = { ...timeline, analyzedAt: Date.now() };
+            const toSave = {
+              ...timeline,
+              publishedAt: timeline.publishedAt || video.publishedAt || "",
+              analyzedAt: Date.now()
+            };
             db.data.tacticalTimelines[video.videoId] = toSave;
+            upsertFilmMetaOnAnalyze(db.data.filmMeta, video, body);
             db.save();
             saveTacticalTimelineToFirestore(toSave, "", getActiveFirebaseCfg()).catch(() => {});
 

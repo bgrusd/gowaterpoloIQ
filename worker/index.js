@@ -15,6 +15,13 @@ import {
 } from "../server/playbooks/playbookExtras.js";
 import { searchYouTubeVideos, resolveYouTubeUrl } from "../server/services/youtubeService.js";
 import {
+  applyFilmMetaPatch,
+  buildMergedFilmLibrary,
+  subscribeFilmPlaylist,
+  syncFilmPlaylists,
+  upsertFilmMetaOnAnalyze
+} from "../server/services/filmLibraryService.js";
+import {
   DEFAULT_GEMINI_MODEL,
   extractTacticalGameTimeline,
   deepAnalyzePlayClip,
@@ -873,40 +880,126 @@ export default {
     }
 
     if (p === "/api/ai/film-library" && request.method === "GET") {
-      const timelines = await kvGet(env, "tacticalTimelines", () => ({}));
-      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-      const games = Object.values(timelines)
-        .filter(t => t && Array.isArray(t.keyframes) && t.keyframes.length)
-        .map(t => ({
-          videoId: t.videoId,
-          youtubeUrl: t.youtubeUrl || `https://www.youtube.com/watch?v=${t.videoId}`,
-          title: t.title || `YouTube Game (${t.videoId})`,
-          aiMode: t.aiMode || "live-gemini",
-          keyframeCount: t.keyframes.length,
-          analyzedAt: t.analyzedAt || 0,
-          formations: [...new Set(t.keyframes.map(k => k.formation).filter(Boolean))].slice(0, 4),
-          sampleCallouts: t.keyframes.slice(0, 3).map(k => k.callout)
-        }))
-        .filter(g => !q || `${g.title} ${g.formations.join(" ")} ${g.sampleCallouts.join(" ")}`.toLowerCase().includes(q))
-        .sort((a, b) => (b.analyzedAt || 0) - (a.analyzedAt || 0));
+      const [timelines, filmMeta] = await Promise.all([
+        kvGet(env, "tacticalTimelines", () => ({})),
+        kvGet(env, "filmMeta", () => ({}))
+      ]);
+      const games = buildMergedFilmLibrary({
+        timelines,
+        filmMeta,
+        query: url.searchParams.get("q") || ""
+      });
       return jsonRes({ games });
+    }
+
+    if (p === "/api/ai/film-meta" && request.method === "PATCH") {
+      const body = await readJson(request);
+      const [timelines, filmMeta] = await Promise.all([
+        kvGet(env, "tacticalTimelines", () => ({})),
+        kvGet(env, "filmMeta", () => ({}))
+      ]);
+      const result = applyFilmMetaPatch(filmMeta, timelines, body);
+      if (result.error) return jsonRes({ error: result.error }, result.status || 400);
+      await kvPut(env, "filmMeta", filmMeta);
+      return jsonRes({ ok: true, meta: result.meta });
+    }
+
+    if (p === "/api/film/playlists" && request.method === "GET") {
+      const filmPlaylists = await kvGet(env, "filmPlaylists", () => ({}));
+      const playlists = Object.values(filmPlaylists || {})
+        .filter(Boolean)
+        .sort((a, b) => (Number(b.updatedAt || 0) - Number(a.updatedAt || 0)));
+      return jsonRes({ playlists });
+    }
+
+    if (p === "/api/film/playlists" && request.method === "POST") {
+      const body = await readJson(request);
+      const [filmPlaylists, filmMeta, timelines] = await Promise.all([
+        kvGet(env, "filmPlaylists", () => ({})),
+        kvGet(env, "filmMeta", () => ({})),
+        kvGet(env, "tacticalTimelines", () => ({}))
+      ]);
+      try {
+        const result = await subscribeFilmPlaylist({ body, filmPlaylists, filmMeta, timelines });
+        if (result.error) return jsonRes({ error: result.error }, result.status || 400);
+        await Promise.all([
+          kvPut(env, "filmPlaylists", filmPlaylists),
+          kvPut(env, "filmMeta", filmMeta)
+        ]);
+        return jsonRes(result, 201);
+      } catch (err) {
+        return jsonRes({ error: err?.message || "Could not subscribe to playlist." }, 400);
+      }
+    }
+
+    if (p === "/api/film/playlists/sync" && request.method === "POST") {
+      const body = await readJson(request);
+      const [filmPlaylists, filmMeta, timelines] = await Promise.all([
+        kvGet(env, "filmPlaylists", () => ({})),
+        kvGet(env, "filmMeta", () => ({})),
+        kvGet(env, "tacticalTimelines", () => ({}))
+      ]);
+      try {
+        const result = await syncFilmPlaylists({
+          playlistId: body.playlistId || "",
+          filmPlaylists,
+          filmMeta,
+          timelines
+        });
+        if (result.error) return jsonRes({ error: result.error }, result.status || 400);
+        await Promise.all([
+          kvPut(env, "filmPlaylists", filmPlaylists),
+          kvPut(env, "filmMeta", filmMeta)
+        ]);
+        return jsonRes(result);
+      } catch (err) {
+        return jsonRes({ error: err?.message || "Could not sync playlist." }, 400);
+      }
+    }
+
+    const playlistDeleteMatch = p.match(/^\/api\/film\/playlists\/([^/]+)$/);
+    if ((p === "/api/film/playlists" || playlistDeleteMatch) && request.method === "DELETE") {
+      const body = p === "/api/film/playlists" ? await readJson(request) : {};
+      const targetId = decodeURIComponent(
+        playlistDeleteMatch?.[1] || url.searchParams.get("id") || body.playlistId || ""
+      ).trim();
+      if (!targetId) return jsonRes({ error: "Playlist id is required." }, 400);
+      const filmPlaylists = await kvGet(env, "filmPlaylists", () => ({}));
+      if (!filmPlaylists[targetId]) {
+        return jsonRes({ error: "Playlist subscription not found." }, 404);
+      }
+      delete filmPlaylists[targetId];
+      await kvPut(env, "filmPlaylists", filmPlaylists);
+      return jsonRes({ ok: true, deletedId: targetId });
     }
 
     if (p === "/api/ai/youtube-tactical-timeline" && request.method === "POST") {
       const body = await readJson(request);
       const video = await resolveYouTubeUrl(String(body.youtubeUrl || ""));
       const depth = body.depth === "quick" ? "quick" : "full";
-      const timelines = await kvGet(env, "tacticalTimelines", () => ({}));
+      const [timelines, filmMeta] = await Promise.all([
+        kvGet(env, "tacticalTimelines", () => ({})),
+        kvGet(env, "filmMeta", () => ({}))
+      ]);
       if (!body.forceReanalyze) {
         const cached = timelines[video.videoId];
         if (cached && cached.aiMode === "live-gemini" && Array.isArray(cached.keyframes) && cached.keyframes.length) {
-          return jsonRes({ ...cached, cached: true });
+          upsertFilmMetaOnAnalyze(filmMeta, video, body);
+          await kvPut(env, "filmMeta", filmMeta);
+          return jsonRes({ ...cached, publishedAt: cached.publishedAt || video.publishedAt || "", cached: true });
         }
         const fsHit = await fetchTacticalTimelineFromFirestore(video.videoId, "", fbCfg);
         if (fsHit.found && fsHit.timeline) {
-          timelines[video.videoId] = fsHit.timeline;
-          await kvPut(env, "tacticalTimelines", timelines);
-          return jsonRes({ ...fsHit.timeline, cached: true });
+          timelines[video.videoId] = {
+            ...fsHit.timeline,
+            publishedAt: fsHit.timeline.publishedAt || video.publishedAt || ""
+          };
+          upsertFilmMetaOnAnalyze(filmMeta, video, body);
+          await Promise.all([
+            kvPut(env, "tacticalTimelines", timelines),
+            kvPut(env, "filmMeta", filmMeta)
+          ]);
+          return jsonRes({ ...timelines[video.videoId], cached: true });
         }
       }
       const timeline = await extractTacticalGameTimeline(video, {
@@ -918,12 +1011,20 @@ export default {
         allowDemo: body.allowDemo !== false
       });
       if (timeline.aiMode === "live-gemini") {
-        const saved = { ...timeline, analyzedAt: Date.now() };
+        const saved = {
+          ...timeline,
+          publishedAt: timeline.publishedAt || video.publishedAt || "",
+          analyzedAt: Date.now()
+        };
         timelines[video.videoId] = saved;
-        await kvPut(env, "tacticalTimelines", timelines);
+        upsertFilmMetaOnAnalyze(filmMeta, video, body);
+        await Promise.all([
+          kvPut(env, "tacticalTimelines", timelines),
+          kvPut(env, "filmMeta", filmMeta)
+        ]);
         saveTacticalTimelineToFirestore(saved, "", fbCfg).catch(() => {});
       }
-      return jsonRes({ ...timeline, cached: false });
+      return jsonRes({ ...timeline, publishedAt: timeline.publishedAt || video.publishedAt || "", cached: false });
     }
 
     if (p === "/api/ai/deep-analyze-play" && request.method === "POST") {

@@ -297,6 +297,8 @@ function createSeedDatabase() {
     jobs: [],     // automated YouTube -> Gemini ingestion jobs
     videoAnalyses: {}, // youtubeVideoId -> cached Gemini parse results (0-token reuse)
     tacticalTimelines: {}, // youtubeVideoId -> cached continuous Tactical Game View keyframes
+    filmMeta: {}, // youtubeVideoId -> team assignments, tags, coachNotes, recordedDate, ownerRole, playlistId
+    filmPlaylists: {}, // playlistId -> subscribed YouTube playlist metadata
     playbookPlays: JSON.parse(JSON.stringify(INITIAL_PLAYBOOK_PLAYS)),
     techniques: JSON.parse(JSON.stringify(WATER_POLO_TECHNIQUES)),
     teams: [
@@ -338,6 +340,8 @@ class AquaDB {
       if (fs.existsSync(this.filePath)) {
         const loaded = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
         if (!loaded.tacticalTimelines) loaded.tacticalTimelines = {};
+        if (!loaded.filmMeta || typeof loaded.filmMeta !== "object") loaded.filmMeta = {};
+        if (!loaded.filmPlaylists || typeof loaded.filmPlaylists !== "object") loaded.filmPlaylists = {};
         if (!Array.isArray(loaded.playbookPlays) || !loaded.playbookPlays.length) {
           loaded.playbookPlays = seed.playbookPlays.map(p => ({ ...p, isStandard: true }));
         } else {
