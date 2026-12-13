@@ -34,6 +34,8 @@ import {
   sliceCoachPlayToDrillsWithGemini
 } from "../server/services/geminiVideoService.js";
 import {
+  firebaseSignIn,
+  firebaseSignUp,
   fetchTacticalTimelineFromFirestore,
   saveTacticalTimelineToFirestore,
   saveCoachDraftToFirestore
@@ -132,10 +134,10 @@ function makeJoinCode(teamName = "GWP") {
   return `${prefix}-${suffix}`;
 }
 
-function jsonRes(data, status = 200) {
+function jsonRes(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS }
+    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS, ...extraHeaders }
   });
 }
 
@@ -147,6 +149,468 @@ async function readJson(request) {
   }
 }
 
+const SESSION_COOKIE_NAME = "gwp_session";
+const SESSION_MAX_AGE_SEC = 604800; // 7 days
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+function parseEmailSet(str) {
+  const out = new Set();
+  for (const part of String(str || "").split(/[\s,;]+/)) {
+    const email = part.trim().toLowerCase();
+    if (email && email.includes("@")) out.add(email);
+  }
+  return out;
+}
+
+async function getEffectiveAllowlist(env) {
+  const allowed = new Set([
+    ...parseEmailSet(env.ALLOWED_BETA_EMAILS),
+    ...parseEmailSet(env.ADMIN_EMAILS)
+  ]);
+  const [extraList, revokedList] = await Promise.all([
+    kvGet(env, "betaAllowlistExtra", () => []),
+    kvGet(env, "betaRevokedEmails", () => [])
+  ]);
+  for (const raw of (Array.isArray(extraList) ? extraList : [])) {
+    const email = String(raw || "").trim().toLowerCase();
+    if (email && email.includes("@")) allowed.add(email);
+  }
+  for (const raw of (Array.isArray(revokedList) ? revokedList : [])) {
+    const email = String(raw || "").trim().toLowerCase();
+    if (email) allowed.delete(email);
+  }
+  return allowed;
+}
+
+function toBase64Url(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function fromBase64Url(str) {
+  const b64 = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+  const binary = atob(b64 + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function importHmacKey(secret, usage) {
+  return crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    usage
+  );
+}
+
+async function signSessionToken(payload, secret) {
+  if (!secret) throw new Error("Session signing secret not configured.");
+  const payloadBytes = textEncoder.encode(JSON.stringify(payload));
+  const payloadB64 = toBase64Url(payloadBytes);
+  const key = await importHmacKey(secret, ["sign"]);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, textEncoder.encode(payloadB64));
+  const sigB64 = toBase64Url(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+async function verifySessionToken(token, secret) {
+  if (!token || !secret) return null;
+  const parts = String(token).split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+  try {
+    const key = await importHmacKey(secret, ["verify"]);
+    const sigBytes = fromBase64Url(sigB64);
+    const valid = await crypto.subtle.verify("HMAC", key, sigBytes, textEncoder.encode(payloadB64));
+    if (!valid) return null;
+    const payload = JSON.parse(textDecoder.decode(fromBase64Url(payloadB64)));
+    if (!payload || typeof payload.email !== "string") return null;
+    if (!Number.isFinite(Number(payload.exp)) || Number(payload.exp) <= Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookie(request, name) {
+  const header = request.headers.get("Cookie") || "";
+  if (!header) return "";
+  const prefix = `${name}=`;
+  for (const part of header.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      const val = trimmed.slice(prefix.length);
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
+  }
+  return "";
+}
+
+function buildSessionCookie(token, maxAgeSec = SESSION_MAX_AGE_SEC) {
+  return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
+}
+
+function mapFirebaseAuthError(err, mode) {
+  const msg = String(err?.message || "");
+  if (msg.includes("EMAIL_EXISTS")) {
+    return { status: 409, message: "Account already exists. Switch to Sign In." };
+  }
+  if (
+    msg.includes("INVALID_LOGIN_CREDENTIALS") ||
+    msg.includes("INVALID_PASSWORD") ||
+    msg.includes("EMAIL_NOT_FOUND")
+  ) {
+    return { status: 401, message: "Invalid email or password. First time here? Use First-Time Setup." };
+  }
+  if (msg.includes("WEAK_PASSWORD")) {
+    return { status: 400, message: "Password must be at least 6 characters." };
+  }
+  if (msg.includes("TOO_MANY_ATTEMPTS_TRY_LATER")) {
+    return { status: 429, message: "Too many sign-in attempts. Please wait a moment and try again." };
+  }
+  if (msg.includes("USER_DISABLED")) {
+    return { status: 403, message: "This account has been disabled." };
+  }
+  return {
+    status: mode === "signup" ? 400 : 401,
+    message: mode === "signup"
+      ? "Could not complete first-time setup. Please verify your email and password."
+      : "Sign in failed. Please check your email and password."
+  };
+}
+
+function renderBetaLoginHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>goWaterPolo IQ — Private Beta</title>
+  <style>
+    :root {
+      --bg: #07111e;
+      --bg-glow: #0d2238;
+      --card: rgba(13, 25, 42, 0.92);
+      --border: rgba(56, 189, 248, 0.18);
+      --border-strong: rgba(56, 189, 248, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #0ea5e9;
+      --accent-2: #06b6d4;
+      --accent-hover: #38bdf8;
+      --danger-bg: rgba(239, 68, 68, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.4);
+      --danger-text: #fecaca;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(900px 520px at 50% -10%, rgba(14, 165, 233, 0.18), transparent 65%),
+        radial-gradient(650px 420px at 85% 110%, rgba(6, 182, 212, 0.14), transparent 65%),
+        linear-gradient(180deg, var(--bg-glow) 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px 24px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .crest {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent) 0%, #0369a1 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      color: #fff;
+      box-shadow: 0 8px 20px rgba(14, 165, 233, 0.35);
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      display: inline-block;
+      margin-top: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #7dd3fc;
+    }
+    .subtitle {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      background: rgba(7, 17, 30, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+    .tab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tab.active {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(6, 182, 212, 0.2));
+      color: #f8fafc;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+      letter-spacing: 0.02em;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(7, 17, 30, 0.85);
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus {
+      border-color: var(--border-strong);
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.18);
+    }
+    .hint {
+      margin: -6px 0 14px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .error {
+      display: none;
+      margin: 0 0 14px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .error.visible { display: block; }
+    .submit {
+      width: 100%;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+      color: #031525;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter 0.15s ease, transform 0.08s ease;
+    }
+    .submit:hover { filter: brightness(1.08); }
+    .submit:active { transform: translateY(1px); }
+    .submit:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+    .footer-note {
+      margin: 16px 0 0;
+      padding-top: 14px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card" aria-label="Private Beta Access">
+      <div class="brand">
+        <div class="crest" aria-hidden="true">IQ</div>
+        <div>
+          <h1>goWaterPolo IQ</h1>
+          <span class="badge">Private Beta</span>
+        </div>
+      </div>
+      <p class="subtitle" id="modeSubtitle">Sign in with your invited beta email to open the tactical training app.</p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabSignin" role="tab" aria-selected="true">Sign In</button>
+        <button type="button" class="tab" id="tabSignup" role="tab" aria-selected="false">First-Time Setup</button>
+      </div>
+
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="emailInput">Invited Email</label>
+          <input id="emailInput" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required />
+        </div>
+        <div class="field">
+          <label for="passwordInput" id="passwordLabel">Password</label>
+          <input id="passwordInput" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" minlength="6" required />
+        </div>
+        <p class="hint" id="signupHint" style="display:none;">Create a password (at least 6 characters) for your invited beta account.</p>
+
+        <div class="error" id="errorBox" role="alert"></div>
+
+        <button type="submit" class="submit" id="submitBtn">Sign In to Beta</button>
+      </form>
+
+      <p class="footer-note">Invited beta testers can switch between Coach and Player inside the app.</p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var mode = "signin";
+      var tabSignin = document.getElementById("tabSignin");
+      var tabSignup = document.getElementById("tabSignup");
+      var modeSubtitle = document.getElementById("modeSubtitle");
+      var passwordLabel = document.getElementById("passwordLabel");
+      var passwordInput = document.getElementById("passwordInput");
+      var signupHint = document.getElementById("signupHint");
+      var submitBtn = document.getElementById("submitBtn");
+      var errorBox = document.getElementById("errorBox");
+      var form = document.getElementById("loginForm");
+      var emailInput = document.getElementById("emailInput");
+
+      function showError(msg) {
+        errorBox.textContent = msg || "";
+        errorBox.classList.toggle("visible", Boolean(msg));
+      }
+
+      function setMode(nextMode) {
+        mode = nextMode;
+        var isSignup = mode === "signup";
+        tabSignin.classList.toggle("active", !isSignup);
+        tabSignup.classList.toggle("active", isSignup);
+        tabSignin.setAttribute("aria-selected", String(!isSignup));
+        tabSignup.setAttribute("aria-selected", String(isSignup));
+        modeSubtitle.textContent = isSignup
+          ? "First visit? Set a password for your invited beta email to get started."
+          : "Sign in with your invited beta email to open the tactical training app.";
+        passwordLabel.textContent = isSignup ? "Create Password" : "Password";
+        passwordInput.placeholder = isSignup ? "At least 6 characters" : "Enter your password";
+        passwordInput.autocomplete = isSignup ? "new-password" : "current-password";
+        signupHint.style.display = isSignup ? "block" : "none";
+        submitBtn.textContent = isSignup ? "Set Password & Enter Beta" : "Sign In to Beta";
+        showError("");
+      }
+
+      tabSignin.addEventListener("click", function () { setMode("signin"); });
+      tabSignup.addEventListener("click", function () { setMode("signup"); });
+
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        showError("");
+        var email = (emailInput.value || "").trim();
+        var password = passwordInput.value || "";
+        if (!email || !email.includes("@")) {
+          showError("Please enter your invited email address.");
+          emailInput.focus();
+          return;
+        }
+        if (password.length < 6) {
+          showError("Password must be at least 6 characters.");
+          passwordInput.focus();
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = mode === "signup" ? "Creating Account..." : "Signing In...";
+        try {
+          var res = await fetch("/api/auth/web-login", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email, password: password, mode: mode })
+          });
+          var data = {};
+          try { data = await res.json(); } catch (_) {}
+          if (!res.ok) {
+            showError(data.error || "Unable to sign in. Please try again.");
+            setMode(mode);
+            submitBtn.disabled = false;
+            return;
+          }
+          window.location.assign(data.redirect || "/app");
+        } catch (_) {
+          showError("Network error. Please check your connection and try again.");
+          setMode(mode);
+          submitBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -155,31 +619,217 @@ export default {
 
     const url = new URL(request.url);
     const p = url.pathname;
-
-    // Private closed-beta gate: block ALL public internet access to web & API/AI endpoints
-    const requiredKey = String(env.APP_ACCESS_KEY || "").trim();
-    const providedKey = String(request.headers.get("X-GWP-App-Key") || "").trim();
-    if (!requiredKey || providedKey !== requiredKey) {
-      if (p.startsWith("/api/")) {
-        return jsonRes({ error: "Private beta access restricted." }, 403);
-      }
-      return new Response(
-        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>goWaterPolo IQ — Private Beta</title></head><body style='margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1220;color:#f8fafc;font-family:-apple-system,system-ui,sans-serif;text-align:center;padding:24px;'><div><h1 style='margin:0 0 8px;font-size:24px;'>goWaterPolo IQ</h1><p style='margin:0;color:#94a3b8;font-size:15px;'>Private Beta — Public web access is currently closed.</p></div></body></html>",
-        {
-          status: 403,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "no-store",
-            "X-Robots-Tag": "noindex, nofollow"
-          }
-        }
-      );
-    }
     const fbCfg = {
       projectId: env.FIREBASE_PROJECT_ID || "gwp-iq",
       apiKey: env.FIREBASE_API_KEY || ""
     };
     const activeModel = env.DEFAULT_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+    const requiredKey = String(env.APP_ACCESS_KEY || "").trim();
+    const providedKey = String(request.headers.get("X-GWP-App-Key") || "").trim();
+    const signingSecret = String(env.SESSION_SIGNING_SECRET || env.APP_ACCESS_KEY || "").trim();
+    const hasAppKey = Boolean(requiredKey && providedKey === requiredKey);
+
+    // Public auth routes (must run before rejecting unauthenticated visitors)
+    if (p === "/api/auth/web-login" && request.method === "POST") {
+      const body = await readJson(request);
+      const mode = body.mode === "signup" ? "signup" : "signin";
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+
+      const allowlist = await getEffectiveAllowlist(env);
+      if (!email || !allowlist.has(email)) {
+        return jsonRes(
+          { error: "This email is not authorized for the private beta." },
+          403,
+          { "Cache-Control": "no-store" }
+        );
+      }
+      if (password.length < 6) {
+        return jsonRes(
+          { error: "Password must be at least 6 characters." },
+          400,
+          { "Cache-Control": "no-store" }
+        );
+      }
+      if (!fbCfg.apiKey || !signingSecret) {
+        return jsonRes(
+          { error: "Beta authentication service is not configured." },
+          500,
+          { "Cache-Control": "no-store" }
+        );
+      }
+
+      let fbRes;
+      try {
+        fbRes = mode === "signup"
+          ? await firebaseSignUp(email, password, fbCfg)
+          : await firebaseSignIn(email, password, fbCfg);
+      } catch (err) {
+        const mapped = mapFirebaseAuthError(err, mode);
+        return jsonRes({ error: mapped.message }, mapped.status, { "Cache-Control": "no-store" });
+      }
+
+      const adminSet = parseEmailSet(env.ADMIN_EMAILS);
+      const role = adminSet.has(email) ? "admin" : "tester";
+      const now = Date.now();
+      const token = await signSessionToken(
+        {
+          email,
+          role,
+          uid: String(fbRes?.localId || ""),
+          iat: now,
+          exp: now + SESSION_MAX_AGE_SEC * 1000
+        },
+        signingSecret
+      );
+
+      return jsonRes(
+        { ok: true, email, role, redirect: "/app" },
+        200,
+        {
+          "Set-Cookie": buildSessionCookie(token, SESSION_MAX_AGE_SEC),
+          "Cache-Control": "no-store"
+        }
+      );
+    }
+
+    if (p === "/api/auth/web-logout" && request.method === "POST") {
+      return jsonRes(
+        { ok: true, redirect: "/" },
+        200,
+        {
+          "Set-Cookie": buildSessionCookie("", 0),
+          "Cache-Control": "no-store"
+        }
+      );
+    }
+
+    if (p === "/logout" && request.method === "GET") {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          "Location": new URL("/", url.origin).toString(),
+          "Set-Cookie": buildSessionCookie("", 0),
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+
+    // Verify signed session cookie (if no native X-GWP-App-Key header)
+    let session = null;
+    if (!hasAppKey) {
+      const rawCookie = parseCookie(request, SESSION_COOKIE_NAME);
+      if (rawCookie && signingSecret) {
+        const verified = await verifySessionToken(rawCookie, signingSecret);
+        if (verified?.email) {
+          const allowlist = await getEffectiveAllowlist(env);
+          if (allowlist.has(verified.email.toLowerCase())) {
+            session = verified;
+          }
+        }
+      }
+    }
+    const isAuthenticated = hasAppKey || Boolean(session);
+
+    // Public login page at "/" and "/login"
+    if ((p === "/" || p === "/login") && request.method === "GET") {
+      if (session) {
+        const target = url.search ? `/app${url.search}` : "/app";
+        return Response.redirect(new URL(target, url.origin).toString(), 302);
+      }
+      if (!hasAppKey) {
+        return new Response(renderBetaLoginHtml(), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow"
+          }
+        });
+      }
+      // If authenticated via X-GWP-App-Key on "/", fall through to preserve existing root behavior
+    }
+
+    // Private closed-beta gate: block ALL unauthenticated access to API, /app, and static assets
+    if (!isAuthenticated) {
+      if (p.startsWith("/api/")) {
+        return jsonRes({ error: "Private beta access restricted." }, 403, { "Cache-Control": "no-store" });
+      }
+      if (p === "/app" || p === "/app/") {
+        return Response.redirect(new URL("/", url.origin).toString(), 302);
+      }
+      return new Response("Private beta access restricted.", {
+        status: 403,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow"
+        }
+      });
+    }
+
+    // ---------- AUTH SESSION & ADMIN ALLOWLIST ----------
+    if (p === "/api/auth/me" && request.method === "GET") {
+      return jsonRes({
+        authenticated: true,
+        email: session?.email || "app-device",
+        role: session?.role || "admin",
+        isAdmin: hasAppKey || session?.role === "admin"
+      });
+    }
+
+    if (p === "/api/admin/allowlist") {
+      const isAdmin = hasAppKey || session?.role === "admin";
+      if (!isAdmin) {
+        return jsonRes({ error: "Admin access required." }, 403);
+      }
+      const adminSet = parseEmailSet(env.ADMIN_EMAILS);
+      if (request.method === "GET") {
+        const [allowed, extra, revoked] = await Promise.all([
+          getEffectiveAllowlist(env),
+          kvGet(env, "betaAllowlistExtra", () => []),
+          kvGet(env, "betaRevokedEmails", () => [])
+        ]);
+        return jsonRes({
+          allowed: Array.from(allowed),
+          admins: Array.from(adminSet),
+          extra: Array.isArray(extra) ? extra : [],
+          revoked: Array.isArray(revoked) ? revoked : []
+        });
+      }
+      if (request.method === "POST") {
+        const body = await readJson(request);
+        const action = body.action === "revoke" ? "revoke" : "add";
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return jsonRes({ error: "Valid email address is required." }, 400);
+        }
+        const [extraRaw, revokedRaw] = await Promise.all([
+          kvGet(env, "betaAllowlistExtra", () => []),
+          kvGet(env, "betaRevokedEmails", () => [])
+        ]);
+        let extra = Array.isArray(extraRaw) ? extraRaw.map(e => String(e || "").trim().toLowerCase()).filter(Boolean) : [];
+        let revoked = Array.isArray(revokedRaw) ? revokedRaw.map(e => String(e || "").trim().toLowerCase()).filter(Boolean) : [];
+
+        if (action === "revoke") {
+          if (adminSet.has(email)) {
+            return jsonRes({ error: "Cannot revoke a configured admin email." }, 400);
+          }
+          extra = extra.filter(e => e !== email);
+          if (!revoked.includes(email)) revoked.push(email);
+        } else {
+          revoked = revoked.filter(e => e !== email);
+          if (!extra.includes(email)) extra.push(email);
+        }
+
+        await Promise.all([
+          kvPut(env, "betaAllowlistExtra", extra),
+          kvPut(env, "betaRevokedEmails", revoked)
+        ]);
+        const allowed = await getEffectiveAllowlist(env);
+        return jsonRes({ ok: true, action, email, allowed: Array.from(allowed) });
+      }
+    }
 
     // ---------- HEALTH ----------
     if (p === "/api/health") {
@@ -188,6 +838,7 @@ export default {
         runtime: "cloudflare-worker",
         domain: "iq.gowaterpolo.com",
         firebaseProjectId: fbCfg.projectId,
+        firebaseConfigured: Boolean(fbCfg.apiKey && fbCfg.projectId),
         geminiConfigured: Boolean(env.GEMINI_API_KEY),
         kvConfigured: Boolean(env.APP_STORE)
       });
