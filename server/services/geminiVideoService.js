@@ -688,11 +688,18 @@ export async function extractTacticalGameTimeline(video, options = {}) {
 You are an Olympic water polo video analyst logging ONLY VISUALLY CONFIRMED key plays in "${video.title}".
 SCOPE: ${focusInstructions}
 
+VISUAL-FIRST POSSESSION TIMING RULE (CRITICAL):
+- **DO NOT anchor clip start times on when an announcer yells "Goal!" or when the whistle blows.** Announcers react 2-6 seconds late, and the live attacking possession began 10-25 seconds earlier.
+- Rely primarily on **visual cues in the frames** — teams crossing half-pool into front court, perimeter ball movement, center entry pass, defender swimming to the ejection corner, shot release, goalie save/block, teams turning for a counterattack, and scoreboard flip / center restart — so both broadcast and no-announcer amateur pool-deck games are extracted accurately.
+- Return TWO explicit relative timestamps (in seconds from the START OF THIS CLIP, starting at 0) for every play:
+  * "playStartRelSec": seconds from clip start when the **live attacking possession visually begins** (offense crosses half-pool / sets the front-court or 6-on-5 shell / launches the counterattack — typically 8-26s BEFORE the shot or whistle).
+  * "outcomeRelSec": seconds from clip start when the **decisive outcome visually happens** (ball enters the goal, goalie blocks/saves, exclusion whistle/swim to ejection box, or turnover occurs).
+
 CRITICAL GROUND-TRUTH RULE (DO NOT HALLUCINATE):
 - NEVER invent, guess, or pad plays to hit a number. If you can only visually confirm 3 plays in this window, return ONLY 3 plays.
 - ONLY log a play when you see concrete visual evidence in the frames:
-  1. GOAL: Ball enters cage AND/OR teams swim back to half-pool for a center restart / scoreboard increments.
-  2. 5m PENALTY DRAWN: Players clear outside 5m for a penalty shot -> rewind 15-28s BEFORE the penalty shot to the live play that drew the foul, label "5m Penalty Drawn -> Goal" (or "Save").
+  1. GOAL: Ball enters goal AND/OR teams swim back to half-pool for a center restart / scoreboard increments.
+  2. 5m PENALTY DRAWN: Players clear outside 5m for a penalty shot -> set "playStartRelSec" 15-26s BEFORE the penalty shot at the start of the live possession that drew the foul, and "outcomeRelSec" at the penalty whistle/shot; label "5m Penalty Drawn -> Goal" (or "Save").
   3. EXCLUSION / 6-ON-5: A defender swims to the ejection corner/box OR offense visibly sets up 6-on-5 (4-2 or 3-3) around the 2m line. Log "Exclusion Drawn (6-on-5)" and/or "6-on-5 Goal" / "6-on-5 Stop".
   4. SAVE / COUNTER: Clear goalie block/save or breakaway counterattack with caps visibly separating down pool.
 - NEVER log generic filler like "opening possession battle" or "perimeter steal" unless you clearly see the turnover and transition.
@@ -700,13 +707,14 @@ CRITICAL GROUND-TRUTH RULE (DO NOT HALLUCINATE):
 - NEVER log pre-game treading water, warm-ups, halftime breaks, or dead-ball lulls.
 - ACCURACY RULE: Only label "Deep M-Drop", "2-4 Drop", or "3-Drop" if you CLEARLY see the flat/point defenders dropped deep onto 2m. Otherwise use "Half-Court Defense".
 
-Output up to ${count} (ONLY confirmed!) chronological key plays sorted by ascending "relSec" (seconds from the START OF THIS CLIP, starting at 0 — NEVER guess absolute video time; we add the clip start offset automatically!).
+Output up to ${count} (ONLY confirmed!) chronological key plays sorted by ascending "playStartRelSec" (seconds from the START OF THIS CLIP, starting at 0 — NEVER guess absolute video time; we add the clip start offset automatically!).
 
 Return STRICT COMPACT JSON (no markdown fences):
 {
   "plays": [
     {
-      "relSec": 45,
+      "playStartRelSec": 31,
+      "outcomeRelSec": 45,
       "quarter": "${quarterTag || "Q1"}",
       "outcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Timeout / Special",
       "formation": "6-on-6 Half-Court | 6-on-5 4-2 | 6-on-5 3-3 | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
@@ -721,7 +729,7 @@ Return STRICT COMPACT JSON (no markdown fences):
     const videoPart = {
       fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
       videoMetadata: {
-        fps: 0.5,
+        fps: 1.0,
         ...(startOffset ? { startOffset } : {}),
         ...(endOffset ? { endOffset } : {})
       }
@@ -753,20 +761,45 @@ Return STRICT COMPACT JSON (no markdown fences):
     const offsetSec = startOffset ? parseInt(startOffset, 10) || 0 : 0;
     const endNum = endOffset ? parseInt(endOffset, 10) || Infinity : Infinity;
     const chunkDur = Number.isFinite(endNum) ? Math.max(60, endNum - offsetSec) : Infinity;
+    const resolveClipSec = (rawVal) => {
+      if (rawVal === undefined || rawVal === null || !Number.isFinite(Number(rawVal))) return null;
+      const val = Math.max(0, Number(rawVal));
+      return (offsetSec > 0 && val <= chunkDur + 20) ? offsetSec + val : val;
+    };
     const frames = rawList
       .map(kf => {
-        // Deterministic offset math: prefer relSec (0..chunkDur) + offsetSec; fallback cleanly if model returned absolute tSec
-        let tSec;
-        if (kf.relSec !== undefined && kf.relSec !== null && Number.isFinite(Number(kf.relSec))) {
-          const rel = Math.max(0, Number(kf.relSec));
-          tSec = rel <= chunkDur + 20 ? offsetSec + rel : rel;
-        } else {
-          const raw = Math.max(0, Number(kf.tSec || 0));
-          tSec = (offsetSec > 0 && raw <= chunkDur + 20) ? offsetSec + raw : raw;
+        // Resolve outcomeSec first (outcomeRelSec -> relSec -> outcomeSec -> tSec)
+        let outcomeSec = resolveClipSec(kf.outcomeRelSec);
+        if (outcomeSec === null) outcomeSec = resolveClipSec(kf.relSec);
+        if (outcomeSec === null) outcomeSec = resolveClipSec(kf.outcomeSec);
+        if (outcomeSec === null) outcomeSec = resolveClipSec(kf.tSec ?? 0) ?? 0;
+
+        // Resolve playStartSec (playStartRelSec -> playStartSec) and validate lookback window
+        let playStartSec = resolveClipSec(kf.playStartRelSec);
+        if (playStartSec === null) playStartSec = resolveClipSec(kf.playStartSec);
+
+        const isPenaltyOrPowerplayGoal = /5m\s*penalty|penalty\s*drawn|6-on-5\s*goal/i.test(String(kf.outcome || ""));
+        const defaultLookback = isPenaltyOrPowerplayGoal ? 18 : 14;
+        if (
+          playStartSec === null ||
+          !Number.isFinite(playStartSec) ||
+          playStartSec >= outcomeSec - 3 ||
+          playStartSec < outcomeSec - 35
+        ) {
+          playStartSec = Math.max(0, Math.round(outcomeSec - defaultLookback));
         }
+
+        const roundedOutcome = Math.round(outcomeSec);
+        const roundedStart = Math.max(0, Math.min(roundedOutcome, Math.round(playStartSec)));
+        const clipDurationSec = Math.max(6, Math.min(35, Math.round(roundedOutcome - roundedStart) + 3));
+
         const geo = buildVerified2DFromPlayMeta(kf);
         return {
-          tSec,
+          playStartSec: roundedStart,
+          outcomeSec: roundedOutcome,
+          tSec: roundedStart,
+          clipDurationSec,
+          extractionVersion: 2,
           quarter: String(kf.quarter || quarterTag || "Q1").toUpperCase(),
           outcome: String(kf.outcome || "Key Play"),
           formation: String(kf.formation || "6-on-6 Half-Court"),
@@ -786,20 +819,21 @@ Return STRICT COMPACT JSON (no markdown fences):
     let allFrames = [];
     const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 4800;
     if (depth === "full") {
-      // Split any game > 25 min into 4 quarter-aligned chunks so Q1 & Q2 each get dedicated sensitivity!
-      const numChunks = totalDur <= 1500 ? 2 : 4;
+      // Tighten chunking to ~6-10 min visual windows so Gemini observes live play starts cleanly
+      const numChunks = totalDur <= 900 ? 2 : totalDur <= 1800 ? 4 : 6;
       const chunkLen = Math.ceil(totalDur / numChunks);
       const qTags = ["Q1", "Q2", "Q3", "Q4"];
       const windows = Array.from({ length: numChunks }, (_, i) => {
         const s = i * chunkLen;
         const e = Math.min(totalDur, (i + 1) * chunkLen);
+        const defaultQ = qTags[Math.min(3, Math.floor((i / numChunks) * 4))];
         return {
           label: `${Math.floor(s / 60)}-${Math.floor(e / 60)}m`,
-          quarterTag: qTags[Math.min(i, 3)],
+          quarterTag: defaultQ,
           count: 14,
           startOffset: `${s}s`,
           endOffset: `${e}s`,
-          focusInstructions: `Log ONLY visually confirmed plays strictly between ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} and ${Math.floor(e / 60)}:${String(e % 60).padStart(2, "0")} (${s}s to ${e}s). Do NOT invent plays to fill a quota. Report absolute tSec between ${s} and ${e} (NEVER > ${totalDur}). Default quarter label for this window is ${qTags[Math.min(i, 3)]} unless a visible scoreboard clearly shows another quarter.`
+          focusInstructions: `Log ONLY visually confirmed plays strictly within this clip window (${s}s to ${e}s of the full game, duration ${Math.max(1, e - s)}s). Do NOT invent plays to fill a quota. Report relative "playStartRelSec" and "outcomeRelSec" in seconds from the start of THIS clip (0 to ${Math.max(1, e - s)}s). Default quarter label for this window is ${defaultQ} unless a visible scoreboard clearly shows another quarter.`
         };
       });
       const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));
@@ -815,29 +849,38 @@ Return STRICT COMPACT JSON (no markdown fences):
         label: "Highlights",
         quarterTag: "Q1",
         count: maxFrames,
-        focusInstructions: "Spread evenly across the active gameplay of the entire video, tagging each play with its actual quarter (Q1, Q2, Q3, or Q4)."
+        focusInstructions: "Spread evenly across the active gameplay of the entire video, tagging each play with its actual quarter (Q1, Q2, Q3, or Q4) and visual playStartRelSec / outcomeRelSec."
       });
       provider = single.provider || provider;
       allFrames = single.frames;
     }
 
-    // Sort chronologically, clamp to real video duration, drop non-action, normalize quarters, & deduplicate within 4s
+    // Sort chronologically, clamp to real video duration, drop non-action, normalize quarters, & deduplicate within 6s on outcomeSec
     const maxAllowedSec = Number(video.durationSec) > 30 ? Number(video.durationSec) - 1 : Infinity;
     allFrames = allFrames
-      .filter(kf => !isNonActionPlay(kf) && kf.tSec <= maxAllowedSec + 15)
+      .filter(kf => !isNonActionPlay(kf) && (kf.outcomeSec ?? kf.tSec) <= maxAllowedSec + 15)
       .map(kf => {
-        const clamped = Math.min(kf.tSec, maxAllowedSec);
+        const clampedOutcome = Math.round(Math.min(Number(kf.outcomeSec ?? kf.tSec ?? 0), maxAllowedSec));
+        const clampedStart = Math.round(Math.max(0, Math.min(Number(kf.playStartSec ?? kf.tSec ?? 0), clampedOutcome)));
         return {
           ...kf,
-          tSec: clamped,
-          quarter: normalizeQuarterLabel(kf.quarter, clamped, Number(video.durationSec) || 0)
+          playStartSec: clampedStart,
+          outcomeSec: clampedOutcome,
+          tSec: clampedStart,
+          clipDurationSec: Math.max(6, Math.min(35, Math.round(clampedOutcome - clampedStart) + 3)),
+          extractionVersion: 2,
+          quarter: normalizeQuarterLabel(kf.quarter, clampedStart, Number(video.durationSec) || 0)
         };
       })
       .sort((a, b) => a.tSec - b.tSec);
     const keyframes = [];
     for (const kf of allFrames) {
-      const prev = keyframes[keyframes.length - 1];
-      if (!prev || Math.abs(kf.tSec - prev.tSec) >= 4) {
+      const kfOut = Number(kf.outcomeSec ?? kf.tSec ?? 0);
+      const isDup = keyframes.some(prev => {
+        const prevOut = Number(prev.outcomeSec ?? prev.tSec ?? 0);
+        return Math.abs(kfOut - prevOut) < 6;
+      });
+      if (!isDup) {
         keyframes.push(kf);
       }
     }
@@ -872,21 +915,34 @@ Return STRICT COMPACT JSON (no markdown fences):
 
 /**
  * Pass-2 HD Play Recognition -> Clean Animated 2D Whiteboard Representation:
- * Inspects a focused 12-second clip ([tSec - 8s, tSec + 4s]) at fps: 1.0 (~12 crisp frames)
- * to accurately recognize the TRUE formation, defense scheme, cap colors, outcome, and
- * exact pass/drive/shot sequence, then renders it as a clean, geometrically verified 2D whiteboard play.
+ * Inspects a full 36-second lookback window ([anchorSec - 32s, anchorSec + 4s]) at fps: 1.5 (~54 crisp frames)
+ * to accurately recognize the TRUE visual play start, outcome timestamp, formation, defense scheme,
+ * cap colors, and exact pass/drive/shot sequence, then renders it as a clean 2D whiteboard play.
  */
-export async function deepAnalyzePlayClip(video, { tSec, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
+export async function deepAnalyzePlayClip(video, { tSec, outcomeSec, playStartSec, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
   const key = resolveGeminiApiKey(apiKey);
   if (!key) throw new Error("GEMINI_API_KEY is not configured.");
-  const centerSec = Math.max(4, Number(tSec) || 10);
-  const startSec = Math.max(0, Math.floor(centerSec - 24));
-  const endSec = Math.ceil(centerSec + 6);
+  const anchorSec = Number.isFinite(Number(outcomeSec)) && Number(outcomeSec) > 0
+    ? Number(outcomeSec)
+    : (Number.isFinite(Number(playStartSec)) && Number(playStartSec) >= 0
+      ? Number(playStartSec) + 14
+      : Math.max(4, Number(tSec) || 10));
+  const startSec = Math.max(0, Math.floor(anchorSec - 32));
+  const endSec = Math.ceil(anchorSec + 4);
+  const defaultPlayStartExample = Math.max(startSec, Math.round(anchorSec - 14));
+  const defaultOutcomeExample = Math.min(endSec, Math.max(defaultPlayStartExample + 3, Math.round(anchorSec)));
 
   const prompt = `
-You are an Olympic water polo video analyst converting a full 30-second possession window (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
+You are an Olympic water polo video analyst converting a full 36-second possession window (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
 
-Watch ALL frames of this 30-second possession window carefully (do NOT guess):
+VISUAL-FIRST TIMING RULE (CRITICAL):
+- IGNORE broadcast announcer timing — announcers react 2-6 seconds after the shot or whistle.
+- Watch the visual frames from start to finish and ground every pass, drive, cap color, and timestamp in what you actually SEE.
+- Return BOTH exact absolute timestamps (strictly ${startSec} <= playStartSec < outcomeSec <= ${endSec}):
+  * "playStartSec": exact absolute second within [${startSec}, ${endSec}] when the live attacking possession visibly starts (crossing half-pool, front-court setup, counterattack launch, or 6-on-5 restart).
+  * "outcomeSec": exact absolute second within [${startSec}, ${endSec}] when the goal/save/exclusion/penalty whistle visibly occurs.
+
+Watch ALL frames of this 36-second possession window carefully (do NOT guess):
 1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
 2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: If an exclusion is drawn in this clip, explain HOW it was drawn (e.g., hole set sealing inside water / bad hole-D positioning, wing beating a press inside, or counter foul) AND show the sequence of steps!
 3. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6") and TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
@@ -899,7 +955,8 @@ Watch ALL frames of this 30-second possession window carefully (do NOT guess):
 Return STRICT JSON (no markdown fences):
 {
   "attackDirection": "left-cage | right-cage",
-  "correctedStartSec": ${Math.max(startSec, centerSec - 8)},
+  "playStartSec": ${defaultPlayStartExample},
+  "outcomeSec": ${defaultOutcomeExample},
   "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
   "verifiedDefenseScheme": "Full Press | Deep M-Drop | 2-4 Drop | 3-Drop | 5-Man Box | Half-Court Defense | Transition Recovery",
   "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
@@ -924,7 +981,7 @@ Return STRICT JSON (no markdown fences):
           parts: [
             {
               fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
-              videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 0.75 }
+              videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 1.5 }
             },
             { text: prompt }
           ]
@@ -969,14 +1026,28 @@ Return STRICT JSON (no markdown fences):
     })
     .filter(Boolean);
 
-  const rawCorrected = Number(parsed.correctedStartSec);
-  const snappedSec = Number.isFinite(rawCorrected) && rawCorrected >= startSec && rawCorrected <= endSec
-    ? Math.round(rawCorrected)
-    : centerSec;
+  const rawPlayStart = Number(parsed.playStartSec ?? parsed.correctedStartSec);
+  const maxAllowedPlayStart = Math.max(startSec, endSec - 3);
+  const fallbackPlayStart = Math.min(maxAllowedPlayStart, Math.max(startSec, Math.round(anchorSec - 14)));
+  const validPlayStart =
+    Number.isFinite(rawPlayStart) && rawPlayStart >= startSec && rawPlayStart <= maxAllowedPlayStart
+      ? Math.round(rawPlayStart)
+      : fallbackPlayStart;
+
+  const rawOutcome = Number(parsed.outcomeSec);
+  const minAllowedOutcome = Math.min(endSec, validPlayStart + 3);
+  const fallbackOutcome = Math.min(endSec, Math.max(minAllowedOutcome, Math.round(anchorSec)));
+  const validOutcome =
+    Number.isFinite(rawOutcome) && rawOutcome >= minAllowedOutcome && rawOutcome <= endSec
+      ? Math.round(rawOutcome)
+      : fallbackOutcome;
 
   return {
-    tSec: snappedSec,
-    originalTSec: centerSec,
+    playStartSec: validPlayStart,
+    outcomeSec: validOutcome,
+    tSec: validPlayStart,
+    clipDurationSec: Math.max(6, Math.min(35, validOutcome - validPlayStart + 3)),
+    originalTSec: anchorSec,
     clipWindow: `${startSec}s-${endSec}s`,
     formation: String(parsed.verifiedFormation || "6-on-6 Half-Court"),
     defenseScheme: String(parsed.verifiedDefenseScheme || "Half-Court Defense"),
@@ -989,6 +1060,7 @@ Return STRICT JSON (no markdown fences):
     defense: geo.defense,
     actions,
     hdVerified: true,
+    extractionVersion: 2,
     modelUsed: model
   };
 }

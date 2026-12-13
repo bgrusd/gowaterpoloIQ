@@ -929,24 +929,49 @@ export default {
     if (p === "/api/ai/deep-analyze-play" && request.method === "POST") {
       const body = await readJson(request);
       const video = await resolveYouTubeUrl(String(body.youtubeUrl || ""));
-      const tSec = Number(body.tSec);
+      const tSec = Number(body.tSec ?? body.playStartSec ?? body.outcomeSec);
+      const timelines = await kvGet(env, "tacticalTimelines", () => ({}));
+      const tl = timelines[video.videoId];
+      let idx = -1;
+      if (tl && Array.isArray(tl.keyframes)) {
+        if (Number.isInteger(body.keyframeIdx) && tl.keyframes[body.keyframeIdx]) {
+          idx = body.keyframeIdx;
+        } else {
+          let bestDist = Infinity;
+          const targetOut = Number.isFinite(Number(body.outcomeSec)) ? Number(body.outcomeSec) : tSec;
+          tl.keyframes.forEach((k, i) => {
+            const dT = Math.abs(Number(k.tSec ?? Infinity) - tSec);
+            const dOut = Number.isFinite(Number(k.outcomeSec))
+              ? Math.abs(Number(k.outcomeSec) - targetOut)
+              : Infinity;
+            const d = Math.min(dT, dOut);
+            if (d <= 10 && d < bestDist) {
+              bestDist = d;
+              idx = i;
+            }
+          });
+        }
+      }
+      const existingKf = idx >= 0 ? tl?.keyframes?.[idx] : null;
+      const outcomeSec = Number.isFinite(Number(body.outcomeSec))
+        ? Number(body.outcomeSec)
+        : (Number.isFinite(Number(existingKf?.outcomeSec)) ? Number(existingKf.outcomeSec) : undefined);
+      const playStartSec = Number.isFinite(Number(body.playStartSec))
+        ? Number(body.playStartSec)
+        : (Number.isFinite(Number(existingKf?.playStartSec)) ? Number(existingKf.playStartSec) : undefined);
+
       const upgraded = await deepAnalyzePlayClip(video, {
         tSec,
+        outcomeSec,
+        playStartSec,
         apiKey: env.GEMINI_API_KEY || "",
         projectId: fbCfg.projectId,
         model: activeModel
       });
-      const timelines = await kvGet(env, "tacticalTimelines", () => ({}));
-      const tl = timelines[video.videoId];
-      if (tl && Array.isArray(tl.keyframes)) {
-        const idx = Number.isInteger(body.keyframeIdx)
-          ? body.keyframeIdx
-          : tl.keyframes.findIndex(k => Math.abs(Number(k.tSec) - tSec) <= 5);
-        if (idx >= 0 && tl.keyframes[idx]) {
-          tl.keyframes[idx] = { ...tl.keyframes[idx], ...upgraded };
-          await kvPut(env, "tacticalTimelines", timelines);
-          saveTacticalTimelineToFirestore(tl, "", fbCfg).catch(() => {});
-        }
+      if (tl && Array.isArray(tl.keyframes) && idx >= 0 && tl.keyframes[idx]) {
+        tl.keyframes[idx] = { ...tl.keyframes[idx], ...upgraded };
+        await kvPut(env, "tacticalTimelines", timelines);
+        saveTacticalTimelineToFirestore(tl, "", fbCfg).catch(() => {});
       }
       return jsonRes({ ok: true, play: upgraded });
     }

@@ -1786,6 +1786,8 @@ export function createAppServer({ dbPath } = {}) {
                       batch.map(item =>
                         deepAnalyzePlayClip(video, {
                           tSec: item.kf.tSec,
+                          outcomeSec: item.kf.outcomeSec,
+                          playStartSec: item.kf.playStartSec,
                           apiKey: activeKey,
                           projectId: activeProjectId,
                           model: activeModel
@@ -1827,29 +1829,55 @@ export function createAppServer({ dbPath } = {}) {
       if (req.method === "POST" && p === "/api/ai/deep-analyze-play") {
         const body = await readJsonBody(req);
         const youtubeUrl = String(body.youtubeUrl || "").trim();
-        const tSec = Number(body.tSec);
+        const rawTSec = body.tSec ?? body.playStartSec ?? body.outcomeSec;
+        const tSec = Number(rawTSec);
         if (!youtubeUrl || !Number.isFinite(tSec)) {
           return sendJson(res, 400, { error: "youtubeUrl and tSec are required." });
         }
         try {
           const video = await resolveYouTubeUrl(youtubeUrl);
+          const tl = db.data.tacticalTimelines?.[video.videoId];
+          let idx = -1;
+          if (tl && Array.isArray(tl.keyframes)) {
+            if (Number.isInteger(body.keyframeIdx) && tl.keyframes[body.keyframeIdx]) {
+              idx = body.keyframeIdx;
+            } else {
+              let bestDist = Infinity;
+              const targetOut = Number.isFinite(Number(body.outcomeSec)) ? Number(body.outcomeSec) : tSec;
+              tl.keyframes.forEach((k, i) => {
+                const dT = Math.abs(Number(k.tSec ?? Infinity) - tSec);
+                const dOut = Number.isFinite(Number(k.outcomeSec))
+                  ? Math.abs(Number(k.outcomeSec) - targetOut)
+                  : Infinity;
+                const d = Math.min(dT, dOut);
+                if (d <= 10 && d < bestDist) {
+                  bestDist = d;
+                  idx = i;
+                }
+              });
+            }
+          }
+          const existingKf = idx >= 0 ? tl?.keyframes?.[idx] : null;
+          const outcomeSec = Number.isFinite(Number(body.outcomeSec))
+            ? Number(body.outcomeSec)
+            : (Number.isFinite(Number(existingKf?.outcomeSec)) ? Number(existingKf.outcomeSec) : undefined);
+          const playStartSec = Number.isFinite(Number(body.playStartSec))
+            ? Number(body.playStartSec)
+            : (Number.isFinite(Number(existingKf?.playStartSec)) ? Number(existingKf.playStartSec) : undefined);
+
           const upgraded = await deepAnalyzePlayClip(video, {
             tSec,
+            outcomeSec,
+            playStartSec,
             apiKey: getActiveGeminiKey(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });
           // Update the cached timeline in-place so all future users benefit from the HD pass!
-          const tl = db.data.tacticalTimelines?.[video.videoId];
-          if (tl && Array.isArray(tl.keyframes)) {
-            const idx = Number.isInteger(body.keyframeIdx)
-              ? body.keyframeIdx
-              : tl.keyframes.findIndex(k => Math.abs(Number(k.tSec) - tSec) <= 5);
-            if (idx >= 0 && tl.keyframes[idx]) {
-              tl.keyframes[idx] = { ...tl.keyframes[idx], ...upgraded };
-              db.save();
-              saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
-            }
+          if (tl && Array.isArray(tl.keyframes) && idx >= 0 && tl.keyframes[idx]) {
+            tl.keyframes[idx] = { ...tl.keyframes[idx], ...upgraded };
+            db.save();
+            saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
           }
           return sendJson(res, 200, { ok: true, play: upgraded });
         } catch (err) {
