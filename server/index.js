@@ -2077,11 +2077,17 @@ export function createAppServer({ dbPath } = {}) {
         "/pricing/": "pricing.html",
         "/about": "about.html",
         "/about/": "about.html",
-        "/app": "index.html",
-        "/app/": "index.html"
+        "/app": "app/index.html",
+        "/app/": "app/index.html"
       };
       const safeRel = cleanRoutes[p] || p.replace(/^\/+/, "");
-      const filePath = path.join(PUBLIC_DIR, safeRel);
+      let filePath = path.join(PUBLIC_DIR, safeRel);
+      if ((!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) && p.startsWith("/app/")) {
+        const lastSeg = p.split("/").pop() || "";
+        if (!lastSeg.includes(".")) {
+          filePath = path.join(PUBLIC_DIR, "app/index.html");
+        }
+      }
       if (filePath.startsWith(PUBLIC_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         const ext = path.extname(filePath).toLowerCase();
         const mime = ({
@@ -2094,6 +2100,12 @@ export function createAppServer({ dbPath } = {}) {
           ".jpeg": "image/jpeg",
           ".png": "image/png",
           ".webp": "image/webp",
+          ".ttf": "font/ttf",
+          ".otf": "font/otf",
+          ".woff": "font/woff",
+          ".woff2": "font/woff2",
+          ".map": "application/json",
+          ".wasm": "application/wasm",
           ".mp4": "video/mp4",
           ".webm": "video/webm",
           ".ico": "image/x-icon"

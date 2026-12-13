@@ -1022,11 +1022,17 @@ export default {
         "/pricing/": "/pricing.html",
         "/about": "/about.html",
         "/about/": "/about.html",
-        "/app": "/index.html",
-        "/app/": "/index.html"
+        "/app": "/app/index.html",
+        "/app/": "/app/index.html"
       };
       if (routeMap[p]) {
         return env.ASSETS.fetch(new Request(new URL(routeMap[p], url.origin), request));
+      }
+      if (p.startsWith("/app/")) {
+        const lastSeg = p.split("/").pop() || "";
+        if (!lastSeg.includes(".")) {
+          return env.ASSETS.fetch(new Request(new URL("/app/index.html", url.origin), request));
+        }
       }
       return env.ASSETS.fetch(request);
     }
