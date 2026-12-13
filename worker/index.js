@@ -21,7 +21,10 @@ import {
   analyzeYouTubeVideoToDrills,
   buildWhiteboardPlayFromText,
   reviewWhiteboardPlayWithGemini,
-  convertSketchImageToPlay
+  convertSketchImageToPlay,
+  explainPlayWithGemini,
+  spotlightCapInPlayWithGemini,
+  sliceCoachPlayToDrillsWithGemini
 } from "../server/services/geminiVideoService.js";
 import {
   fetchTacticalTimelineFromFirestore,
@@ -760,113 +763,106 @@ export default {
     // ---------- COACH AI & SLICE PLAY ----------
     if (p === "/api/coach/text-to-play" && request.method === "POST") {
       const body = await readJson(request);
-      const generated = await buildWhiteboardPlayFromText({
-        apiKey: env.GEMINI_API_KEY || "",
-        projectId: fbCfg.projectId,
-        model: activeModel,
-        description: body.description || ""
-      });
-      return jsonRes(generated);
+      try {
+        const generated = await buildWhiteboardPlayFromText({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          description: body.description || "",
+          formation: String(body.formation || "6-on-5")
+        });
+        return jsonRes(generated);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not build play from description." }, 400);
+      }
     }
 
     if (p === "/api/coach/review-play" && request.method === "POST") {
       const body = await readJson(request);
-      const review = await reviewWhiteboardPlayWithGemini({
-        apiKey: env.GEMINI_API_KEY || "",
-        projectId: fbCfg.projectId,
-        model: activeModel,
-        play: body
-      });
-      return jsonRes(review);
+      try {
+        const review = await reviewWhiteboardPlayWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          play: body
+        });
+        return jsonRes(review);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not review play right now." }, 400);
+      }
     }
 
     if (p === "/api/coach/sketch-to-play" && request.method === "POST") {
       const body = await readJson(request);
-      const converted = await convertSketchImageToPlay({
-        apiKey: env.GEMINI_API_KEY || "",
-        projectId: fbCfg.projectId,
-        model: activeModel,
-        imageBase64: body.imageBase64 || "",
-        formation: String(body.formation || "6-on-5 (4-2)"),
-        title: String(body.title || "Timeout Sketch Play"),
-        players: Array.isArray(body.players) ? body.players : []
-      });
-      return jsonRes(converted);
+      try {
+        const converted = await convertSketchImageToPlay({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          imageBase64: body.imageBase64 || "",
+          strokes: Array.isArray(body.strokes) ? body.strokes : [],
+          formation: String(body.formation || "6-on-5 (4-2)"),
+          title: String(body.title || "Timeout Sketch Play"),
+          players: Array.isArray(body.players) ? body.players : [],
+          offense: Array.isArray(body.offense) ? body.offense : [],
+          defense: Array.isArray(body.defense) ? body.defense : []
+        });
+        return jsonRes(converted);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not convert sketch to play." }, 400);
+      }
     }
 
     if (p === "/api/coach/explain-play" && request.method === "POST") {
       const body = await readJson(request);
-      const title = String(body.title || "Custom Team Play").trim();
-      const formation = String(body.formation || "4-2");
-      const actions = Array.isArray(body.actions) ? body.actions : [];
-      const offense = Array.isArray(body.offense) ? body.offense : [];
-      const defense = Array.isArray(body.defense) ? body.defense : [];
-      const beats = [...new Set(actions.map(a => Number(a.beat || 1)))].sort((a, b) => a - b);
-      const stepList = (beats.length ? beats : [1]).map((b, idx) => {
-        const acts = actions.filter(a => Number(a.beat || 1) === b);
-        const summary = acts.map(a => {
-          if (a.kind === "shot" || a.type === "shot" || a.toId === "GOAL") return `${a.actorId || a.fromId} shoots at the Cage`;
-          if (a.kind === "pass" || a.type === "pass") return `${a.actorId || a.fromId} throws a ${a.passType || "dry"} pass to ${a.toId || "open water"}`;
-          return `${a.actorId} drives into new spacing`;
-        }).join("; ") || "Establish spacing and threaten the defense.";
-        return { stepNum: idx + 1, beat: b, title: `Step ${idx + 1}: Execution`, description: summary };
-      });
-      return jsonRes({
-        overview: `${title} (${formation}) uses coordinated player movement and crisp ball transfers to create an open scoring advantage.`,
-        whenToUse: `Call ${title} in ${formation} situations to force defensive rotation.`,
-        bestAgainst: "Over-shifting zones or tight ball-side presses.",
-        steps: stepList,
-        positionBreakdown: {
-          offense: offense.map(op => ({
-            id: op.id,
-            label: `#${op.num || op.label || op.id} Offense`,
-            positioning: `Starts in ${formation}.`,
-            assignment: "Execute spacing, move on the pass, and attack inside water.",
-            technique: "Keep hips high on eggbeater and hands ready."
-          })),
-          defense: defense.map(dp => ({
-            id: dp.id,
-            label: `${dp.num || dp.label || dp.id} Defense`,
-            positioning: "Ball-side help position.",
-            assignment: "Track ball-side shift and communicate switches early.",
-            technique: "Raise near-post arm cleanly on perimeter threats."
-          }))
-        }
-      });
+      try {
+        const explained = await explainPlayWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          play: body
+        });
+        return jsonRes(explained);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not generate step reasoning." }, 400);
+      }
+    }
+
+    if (p === "/api/coach/spotlight" && request.method === "POST") {
+      const body = await readJson(request);
+      try {
+        const spotlight = await spotlightCapInPlayWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          play: body.play || body,
+          capId: String(body.capId || "O1")
+        });
+        return jsonRes(spotlight);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not generate player spotlight." }, 400);
+      }
     }
 
     if (p === "/api/coach/slice-play" && request.method === "POST") {
       const body = await readJson(request);
-      const customDrills = await kvGet(env, "customDrills", () => []);
-      const title = String(body.playTitle || body.title || "Coach Play").trim();
-      const t2d = body.tactical2D || {
-        formation: body.category || "6-on-5",
-        players: [
-          ...(body.frames?.[0]?.offense || []).map(x => ({ id: x.id, label: x.num || x.id, team: "offense", x: x.x, y: x.y, hasBall: x.id === body.frames?.[0]?.ballHolder })),
-          ...(body.frames?.[0]?.defense || []).map(x => ({ id: x.id, label: x.num || x.id, team: "defense", x: x.x, y: x.y }))
-        ],
-        actions: []
-      };
-      const drill = {
-        id: `coach-drill-${Date.now()}`,
-        title,
-        category: String(body.category || "half-court"),
-        side: body.side === "defense" ? "defense" : "offense",
-        difficulty: "varsity",
-        prompt: `What is the primary read in "${title}"?`,
-        correctTargetId: body.frames?.[1]?.ballHolder || "GOAL",
-        whyOptions: [
-          "Creates the highest-percentage advantage against the defensive rotation.",
-          "Forces a risky pass into a double team.",
-          "Wastes the shot clock on the weak perimeter."
-        ],
-        correctWhyIndex: 0,
-        conceptName: title,
-        tactical2D: t2d
-      };
-      customDrills.unshift(drill);
-      await kvPut(env, "customDrills", customDrills);
-      return jsonRes({ ok: true, count: 1, drills: [drill] });
+      try {
+        const sliced = await sliceCoachPlayToDrillsWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          play: body
+        });
+        const publish = body.publish !== false;
+        if (publish) {
+          const customDrills = await kvGet(env, "customDrills", () => []);
+          const nextDrills = [...(sliced.drills || []), ...customDrills].slice(0, 80);
+          await kvPut(env, "customDrills", nextDrills);
+        }
+        return jsonRes({ ok: true, published: publish, count: sliced.drills.length, drills: sliced.drills });
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not slice play into drills." }, 400);
+      }
     }
 
     // ---------- YOUTUBE SEARCH & GAME FILM LIBRARY / TIMELINE ----------

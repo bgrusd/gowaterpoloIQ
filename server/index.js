@@ -30,6 +30,9 @@ import {
   reviewWhiteboardPlayWithGemini,
   buildWhiteboardPlayFromText,
   convertSketchImageToPlay,
+  explainPlayWithGemini,
+  spotlightCapInPlayWithGemini,
+  sliceCoachPlayToDrillsWithGemini,
   gradeRationaleWithGemini
 } from "./services/geminiVideoService.js";
 import {
@@ -1169,107 +1172,34 @@ export function createAppServer({ dbPath } = {}) {
       // ---------- COACH AI: GENERATE STEP-BY-STEP REASONING & POSITION ROLES FOR ANY PLAY ----------
       if (req.method === "POST" && p === "/api/coach/explain-play") {
         const body = await readJsonBody(req);
-        const title = String(body.title || "Custom Team Play").trim();
-        const formation = String(body.formation || "4-2");
-        const actions = Array.isArray(body.actions) ? body.actions : [];
-        const offense = Array.isArray(body.offense) ? body.offense : [];
-        const defense = Array.isArray(body.defense) ? body.defense : [];
-
-        // Group actions by step/beat
-        const beats = [...new Set(actions.map(a => Number(a.beat || 1)))].sort((a, b) => a - b);
-        const stepList = (beats.length ? beats : [1]).map((b, idx) => {
-          const acts = actions.filter(a => Number(a.beat || 1) === b);
-          const summary = acts.map(a => {
-            if (a.kind === "shot" || a.toId === "GOAL") return `${a.actorId} shoots (${a.passType || "shot"}) at the Cage`;
-            if (a.kind === "pass") return `${a.actorId} throws a ${a.passType || "dry"} pass to ${a.toId || "open water"}`;
-            return `${a.actorId} drives/shifts into new spacing`;
-          }).join("; ") || "Establish initial spacing and threaten the defense.";
-          return {
-            stepNum: idx + 1,
-            beat: b,
-            title: `Step ${idx + 1}: ${acts.some(a => a.kind === "shot" || a.toId === "GOAL") ? "Finish at the Cage" : acts.some(a => a.kind === "pass") ? "Ball Movement & Shift" : "Spacing & Movement"}`,
-            description: `${summary}. This forces the defense to rotate and opens a high-percentage advantage.`
-          };
-        });
-
-        const fallbackPositions = {
-          offense: offense.map(p => {
-            const myActs = actions.filter(a => a.actorId === p.id || a.toId === p.id);
-            const roleText = myActs.length
-              ? myActs.map(a => a.actorId === p.id ? (a.kind === "pass" ? `Pass (${a.passType || "dry"}) to ${a.toId || "teammate"} on Step ${a.beat}` : a.kind === "shot" ? `Finish at the Cage on Step ${a.beat}` : `Drive/reposition on Step ${a.beat}`) : `Catch from ${a.actorId} on Step ${a.beat}`).join(" → ")
-              : "Hold spacing to stretch the defense and stay ready for a bail-out or rebound.";
-            return {
-              id: p.id,
-              label: `#${p.num} Offense`,
-              positioning: `Starts at (${Math.round(p.x)}, ${Math.round(p.y)}) in ${formation}.`,
-              assignment: roleText,
-              technique: "Keep hips high on eggbeater, eyes up on the defense, and hands ready."
-            };
-          }),
-          defense: defense.map(p => ({
-            id: p.id,
-            label: `${p.num} Defense`,
-            positioning: `Defends zone/matchup near (${Math.round(p.x)}, ${Math.round(p.y)}).`,
-            assignment: "Track ball-side shift, protect inside water, and communicate switches early.",
-            technique: "Stay light on hips and raise the proper zone-blocking arm on any perimeter release."
-          }))
-        };
-
-        const fallbackPayload = {
-          overview: `${title} (${formation}) uses coordinated player movement and crisp ball transfers to force a defensive rotation and create a high-percentage look.`,
-          whenToUse: `Call ${title} in ${formation} situations when you want structured movement against an active defense.`,
-          bestAgainst: "Defenses that over-shift ball-side or lose track of weak-side cutters.",
-          steps: stepList,
-          positionBreakdown: fallbackPositions,
-          source: "smart-local"
-        };
-
-        const apiKey = getActiveGeminiKey();
-        if (!apiKey) return sendJson(res, 200, fallbackPayload);
-
         try {
-          const model = db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL;
-          const promptText = `You are an Olympic water polo coach. Generate concise, authentic step-by-step tactical reasoning for this play so the coach can review/edit it before saving to their team playbook.
-Play Title: ${title}
-Formation: ${formation}
-Steps/Actions JSON: ${JSON.stringify(stepList)}
-Offense Caps: ${offense.map(p => p.id).join(", ")}
-Return ONLY valid JSON with keys:
-{
-  "overview": "2-sentence overview of the play",
-  "whenToUse": "1-sentence game situation / shot clock window",
-  "bestAgainst": "1-sentence defense this beats",
-  "steps": [{ "stepNum": 1, "title": "Step 1: ...", "description": "What happens AND WHY it works tactically" }],
-  "positionBreakdown": {
-    "offense": [{ "id": "O1", "label": "#1 ...", "positioning": "...", "assignment": "What to do and why", "technique": "Key water polo cue" }],
-    "defense": [{ "id": "X1", "label": "X1 ...", "positioning": "...", "assignment": "...", "technique": "..." }]
-  }
-}`;
-          const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: promptText }] }],
-              generationConfig: { responseMimeType: "application/json", temperature: 0.4 }
-            })
+          const explained = await explainPlayWithGemini({
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            play: body
           });
-          if (gRes.ok) {
-            const gJson = await gRes.json();
-            const rawTxt = gJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-            const parsed = JSON.parse(rawTxt);
-            return sendJson(res, 200, {
-              overview: parsed.overview || fallbackPayload.overview,
-              whenToUse: parsed.whenToUse || fallbackPayload.whenToUse,
-              bestAgainst: parsed.bestAgainst || fallbackPayload.bestAgainst,
-              steps: Array.isArray(parsed.steps) && parsed.steps.length ? parsed.steps : fallbackPayload.steps,
-              positionBreakdown: parsed.positionBreakdown?.offense?.length ? parsed.positionBreakdown : fallbackPayload.positionBreakdown,
-              source: model
-            });
-          }
-        } catch {
-          // Graceful fallback to smart deterministic explanation
+          return sendJson(res, 200, explained);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
         }
-        return sendJson(res, 200, fallbackPayload);
+      }
+
+      // ---------- COACH AI: PER-CAP SPOTLIGHT INSTRUCTIONS ----------
+      if (req.method === "POST" && p === "/api/coach/spotlight") {
+        const body = await readJsonBody(req);
+        try {
+          const spotlight = await spotlightCapInPlayWithGemini({
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+            play: body.play || body,
+            capId: String(body.capId || "O1")
+          });
+          return sendJson(res, 200, spotlight);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
       }
 
       const pbMatch = p.match(/^\/api\/playbook\/([^/]+)$/);
@@ -1296,9 +1226,12 @@ Return ONLY valid JSON with keys:
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
             imageBase64: body.imageBase64 || "",
+            strokes: Array.isArray(body.strokes) ? body.strokes : [],
             formation: String(body.formation || "6-on-5 (4-2)"),
             title: String(body.title || "Timeout Sketch Play"),
-            players: Array.isArray(body.players) ? body.players : []
+            players: Array.isArray(body.players) ? body.players : [],
+            offense: Array.isArray(body.offense) ? body.offense : [],
+            defense: Array.isArray(body.defense) ? body.defense : []
           });
           // Store original grease-pen sketch snapshot in DB for coach history
           if (!Array.isArray(db.data.savedSketches)) db.data.savedSketches = [];
@@ -1324,7 +1257,8 @@ Return ONLY valid JSON with keys:
             apiKey: getActiveGeminiKey(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
-            description: body.description || ""
+            description: body.description || "",
+            formation: String(body.formation || "6-on-5")
           });
           return sendJson(res, 200, generated);
         } catch (err) {
@@ -1348,21 +1282,43 @@ Return ONLY valid JSON with keys:
         }
       }
 
-      // ---------- COACH WHITEBOARD: SLICE FULL MULTI-STEP PLAY INTO MULTIPLE PAUSE-AND-PREDICT DRILLS ----------
+      // ---------- COACH WHITEBOARD: SLICE PLAY INTO PAUSE-AND-PREDICT DRILLS ----------
       if (req.method === "POST" && p === "/api/coach/slice-play") {
         const sess = requireAdmin(req, res);
         if (!sess) return;
         const body = await readJsonBody(req);
         const frames = Array.isArray(body.frames) ? body.frames : [];
-        if (frames.length < 2) {
-          return sendJson(res, 400, { error: "Add at least 2 steps (frames) to your play before slicing into drills." });
+        if (frames.length < 2 && !body.tactical2D && !Array.isArray(body.actions)) {
+          return sendJson(res, 400, { error: "Add players and actions (or at least 2 frames) before slicing into drills." });
+        }
+
+        const publish = body.publish !== false;
+        if (!frames.length || body.tactical2D || Array.isArray(body.actions)) {
+          try {
+            const sliced = await sliceCoachPlayToDrillsWithGemini({
+              apiKey: getActiveGeminiKey(body.apiKey),
+              projectId: getActiveFirebaseCfg().projectId,
+              model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
+              play: body
+            });
+            for (let i = sliced.drills.length - 1; i >= 0; i--) {
+              const dr = hydrateDrillWith2D({ ...sliced.drills[i], status: publish ? "published" : "draft" });
+              db.data.drills.unshift(dr);
+              if (publish && sess.firebaseIdToken) {
+                await pushPublishedDrillToFirestore(dr, sess.firebaseIdToken, getActiveFirebaseCfg());
+              }
+            }
+            db.save();
+            return sendJson(res, 201, { ok: true, count: sliced.drills.length, published: publish, drills: sliced.drills });
+          } catch (err) {
+            return sendJson(res, 400, { error: err.message });
+          }
         }
 
         const playTitle = String(body.playTitle || "Coach Play").trim();
         const side = body.side === "defense" ? "defense" : "offense";
         const category = String(body.category || "half-court");
         const shotClockBase = Math.max(4, Math.min(30, Number(body.shotClockStart) || 18));
-        const publish = body.publish !== false;
 
         // Determine pause points: manual coach toggles OR automatic detection on every pass / shot / rotation!
         const manualIndices = frames
