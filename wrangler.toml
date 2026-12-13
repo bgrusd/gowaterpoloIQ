@@ -13,6 +13,7 @@ compatibility_flags = ["nodejs_compat"]
 [assets]
 directory = "./public"
 binding = "ASSETS"
+html_handling = "none"
 
 [[routes]]
 pattern = "iq.gowaterpolo.com"
@@ -22,3 +23,7 @@ custom_domain = true
 FIREBASE_PROJECT_ID = "gwp-iq"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 COACH_INVITE_CODE = "GWP-COACH-2026"
+
+[[kv_namespaces]]
+binding = "APP_STORE"
+id = "10977e7cf2314c33ad0d592c10f59202"
