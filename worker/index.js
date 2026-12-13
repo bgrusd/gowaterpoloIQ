@@ -32,7 +32,7 @@ import {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization"
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-GWP-App-Key"
 };
 
 let cachedBaseDrills = null;
@@ -145,6 +145,26 @@ export default {
 
     const url = new URL(request.url);
     const p = url.pathname;
+
+    // Private closed-beta gate: block ALL public internet access to web & API/AI endpoints
+    const requiredKey = String(env.APP_ACCESS_KEY || "").trim();
+    const providedKey = String(request.headers.get("X-GWP-App-Key") || "").trim();
+    if (!requiredKey || providedKey !== requiredKey) {
+      if (p.startsWith("/api/")) {
+        return jsonRes({ error: "Private beta access restricted." }, 403);
+      }
+      return new Response(
+        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>goWaterPolo IQ — Private Beta</title></head><body style='margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1220;color:#f8fafc;font-family:-apple-system,system-ui,sans-serif;text-align:center;padding:24px;'><div><h1 style='margin:0 0 8px;font-size:24px;'>goWaterPolo IQ</h1><p style='margin:0;color:#94a3b8;font-size:15px;'>Private Beta — Public web access is currently closed.</p></div></body></html>",
+        {
+          status: 403,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow"
+          }
+        }
+      );
+    }
     const fbCfg = {
       projectId: env.FIREBASE_PROJECT_ID || "gwp-iq",
       apiKey: env.FIREBASE_API_KEY || ""
