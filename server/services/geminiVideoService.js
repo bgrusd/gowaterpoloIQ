@@ -271,6 +271,105 @@ export function resolveGeminiApiKey(explicitKey = "") {
 }
 
 /**
+ * Resolves a unified Gemini `fileData` source for either a YouTube URL or an uploaded R2/Gemini Files URI.
+ */
+export function resolveVideoPartUri(video = {}) {
+  const fileUri = String(video?.mediaUri || video?.geminiFileUri || video?.youtubeUrl || "").trim();
+  const isUpload = video?.sourceType === "upload" || Boolean(video?.mediaUri || video?.geminiFileUri);
+  const mimeType = String(video?.mimeType || (isUpload ? "video/mp4" : "video/*")).trim();
+  return { fileUri, mimeType, isUpload };
+}
+
+/**
+ * Streams an R2 proxy (or MP4) into the Gemini Files API (`upload/v1beta/files`)
+ * and waits briefly for `ACTIVE` state so all Pass-1 / Pass-2 / Trace endpoints can
+ * analyze private uploaded game film identically to YouTube.
+ */
+export async function uploadR2StreamToGeminiFiles({
+  apiKey,
+  stream,
+  bytes = null,
+  sizeBytes = 0,
+  mimeType = "video/mp4",
+  displayName = "gwpiq-film.mp4"
+} = {}) {
+  const key = resolveGeminiApiKey(apiKey);
+  if (!key) throw new Error("GEMINI_API_KEY is not configured.");
+  if (!stream && !bytes) throw new Error("Missing video stream for Gemini Files upload.");
+
+  const bodyData = bytes || stream;
+  const startHeaders = {
+    "x-goog-api-key": key,
+    "X-Goog-Upload-Protocol": "resumable",
+    "X-Goog-Upload-Command": "start",
+    "X-Goog-Upload-Header-Content-Type": mimeType,
+    "Content-Type": "application/json"
+  };
+  if (Number(sizeBytes) > 0) {
+    startHeaders["X-Goog-Upload-Header-Content-Length"] = String(Math.round(Number(sizeBytes)));
+  }
+
+  const initRes = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files", {
+    method: "POST",
+    headers: startHeaders,
+    body: JSON.stringify({ file: { display_name: String(displayName).slice(0, 120) } })
+  });
+  if (!initRes.ok) {
+    const errText = await initRes.text();
+    throw new Error(`Gemini Files init failed (${initRes.status}): ${errText.slice(0, 180)}`);
+  }
+  const uploadUrl = initRes.headers.get("x-goog-upload-url") || initRes.headers.get("X-Goog-Upload-URL");
+  if (!uploadUrl) throw new Error("Gemini Files API did not return an upload URL.");
+
+  const uploadHeaders = {
+    "X-Goog-Upload-Offset": "0",
+    "X-Goog-Upload-Command": "upload, finalize"
+  };
+  if (Number(sizeBytes) > 0) {
+    uploadHeaders["Content-Length"] = String(Math.round(Number(sizeBytes)));
+  }
+
+  const finRes = await fetch(uploadUrl, {
+    method: "POST",
+    headers: uploadHeaders,
+    body: bodyData
+  });
+  if (!finRes.ok) {
+    const errText = await finRes.text();
+    throw new Error(`Gemini Files upload failed (${finRes.status}): ${errText.slice(0, 180)}`);
+  }
+  const finJson = await finRes.json();
+  let fileInfo = finJson?.file || finJson;
+  const fileName = String(fileInfo?.name || "");
+  let state = String(fileInfo?.state || "ACTIVE").toUpperCase();
+
+  for (let i = 0; i < 12 && state === "PROCESSING" && fileName; i += 1) {
+    await new Promise(r => setTimeout(r, 1500));
+    const pollRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}`, {
+      headers: { "x-goog-api-key": key }
+    });
+    if (pollRes.ok) {
+      const pollJson = await pollRes.json();
+      fileInfo = pollJson?.file || pollJson;
+      state = String(fileInfo?.state || state).toUpperCase();
+    }
+  }
+
+  if (state === "FAILED") {
+    throw new Error("Gemini Files failed while processing uploaded video proxy.");
+  }
+  const fileUri = String(fileInfo?.uri || "");
+  if (!fileUri) throw new Error("Gemini Files API did not return a file URI.");
+
+  return {
+    fileUri,
+    name: fileName,
+    state,
+    expiresAt: Date.now() + 46 * 3600 * 1000
+  };
+}
+
+/**
  * Calls Gemini generateContent with automatic dual-surface routing for 2026 `AQ.` keys:
  *   1. Google AI Studio (generativelanguage.googleapis.com/v1beta/models/{model}:generateContent)
  *   2. Vertex AI Express / Agent Platform (aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent)
@@ -640,6 +739,105 @@ function buildVerified2DFromPlayMeta(kf) {
   return { offense, defense, ballHolder: validCarrier };
 }
 
+/**
+ * Picks an open cage corner away from center goalie based on shooter lateral position.
+ */
+function pickShotCornerForShooter(shooterX = 50, preferredCorner = "") {
+  const pref = String(preferredCorner || "").toLowerCase();
+  if (pref.includes("left")) return { x: 41.2, y: 4.3 };
+  if (pref.includes("right")) return { x: 58.8, y: 4.3 };
+  if (shooterX <= 44) return { x: 58.5, y: 4.3 };
+  if (shooterX >= 56) return { x: 41.5, y: 4.3 };
+  return { x: 58.2, y: 4.3 };
+}
+
+/**
+ * Synthesizes 2-3 clean, PoolBoard-compatible animated beats when an extracted play
+ * lacks a granular playSequence (e.g. Pass-1 scan or concise single-clip read).
+ */
+export function synthesizeActionsFromPlayMeta(kf, geo) {
+  const offense = geo?.offense || [];
+  if (!offense.length) return [];
+  const callout = String(kf.callout || "").toLowerCase();
+  const outcome = String(kf.outcome || "").toLowerCase();
+  const holder = offense.find(p => p.id === geo.ballHolder) || offense[0];
+  const findOff = id => offense.find(p => p.id === id);
+
+  const actions = [];
+  let beat = 1;
+  let current = holder;
+
+  // Detect any cross-pool / skip / 2m center / flat mention in callout
+  const skipMatch = /skip|cross[- ]pool|weak[- ]side|far post/.test(callout);
+  const centerMatch = /center|2m|hole set|2-meter|inside water/.test(callout);
+  const driveMatch = /drive|cut|swim/.test(callout);
+
+  const altTarget =
+    (skipMatch &&
+      (current.id === "O1" || current.id === "O2"
+        ? findOff("O5") || findOff("O6") || findOff("O4")
+        : current.id === "O5" || current.id === "O4" || current.id === "O6"
+        ? findOff("O1") || findOff("O2")
+        : findOff("O4") || findOff("O5"))) ||
+    (centerMatch && findOff("O6") && current.id !== "O6" ? findOff("O6") : null) ||
+    null;
+
+  if (driveMatch && offense[1] && offense[1].id !== current.id) {
+    const d = offense[1];
+    const toX = Math.max(12, Math.min(88, d.x));
+    const toY = Math.max(11, d.y - 7);
+    actions.push({
+      id: `syn-m-${beat}`,
+      beat,
+      type: "swim",
+      kind: "swim",
+      actorId: d.id,
+      fromId: d.id,
+      toX,
+      toY,
+      points: [{ x: d.x, y: d.y }, { x: toX, y: toY }]
+    });
+  }
+
+  if (altTarget && altTarget.id !== current.id) {
+    const passType = skipMatch ? "skip" : centerMatch ? "wet" : "dry";
+    actions.push({
+      id: `syn-p-${beat}`,
+      beat,
+      type: "pass",
+      kind: "pass",
+      actorId: current.id,
+      fromId: current.id,
+      toId: altTarget.id,
+      toX: altTarget.x,
+      toY: altTarget.y,
+      passType,
+      points: [{ x: current.x, y: current.y }, { x: altTarget.x, y: altTarget.y }]
+    });
+    current = altTarget;
+    beat += 1;
+  }
+
+  if (/goal|save|block|shot|penalty/.test(outcome)) {
+    const goalPt = pickShotCornerForShooter(current.x, callout);
+    actions.push({
+      id: `syn-s-${beat}`,
+      beat,
+      type: "shot",
+      kind: "shot",
+      actorId: current.id,
+      fromId: current.id,
+      toId: "GOAL",
+      toX: goalPt.x,
+      toY: goalPt.y,
+      passType: /lob/.test(callout) ? "lob" : /skip shot/.test(callout) ? "skip" : "shot",
+      points: [{ x: current.x, y: current.y }, goalPt]
+    });
+  }
+
+  return actions;
+}
+
 function isNonActionPlay(kf) {
   const outcome = String(kf.outcome || "").toLowerCase();
   const isHighValue = /goal|penalty|exclusion|6-on-5|save|block|steal|counter|timeout/.test(outcome);
@@ -652,20 +850,112 @@ function isNonActionPlay(kf) {
   return false;
 }
 
-function normalizeQuarterLabel(rawQuarter, tSec, totalDur) {
-  const q = String(rawQuarter || "").toUpperCase().trim();
+function normalizeQuarterLabel(rawQuarter, tSec, totalDur, { trustedSegment = false } = {}) {
+  const q = String(rawQuarter || "").toUpperCase().trim().replace(/\s+/g, "");
+  if (q === "OT" || q === "OT1" || q === "OT2" || q === "SHOOTOUT") return q;
   const valid = ["Q1", "Q2", "Q3", "Q4"].includes(q) ? q : null;
+  if (trustedSegment && valid) return valid;
   if (!totalDur || totalDur < 300) return valid || "Q1";
   const frac = Math.max(0, Math.min(0.999, Number(tSec || 0) / totalDur));
   const estIdx = Math.min(3, Math.floor(frac * 4)); // 0=Q1, 1=Q2, 2=Q3, 3=Q4
   const estQ = `Q${estIdx + 1}`;
   if (!valid) return estQ;
   const qIdx = Number(valid.slice(1)) - 1;
-  // Respect broadcast scoreboards, but fix obvious silent-game drift (off by >=2 quarters, or Q3 in first 35% / Q1 in last 40%)
-  if (Math.abs(qIdx - estIdx) >= 2) return estQ;
-  if (qIdx >= 2 && frac < 0.36) return estQ;
-  if (qIdx === 0 && frac > 0.42) return estQ;
+  // Respect broadcast scoreboards, only guard extreme >2-quarter silent-game drift
+  if (Math.abs(qIdx - estIdx) >= 3) return estQ;
   return valid;
+}
+
+/**
+ * Pass 1a Adaptive Game Structure Mapper:
+ * Scans the full video at 0.5 fps (1 frame every 2 seconds) to locate actual live periods
+ * (Q1, Q2, Q3, Q4, OT1, OT2, SHOOTOUT) and dead zones (pregame, halftime, timeouts),
+ * without assuming games start at 0:00 or quarters fit fixed 15-minute buckets.
+ */
+async function mapGameStructureWithGemini(video, { apiKey, model, projectId, totalDur }) {
+  const { fileUri, mimeType } = resolveVideoPartUri(video);
+  if (!fileUri || totalDur <= 720) return null;
+
+  const prompt = `
+You are analyzing a full water polo recording ("${video.title || "Match Film"}", duration ${Math.round(totalDur)}s) sampled at 0.5 fps.
+Map ONLY the chronological structure of the match so the high-detail pass focuses on live water polo and skips dead time.
+
+Identify:
+1. "segments": Active live-play periods in chronological order using labels "Q1", "Q2", "Q3", "Q4", "OT1", "OT2", or "SHOOTOUT".
+   - Look for opening sprints, teams swapping ends, ref whistles starting play, scoreboard period indicators, and final horn / clear break between periods.
+   - Include a ~10s buffer before each period's sprint/start and ~10s after its buzzer.
+   - Do NOT invent overtime or shootout segments unless clearly played.
+2. "deadZones": Long non-play stretches (>= 45s) such as "pregame", "halftime", "break", "timeout", or "postgame".
+
+Return STRICT JSON only:
+{
+  "segments": [
+    { "label": "Q1", "startSec": 45, "endSec": 710 }
+  ],
+  "deadZones": [
+    { "kind": "pregame", "startSec": 0, "endSec": 44 }
+  ]
+}
+`.trim();
+
+  try {
+    const res = await callGeminiGenerateContent({
+      apiKey,
+      model,
+      projectId,
+      timeoutMs: 25000,
+      payload: {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                fileData: { fileUri, mimeType },
+                videoMetadata: { startOffset: "0s", endOffset: `${Math.ceil(totalDur)}s`, fps: 0.5 }
+              },
+              { text: prompt }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 2048
+        }
+      }
+    });
+    const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+      .replace(/```json|```/g, "")
+      .trim();
+    if (!rawText) return null;
+    const parsed = safeParseJson(rawText);
+    const allowedLabels = new Set(["Q1", "Q2", "Q3", "Q4", "OT1", "OT2", "OT", "SHOOTOUT"]);
+    const rawSegs = Array.isArray(parsed?.segments) ? parsed.segments : [];
+    const segments = rawSegs
+      .map(s => {
+        const label = String(s?.label || "Q1").toUpperCase().trim();
+        const startSec = Math.max(0, Math.floor(Number(s?.startSec)));
+        const endSec = Math.min(Math.ceil(totalDur), Math.ceil(Number(s?.endSec)));
+        if (!allowedLabels.has(label) || !Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec - startSec < 30) {
+          return null;
+        }
+        return { label, startSec, endSec };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.startSec - b.startSec);
+
+    if (!segments.length) return null;
+    const deadZones = (Array.isArray(parsed?.deadZones) ? parsed.deadZones : [])
+      .map(d => ({
+        kind: String(d?.kind || "break"),
+        startSec: Math.max(0, Math.floor(Number(d?.startSec) || 0)),
+        endSec: Math.min(Math.ceil(totalDur), Math.ceil(Number(d?.endSec) || 0))
+      }))
+      .filter(d => d.endSec > d.startSec);
+
+    return { segments, deadZones };
+  } catch {
+    return null;
+  }
 }
 
 export async function extractTacticalGameTimeline(video, options = {}) {
@@ -675,15 +965,19 @@ export async function extractTacticalGameTimeline(video, options = {}) {
 
   if (!apiKey) {
     if (options.allowDemo) return buildDemoTacticalTimeline(video);
-    throw new Error("GEMINI_API_KEY is not configured. Add your Gemini API key in Settings or .env to extract a live Tactical Game View from YouTube.");
+    throw new Error("GEMINI_API_KEY is not configured. Add your Gemini API key in Settings or .env to extract a live Tactical Game View.");
   }
 
+  const { fileUri, mimeType, isUpload } = resolveVideoPartUri(video);
   const isRealYouTubeId = video.videoId && /^[a-zA-Z0-9_-]{11}$/.test(video.videoId);
-  if (!isRealYouTubeId) {
+  if (!isUpload && !isRealYouTubeId) {
     throw new Error(`Invalid YouTube video ID ("${video.videoId}").`);
   }
+  if (!fileUri) {
+    throw new Error("Video source URI is missing.");
+  }
 
-  async function extractSingleWindow({ label, quarterTag, focusInstructions, count, startOffset, endOffset }) {
+  async function extractSingleWindow({ label, quarterTag, trustedSegment = false, focusInstructions, count, startOffset, endOffset, windowStartSec = 0, windowEndSec = Infinity }) {
     const prompt = `
 You are an Olympic water polo video analyst logging ONLY VISUALLY CONFIRMED key plays in "${video.title}".
 SCOPE: ${focusInstructions}
@@ -727,7 +1021,7 @@ Return STRICT COMPACT JSON (no markdown fences):
 `.trim();
 
     const videoPart = {
-      fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
+      fileData: { fileUri, mimeType },
       videoMetadata: {
         fps: 1.0,
         ...(startOffset ? { startOffset } : {}),
@@ -794,20 +1088,27 @@ Return STRICT COMPACT JSON (no markdown fences):
         const clipDurationSec = Math.max(6, Math.min(35, Math.round(roundedOutcome - roundedStart) + 3));
 
         const geo = buildVerified2DFromPlayMeta(kf);
+        const actions = synthesizeActionsFromPlayMeta(kf, geo);
+        const hasWin = Number.isFinite(windowEndSec) && windowEndSec > windowStartSec;
+        const edgeDist = hasWin
+          ? Math.min(Math.max(0, roundedOutcome - windowStartSec), Math.max(0, windowEndSec - roundedOutcome))
+          : 999;
         return {
           playStartSec: roundedStart,
           outcomeSec: roundedOutcome,
           tSec: roundedStart,
           clipDurationSec,
           extractionVersion: 2,
-          quarter: String(kf.quarter || quarterTag || "Q1").toUpperCase(),
+          quarter: normalizeQuarterLabel(kf.quarter || quarterTag, roundedStart, Number(video.durationSec) || 0, { trustedSegment }),
           outcome: String(kf.outcome || "Key Play"),
           formation: String(kf.formation || "6-on-6 Half-Court"),
           defenseScheme: String(kf.defenseScheme || "Half-Court Defense"),
           ballHolder: geo.ballHolder,
           callout: String(kf.callout || ""),
           offense: geo.offense,
-          defense: geo.defense
+          defense: geo.defense,
+          actions,
+          _edgeDist: edgeDist
         };
       })
       .filter(f => f.callout && !isNonActionPlay(f));
@@ -815,27 +1116,80 @@ Return STRICT COMPACT JSON (no markdown fences):
   }
 
   let provider = "gemini-api";
+  let extractionMeta = { strategy: depth === "quick" ? "quick-single" : "sliding-60s", pass1Fps: 1.0, overlapSec: 60 };
   try {
     let allFrames = [];
-    const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 4800;
+    const totalDur = Number(video.durationSec) > 60 ? Number(video.durationSec) : 3600;
     if (depth === "full") {
-      // Tighten chunking to ~6-10 min visual windows so Gemini observes live play starts cleanly
-      const numChunks = totalDur <= 900 ? 2 : totalDur <= 1800 ? 4 : 6;
-      const chunkLen = Math.ceil(totalDur / numChunks);
-      const qTags = ["Q1", "Q2", "Q3", "Q4"];
-      const windows = Array.from({ length: numChunks }, (_, i) => {
-        const s = i * chunkLen;
-        const e = Math.min(totalDur, (i + 1) * chunkLen);
-        const defaultQ = qTags[Math.min(3, Math.floor((i / numChunks) * 4))];
-        return {
-          label: `${Math.floor(s / 60)}-${Math.floor(e / 60)}m`,
-          quarterTag: defaultQ,
-          count: 14,
-          startOffset: `${s}s`,
-          endOffset: `${e}s`,
-          focusInstructions: `Log ONLY visually confirmed plays strictly within this clip window (${s}s to ${e}s of the full game, duration ${Math.max(1, e - s)}s). Do NOT invent plays to fill a quota. Report relative "playStartRelSec" and "outcomeRelSec" in seconds from the start of THIS clip (0 to ${Math.max(1, e - s)}s). Default quarter label for this window is ${defaultQ} unless a visible scoreboard clearly shows another quarter.`
+      const OVERLAP_SEC = 60;
+      const MAX_WIN_SEC = 660;
+      const structure = totalDur > 720
+        ? await mapGameStructureWithGemini(video, { apiKey, model, projectId: options.projectId, totalDur })
+        : null;
+
+      const windows = [];
+      if (structure && Array.isArray(structure.segments) && structure.segments.length > 0) {
+        extractionMeta = {
+          strategy: "adaptive-2pass",
+          pass1Fps: 0.5,
+          pass1bFps: 1.0,
+          overlapSec: OVERLAP_SEC,
+          segments: structure.segments
         };
-      });
+        for (const seg of structure.segments) {
+          const segDur = seg.endSec - seg.startSec;
+          if (segDur <= MAX_WIN_SEC + 90) {
+            windows.push({
+              label: `${seg.label} (${Math.floor(seg.startSec / 60)}-${Math.floor(seg.endSec / 60)}m)`,
+              quarterTag: seg.label,
+              trustedSegment: true,
+              count: 14,
+              startOffset: `${seg.startSec}s`,
+              endOffset: `${seg.endSec}s`,
+              windowStartSec: seg.startSec,
+              windowEndSec: seg.endSec,
+              focusInstructions: `Log ONLY visually confirmed plays inside this ${seg.label} period window (${seg.startSec}s to ${seg.endSec}s, duration ${Math.max(1, segDur)}s). Report relative "playStartRelSec" and "outcomeRelSec" in seconds from the start of THIS clip (0 to ${Math.max(1, segDur)}s). Set "quarter" to "${seg.label}".`
+            });
+          } else {
+            const step = MAX_WIN_SEC - OVERLAP_SEC;
+            for (let s = seg.startSec; s < seg.endSec - 30; s += step) {
+              const e = Math.min(seg.endSec, s + MAX_WIN_SEC);
+              windows.push({
+                label: `${seg.label} (${Math.floor(s / 60)}-${Math.floor(e / 60)}m)`,
+                quarterTag: seg.label,
+                trustedSegment: true,
+                count: 14,
+                startOffset: `${s}s`,
+                endOffset: `${e}s`,
+                windowStartSec: s,
+                windowEndSec: e,
+                focusInstructions: `Log ONLY visually confirmed plays inside this ${seg.label} clip window (${s}s to ${e}s, duration ${Math.max(1, e - s)}s). Report relative "playStartRelSec" and "outcomeRelSec" from the start of THIS clip (0 to ${Math.max(1, e - s)}s). Set "quarter" to "${seg.label}".`
+              });
+              if (e >= seg.endSec) break;
+            }
+          }
+        }
+      } else {
+        // Fallback: duration-driven sliding windows with 60s overlap (no hardcoded 60m or quarter-slot assumptions)
+        const winLen = totalDur <= 720 ? totalDur : MAX_WIN_SEC;
+        const step = Math.max(180, winLen - OVERLAP_SEC);
+        for (let s = 0; s < totalDur - 15 || windows.length === 0; s += step) {
+          const e = Math.min(Math.ceil(totalDur), s + winLen);
+          windows.push({
+            label: `${Math.floor(s / 60)}-${Math.floor(e / 60)}m`,
+            quarterTag: "",
+            trustedSegment: false,
+            count: 14,
+            startOffset: `${s}s`,
+            endOffset: `${e}s`,
+            windowStartSec: s,
+            windowEndSec: e,
+            focusInstructions: `Log ONLY visually confirmed plays strictly within this clip window (${s}s to ${e}s of the recording, duration ${Math.max(1, e - s)}s). Skip any warmups, halftime, or timeouts. Read the actual quarter/overtime (Q1, Q2, Q3, Q4, OT1, OT2, SHOOTOUT) visually from scoreboard/play context — do NOT assume quarter from timestamp. Report relative "playStartRelSec" and "outcomeRelSec" from the start of THIS clip (0 to ${Math.max(1, e - s)}s).`
+          });
+          if (e >= totalDur) break;
+        }
+      }
+
       const settled = await Promise.allSettled(windows.map(w => extractSingleWindow(w)));
       for (const s of settled) {
         if (s.status === "fulfilled" && s.value?.frames?.length) {
@@ -847,15 +1201,16 @@ Return STRICT COMPACT JSON (no markdown fences):
       const maxFrames = Math.max(8, Math.min(30, Number(options.maxKeyframes) || 20));
       const single = await extractSingleWindow({
         label: "Highlights",
-        quarterTag: "Q1",
+        quarterTag: "",
+        trustedSegment: false,
         count: maxFrames,
-        focusInstructions: "Spread evenly across the active gameplay of the entire video, tagging each play with its actual quarter (Q1, Q2, Q3, or Q4) and visual playStartRelSec / outcomeRelSec."
+        focusInstructions: "Spread evenly across the active gameplay of the entire video, tagging each play with its actual quarter or overtime (Q1, Q2, Q3, Q4, OT1, OT2, SHOOTOUT) and visual playStartRelSec / outcomeRelSec."
       });
       provider = single.provider || provider;
       allFrames = single.frames;
     }
 
-    // Sort chronologically, clamp to real video duration, drop non-action, normalize quarters, & deduplicate within 6s on outcomeSec
+    // Sort chronologically, clamp to real video duration, drop non-action, & edge-aware deduplicate within ±8s on outcomeSec
     const maxAllowedSec = Number(video.durationSec) > 30 ? Number(video.durationSec) - 1 : Infinity;
     allFrames = allFrames
       .filter(kf => !isNonActionPlay(kf) && (kf.outcomeSec ?? kf.tSec) <= maxAllowedSec + 15)
@@ -868,37 +1223,42 @@ Return STRICT COMPACT JSON (no markdown fences):
           outcomeSec: clampedOutcome,
           tSec: clampedStart,
           clipDurationSec: Math.max(6, Math.min(35, Math.round(clampedOutcome - clampedStart) + 3)),
-          extractionVersion: 2,
-          quarter: normalizeQuarterLabel(kf.quarter, clampedStart, Number(video.durationSec) || 0)
+          extractionVersion: 2
         };
       })
       .sort((a, b) => a.tSec - b.tSec);
     const keyframes = [];
     for (const kf of allFrames) {
       const kfOut = Number(kf.outcomeSec ?? kf.tSec ?? 0);
-      const isDup = keyframes.some(prev => {
+      const dupIdx = keyframes.findIndex(prev => {
         const prevOut = Number(prev.outcomeSec ?? prev.tSec ?? 0);
-        return Math.abs(kfOut - prevOut) < 6;
+        return Math.abs(kfOut - prevOut) <= 8;
       });
-      if (!isDup) {
+      if (dupIdx < 0) {
         keyframes.push(kf);
+      } else if (Number(kf._edgeDist || 0) > Number(keyframes[dupIdx]._edgeDist || 0)) {
+        // Prefer the copy located further from a chunk boundary edge
+        keyframes[dupIdx] = kf;
       }
     }
+    const cleanKeyframes = keyframes.map(({ _edgeDist: _e, ...rest }) => rest);
 
-    if (!keyframes.length) {
+    if (!cleanKeyframes.length) {
       throw new Error(`Gemini (${model}) did not return valid tactical keyframes for "${video.title}".`);
     }
 
     return {
       videoId: video.videoId,
-      youtubeUrl: video.youtubeUrl,
+      youtubeUrl: video.youtubeUrl || "",
+      sourceType: isUpload ? "upload" : "youtube",
       title: video.title,
       durationSec: Number(video.durationSec) || null,
       depth,
       aiMode: "live-gemini",
       aiProvider: provider,
       modelUsed: model,
-      keyframes
+      extractionMeta,
+      keyframes: cleanKeyframes
     };
   } catch (err) {
     if (options.allowDemo) {
@@ -914,47 +1274,176 @@ Return STRICT COMPACT JSON (no markdown fences):
 }
 
 /**
- * Pass-2 HD Play Recognition -> Clean Animated 2D Whiteboard Representation:
- * Inspects a full 36-second lookback window ([anchorSec - 32s, anchorSec + 4s]) at fps: 1.5 (~54 crisp frames)
- * to accurately recognize the TRUE visual play start, outcome timestamp, formation, defense scheme,
- * cap colors, and exact pass/drive/shot sequence, then renders it as a clean 2D whiteboard play.
+ * Helper to validate & normalize court corners + player/ball detections (shared by Pass-2 unified extractor and Trace frame detector).
  */
-export async function deepAnalyzePlayClip(video, { tSec, outcomeSec, playStartSec, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
+function sanitizeCourtCalibration(cIn, attackDirRaw) {
+  const clampUV = (n, fallback) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
+  };
+  const attackDirection = attackDirRaw === "right-cage" ? "right-cage" : "left-cage";
+  const presetCorners = attackDirection === "right-cage"
+    ? {
+        goalSideLeft: { u: 0.68, v: 0.24 },
+        goalSideRight: { u: 0.94, v: 0.58 },
+        sixLeft: { u: 0.22, v: 0.28 },
+        sixRight: { u: 0.42, v: 0.72 }
+      }
+    : {
+        goalSideLeft: { u: 0.06, v: 0.58 },
+        goalSideRight: { u: 0.32, v: 0.24 },
+        sixLeft: { u: 0.58, v: 0.72 },
+        sixRight: { u: 0.78, v: 0.28 }
+      };
+
+  const hasAny = cIn && (cIn.goalSideLeft || cIn.goalSideRight || cIn.sixLeft || cIn.sixRight);
+  if (!hasAny) return null;
+  const candidate = {
+    goalSideLeft: {
+      u: clampUV(cIn.goalSideLeft?.u, presetCorners.goalSideLeft.u),
+      v: clampUV(cIn.goalSideLeft?.v, presetCorners.goalSideLeft.v)
+    },
+    goalSideRight: {
+      u: clampUV(cIn.goalSideRight?.u, presetCorners.goalSideRight.u),
+      v: clampUV(cIn.goalSideRight?.v, presetCorners.goalSideRight.v)
+    },
+    sixLeft: {
+      u: clampUV(cIn.sixLeft?.u, presetCorners.sixLeft.u),
+      v: clampUV(cIn.sixLeft?.v, presetCorners.sixLeft.v)
+    },
+    sixRight: {
+      u: clampUV(cIn.sixRight?.u, presetCorners.sixRight.u),
+      v: clampUV(cIn.sixRight?.v, presetCorners.sixRight.v)
+    }
+  };
+  if (!isValidCourtQuad(candidate)) return null;
+  return { attackDirection, ...candidate };
+}
+
+function sanitizeDetectedPins(rawList) {
+  const clampUV = (n, fallback) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
+  };
+  const usedOffIds = new Set();
+  const usedDefIds = new Set();
+  let seenGk = false;
+  let seenBall = false;
+  const detections = [];
+
+  for (const d of (Array.isArray(rawList) ? rawList : []).slice(0, 24)) {
+    const rawTeam = String(d?.team || "").toLowerCase();
+    const rawId = String(d?.id || d?.label || "").toUpperCase().trim();
+    let team = "offense";
+    if (rawTeam === "ball" || rawId === "BALL") team = "ball";
+    else if (rawTeam === "gk" || rawId === "GK") team = "gk";
+    else if (rawTeam === "defense" || rawId.startsWith("X") || rawId.startsWith("D")) team = "defense";
+
+    const rawBox = Array.isArray(d?.bbox) && d.bbox.length === 4 ? d.bbox.map(Number) : null;
+    const validBox = rawBox && rawBox.every(n => Number.isFinite(n))
+      ? rawBox.map(n => Math.round(Math.max(0, Math.min(1, n)) * 1000) / 1000)
+      : null;
+
+    const uFallback = validBox ? (validBox[1] + validBox[3]) / 2 : 0.5;
+    const vFallback = validBox ? (validBox[0] + validBox[2]) / 2 : 0.5;
+    const u = clampUV(d?.u, uFallback);
+    const v = clampUV(d?.v, vFallback);
+    const confidence = Math.max(0, Math.min(1, Number(d?.confidence) || 0.78));
+
+    if (team === "ball") {
+      if (seenBall) continue;
+      seenBall = true;
+      detections.push({ id: "BALL", team: "ball", label: "BALL", u, v, ...(validBox ? { bbox: validBox } : {}), confidence });
+      continue;
+    }
+    if (team === "gk") {
+      if (seenGk) continue;
+      seenGk = true;
+      detections.push({ id: "GK", team: "gk", label: "GK", u, v, ...(validBox ? { bbox: validBox } : {}), confidence });
+      continue;
+    }
+
+    const prefix = team === "defense" ? "X" : "O";
+    const used = team === "defense" ? usedDefIds : usedOffIds;
+    if (used.size >= 6) continue;
+
+    const reqNum = Number(rawId.replace(/\D/g, ""));
+    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= 6 && !used.has(`${prefix}${reqNum}`)
+      ? reqNum
+      : 0;
+    if (!assignedNum) {
+      for (let n = 1; n <= 6; n++) {
+        if (!used.has(`${prefix}${n}`)) {
+          assignedNum = n;
+          break;
+        }
+      }
+    }
+    if (!assignedNum) continue;
+    const id = `${prefix}${assignedNum}`;
+    used.add(id);
+    detections.push({ id, team, label: id, u, v, ...(validBox ? { bbox: validBox } : {}), confidence });
+  }
+  return detections;
+}
+
+/**
+ * Pass-2 Unified High-FPS Possession Extractor -> 2D Whiteboard Play + Court Homography + Beat Bounding Boxes:
+ * Inspects a full 36-second lookback window ([anchorSec - 32s, anchorSec + 4s]) at fps: 3.5 (~126 frames)
+ * so rapid passes, pump fakes, goalie shifts, court homography corners, and player/ball positions
+ * are captured together in ONE Gemini pass.
+ */
+export async function deepAnalyzePlayClip(video, { tSec, outcomeSec, playStartSec, startSec: explicitStartSec, endSec: explicitEndSec, fps: requestedFps, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
   const key = resolveGeminiApiKey(apiKey);
   if (!key) throw new Error("GEMINI_API_KEY is not configured.");
+  const { fileUri, mimeType } = resolveVideoPartUri(video);
+  if (!fileUri) throw new Error("Video source URI is missing.");
+
+  const hasExplicitBounds = Number.isFinite(Number(explicitStartSec)) && Number.isFinite(Number(explicitEndSec)) && Number(explicitEndSec) > Number(explicitStartSec);
   const anchorSec = Number.isFinite(Number(outcomeSec)) && Number(outcomeSec) > 0
     ? Number(outcomeSec)
     : (Number.isFinite(Number(playStartSec)) && Number(playStartSec) >= 0
       ? Number(playStartSec) + 14
       : Math.max(4, Number(tSec) || 10));
-  const startSec = Math.max(0, Math.floor(anchorSec - 32));
-  const endSec = Math.ceil(anchorSec + 4);
+  const startSec = hasExplicitBounds
+    ? Math.max(0, Math.floor(Number(explicitStartSec)))
+    : Math.max(0, Math.floor(anchorSec - 32));
+  const endSec = hasExplicitBounds
+    ? Math.min(startSec + 45, Math.ceil(Number(explicitEndSec)))
+    : Math.ceil(anchorSec + 4);
   const defaultPlayStartExample = Math.max(startSec, Math.round(anchorSec - 14));
   const defaultOutcomeExample = Math.min(endSec, Math.max(defaultPlayStartExample + 3, Math.round(anchorSec)));
+  const targetFps = Math.min(5, Math.max(1.5, Number(requestedFps) || 2.0));
 
   const prompt = `
-You are an Olympic water polo video analyst converting a full 36-second possession window (${startSec}s to ${endSec}s) of "${video.title}" into a CLEAN, ACCURATE 2D tactical whiteboard play.
+You are an Olympic water polo video analyst converting a full high-detail possession window (${startSec}s to ${endSec}s) of "${video.title || "Match Film"}" into:
+1. A CLEAN, ACCURATE 2D tactical whiteboard play ("playSequence"),
+2. Reusable pool camera homography corners ("courtCalibration"), AND
+3. Player/ball positions with bounding boxes at up to 3 key beats ("keyBeatDetections").
 
 VISUAL-FIRST TIMING RULE (CRITICAL):
 - IGNORE broadcast announcer timing — announcers react 2-6 seconds after the shot or whistle.
-- Watch the visual frames from start to finish and ground every pass, drive, cap color, and timestamp in what you actually SEE.
+- Watch the visual frames from start to finish and ground every pass, pump fake, drive, goalie shift, cap color, and timestamp in what you actually SEE.
 - Return BOTH exact absolute timestamps (strictly ${startSec} <= playStartSec < outcomeSec <= ${endSec}):
-  * "playStartSec": exact absolute second within [${startSec}, ${endSec}] when the live attacking possession visibly starts (crossing half-pool, front-court setup, counterattack launch, or 6-on-5 restart).
+  * "playStartSec": exact absolute second within [${startSec}, ${endSec}] when the live attacking possession visibly starts.
   * "outcomeSec": exact absolute second within [${startSec}, ${endSec}] when the goal/save/exclusion/penalty whistle visibly occurs.
 
-Watch ALL frames of this 36-second possession window carefully (do NOT guess):
-1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs in this clip, DO NOT diagram the static 1-on-GK penalty shot. Instead, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty (e.g., 2m center inside-water seal + wet entry, backdoor wing drive beating a press, or counterattack foul from behind), label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save"), and explain BOTH how offense created the penalty and what the defender did wrong!
-2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: If an exclusion is drawn in this clip, explain HOW it was drawn (e.g., hole set sealing inside water / bad hole-D positioning, wing beating a press inside, or counter foul) AND show the sequence of steps!
-3. Identify the TRUE live formation ("6-on-5 4-2", "6-on-5 3-3", "6-on-6 Half-Court", "Transition 3-on-2", "Transition 2-on-1", or "7-on-6") and TRUE defense scheme (only say "Deep M-Drop", "2-4 Drop", or "3-Drop" if clearly visible; otherwise say "Full Press", "Half-Court Defense", "5-Man Box", or "Transition Recovery").
-4. SPATIAL ORIENTATION RULE (CRITICAL FOR LEFT vs RIGHT ACCURACY): First determine which cage on screen offense is attacking ("left-cage" or "right-cage"). From the ATTACKING OFFENSE'S perspective facing the cage:
-   - If attacking the LEFT cage on screen: Left Wing (O1) / Left Flat (O2) are on the FAR side of the pool (top of frame), and Right Wing (O5) / Right Flat (O4) are on the NEAR side (bottom of frame).
-   - If attacking the RIGHT cage on screen: Left Wing (O1) / Left Flat (O2) are on the NEAR side (bottom of frame), and Right Wing (O5) / Right Flat (O4) are on the FAR side (top of frame).
-   Use this orientation to assign exact USA cap positions (6-on-6: 1=L Wing, 2=L Flat, 3=Point, 4=R Flat, 5=R Wing, 6=2m Center; 6-on-5 4-2: 1=L Wing, 2=L Post, 3=R Post, 4=L Flat, 5=R Flat, 6=R Wing).
-5. Identify the FULL tactical sequence of passes, drives, defensive shifts, and shots using as many beats/steps as needed (typically 4 to 10 beats — do NOT cram everything into 3-4 steps!).
+Watch ALL frames of this high-FPS possession window carefully (do NOT guess):
+1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty and label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save").
+2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: Explain HOW it was drawn and show the sequence of beats.
+3. Identify the TRUE quarter ("Q1"|"Q2"|"Q3"|"Q4"|"OT1"|"OT2"|"SHOOTOUT"), TRUE live formation, and TRUE defense scheme.
+4. SPATIAL ORIENTATION RULE: First determine which cage offense is attacking ("left-cage" or "right-cage"). Map Left Wing (O1) / Left Flat (O2) / Point (O3) / Right Flat (O4) / Right Wing (O5) / Center (O6) accurately from offense's perspective facing the cage.
+5. Identify the FULL tactical sequence of passes, drives, goalie shifts, and shots (typically 4 to 10 beats).
+6. ALSO include in normalized 16:9 UV image coordinates (u=0 left, u=1 right, v=0 top, v=1 bottom):
+   - "courtCalibration": the 4 visible half-court corners ("goalSideLeft", "goalSideRight", "sixLeft", "sixRight") for the attacking half.
+   - "keyBeatDetections": 2 to 3 key frame timestamps inside [${startSec}, ${endSec}] (setup, trigger pass, outcome/shot) with cap coordinates (u, v) and optional bbox [ymin, xmin, ymax, xmax] for visible caps + BALL + GK.
 
 Return STRICT JSON (no markdown fences):
 {
   "attackDirection": "left-cage | right-cage",
+  "quarter": "Q1",
   "playStartSec": ${defaultPlayStartExample},
   "outcomeSec": ${defaultOutcomeExample},
   "verifiedFormation": "6-on-5 4-2 | 6-on-5 3-3 | 6-on-6 Half-Court | Transition 3-on-2 | Transition 2-on-1 | 7-on-6",
@@ -962,43 +1451,92 @@ Return STRICT JSON (no markdown fences):
   "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-  "verifiedCallout": "1-2 accurate coaching sentences describing what happened (for penalties, explain how offense drew the 5m and what defense did wrong).",
+  "verifiedCallout": "1-2 accurate coaching sentences describing what happened.",
   "confidence": "high | medium | low",
   "playSequence": [
-    { "beat": 1, "kind": "pass | move | shot", "from": "O4", "to": "O5 | GOAL", "passType": "dry | wet | skip | lob | shot" }
+    { "beat": 1, "kind": "pass | move | shot", "from": "O1..O6 | X1..X6 | GK", "to": "O1..O6 | GOAL", "toX": 50, "toY": 24, "passType": "dry | wet | skip | lob | shot | drive | swim" }
+  ],
+  "courtCalibration": {
+    "attackDirection": "left-cage | right-cage",
+    "goalSideLeft": { "u": 0.06, "v": 0.58 },
+    "goalSideRight": { "u": 0.32, "v": 0.24 },
+    "sixLeft": { "u": 0.58, "v": 0.72 },
+    "sixRight": { "u": 0.78, "v": 0.28 }
+  },
+  "keyBeatDetections": [
+    {
+      "timestampSec": ${defaultPlayStartExample},
+      "beatLabel": "Setup",
+      "detections": [
+        { "id": "O1", "team": "offense", "u": 0.24, "v": 0.36, "bbox": [0.33, 0.22, 0.39, 0.26], "confidence": 0.9 }
+      ]
+    }
   ]
 }
 `.trim();
 
-  const res = await callGeminiGenerateContent({
-    apiKey: key,
-    model,
-    projectId,
-    payload: {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              fileData: { fileUri: video.youtubeUrl, mimeType: "video/*" },
-              videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 1.5 }
-            },
-            { text: prompt }
-          ]
+  let fpsUsed = targetFps;
+  let res;
+  try {
+    res = await callGeminiGenerateContent({
+      apiKey: key,
+      model,
+      projectId,
+      payload: {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                fileData: { fileUri, mimeType },
+                videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: targetFps }
+              },
+              { text: prompt }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 12288
         }
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        maxOutputTokens: 12288
       }
+    });
+  } catch (err) {
+    if (targetFps > 2.0) {
+      fpsUsed = 2.0;
+      res = await callGeminiGenerateContent({
+        apiKey: key,
+        model,
+        projectId,
+        payload: {
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  fileData: { fileUri, mimeType },
+                  videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: fpsUsed }
+                },
+                { text: prompt }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            maxOutputTokens: 12288
+          }
+        }
+      });
+    } else {
+      throw err;
     }
-  });
+  }
 
   const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
     .replace(/```json|```/g, "")
     .trim();
   if (!rawText) throw new Error("Gemini returned an empty Pass-2 HD analysis.");
-  const parsed = JSON.parse(rawText);
+  const parsed = safeParseJson(rawText);
 
   // Build crisp, geometrically verified whiteboard formation + animated actions from recognized sequence!
   const geo = buildVerified2DFromPlayMeta({
@@ -1007,24 +1545,60 @@ Return STRICT JSON (no markdown fences):
     ballHolder: parsed.ballHolder
   });
 
-  const actions = (Array.isArray(parsed.playSequence) ? parsed.playSequence : [])
+  const gkObj = { id: "GK", num: "GK", x: 50, y: 9.5 };
+  const allCaps = [...geo.offense, ...geo.defense, gkObj];
+  const parsedActions = (Array.isArray(parsed.playSequence) ? parsed.playSequence : [])
     .map((step, idx) => {
-      const fromP = geo.offense.find(p => p.id === step.from) || geo.offense[0];
-      const toP = step.to === "GOAL"
-        ? { x: 50, y: 6.5 }
-        : geo.offense.find(p => p.id === step.to);
-      if (!fromP || !toP) return null;
+      const fromId = String(step.from || geo.ballHolder || geo.offense[0]?.id || "O1").toUpperCase();
+      const fromP = allCaps.find(p => p.id.toUpperCase() === fromId) || geo.offense[0];
+      if (!fromP) return null;
+
+      const rawTo = step.to ? String(step.to).toUpperCase().trim() : "";
+      const isGoal = rawTo === "GOAL" || String(step.kind || "").toLowerCase() === "shot";
+      const toCap = !isGoal && rawTo ? allCaps.find(p => p.id.toUpperCase() === rawTo) : null;
+      const toPt = isGoal
+        ? pickShotCornerForShooter(fromP.x, parsed.verifiedCallout)
+        : toCap
+        ? { x: toCap.x, y: toCap.y }
+        : Number.isFinite(Number(step.toX)) && Number.isFinite(Number(step.toY))
+        ? { x: clampCoordX(step.toX, fromP.x), y: clampCoordY(step.toY, fromP.y) }
+        : null;
+
+      if (!toPt) return null;
+      const rawKind = String(step.kind || "").toLowerCase();
+      const actionType = isGoal
+        ? "shot"
+        : rawKind === "move" || rawKind === "swim" || rawKind === "drive" || (!toCap && !isGoal)
+        ? "swim"
+        : "pass";
+
       return {
         id: `hd-${idx + 1}`,
         beat: Number(step.beat || idx + 1),
-        kind: step.to === "GOAL" || step.kind === "shot" ? "shot" : step.kind === "move" ? "move" : "pass",
+        type: actionType,
+        kind: actionType,
         actorId: fromP.id,
-        toId: step.to === "GOAL" ? "GOAL" : (toP.id || null),
-        passType: step.passType || (step.to === "GOAL" ? "shot" : "dry"),
-        points: [{ x: fromP.x, y: fromP.y }, { x: toP.x, y: toP.y }]
+        fromId: fromP.id,
+        toId: isGoal ? "GOAL" : (toCap?.id || undefined),
+        toX: toPt.x,
+        toY: toPt.y,
+        passType: step.passType || (isGoal ? "shot" : actionType === "pass" ? "dry" : undefined),
+        points: [{ x: fromP.x, y: fromP.y }, toPt]
       };
     })
     .filter(Boolean);
+
+  const actions =
+    parsedActions.length > 0
+      ? parsedActions
+      : synthesizeActionsFromPlayMeta(
+          {
+            outcome: parsed.verifiedOutcome,
+            callout: parsed.verifiedCallout,
+            formation: parsed.verifiedFormation,
+          },
+          geo
+        );
 
   const rawPlayStart = Number(parsed.playStartSec ?? parsed.correctedStartSec);
   const maxAllowedPlayStart = Math.max(startSec, endSec - 3);
@@ -1042,13 +1616,34 @@ Return STRICT JSON (no markdown fences):
       ? Math.round(rawOutcome)
       : fallbackOutcome;
 
+  const courtCalibration = sanitizeCourtCalibration(
+    parsed.courtCalibration,
+    parsed.courtCalibration?.attackDirection || parsed.attackDirection
+  );
+  const keyBeatDetections = (Array.isArray(parsed.keyBeatDetections) ? parsed.keyBeatDetections : [])
+    .slice(0, 3)
+    .map(b => {
+      const ts = Math.max(startSec, Math.min(endSec, Math.round(Number(b?.timestampSec ?? validPlayStart))));
+      const detections = sanitizeDetectedPins(b?.detections);
+      if (!detections.length) return null;
+      return {
+        timestampSec: ts,
+        beatLabel: String(b?.beatLabel || "Beat").slice(0, 32),
+        detections
+      };
+    })
+    .filter(Boolean);
+
   return {
+    ...(parsed.quarter ? { quarter: normalizeQuarterLabel(parsed.quarter, validPlayStart, Number(video.durationSec) || 0, { trustedSegment: true }) } : {}),
     playStartSec: validPlayStart,
     outcomeSec: validOutcome,
     tSec: validPlayStart,
     clipDurationSec: Math.max(6, Math.min(35, validOutcome - validPlayStart + 3)),
     originalTSec: anchorSec,
     clipWindow: `${startSec}s-${endSec}s`,
+    extractedRange: { startSec, endSec },
+    fpsUsed,
     formation: String(parsed.verifiedFormation || "6-on-6 Half-Court"),
     defenseScheme: String(parsed.verifiedDefenseScheme || "Half-Court Defense"),
     outcome: String(parsed.verifiedOutcome || "Key Play"),
@@ -1059,9 +1654,11 @@ Return STRICT JSON (no markdown fences):
     offense: geo.offense,
     defense: geo.defense,
     actions,
+    ...(courtCalibration ? { courtCalibration } : {}),
+    ...(keyBeatDetections.length ? { keyBeatDetections } : {}),
     hdVerified: true,
     extractionVersion: 2,
-    modelUsed: model
+    modelUsed: res.resolvedModel || model
   };
 }
 
@@ -2632,5 +3229,235 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
     branchingReads: Array.isArray(parsed.branchingReads)
       ? parsed.branchingReads.map(sanitizeCoachingText).filter(Boolean)
       : []
+  };
+}
+
+function isValidCourtQuad(c) {
+  if (!c) return false;
+  const pts = [c.goalSideLeft, c.goalSideRight, c.sixRight, c.sixLeft];
+  if (pts.some((p) => !p || !Number.isFinite(p.u) || !Number.isFinite(p.v))) return false;
+  if (pts.some((p) => p.u < 0.02 || p.u > 0.98 || p.v < 0.05 || p.v > 0.92)) return false;
+
+  // Strictly convex polygon [goalSideLeft, goalSideRight, sixRight, sixLeft]
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    const d = pts[(i + 2) % 4];
+    const cross = (b.u - a.u) * (d.v - b.v) - (b.v - a.v) * (d.u - b.u);
+    if (Math.abs(cross) < 1e-4) return false;
+    const s = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+
+  const goalSpan = Math.hypot(c.goalSideRight.u - c.goalSideLeft.u, c.goalSideRight.v - c.goalSideLeft.v);
+  const sixSpan = Math.hypot(c.sixRight.u - c.sixLeft.u, c.sixRight.v - c.sixLeft.v);
+  if (goalSpan < 0.14 || sixSpan < 0.18) return false;
+
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    area += a.u * b.v - b.u * a.v;
+  }
+  return Math.abs(area) * 0.5 >= 0.06;
+}
+
+/**
+ * Pass-2 single-frame/1s-window detector: detects screen-space swimmer & ball positions
+ * and the 4 outer half-court corners (goalSideLeft, goalSideRight, sixLeft, sixRight)
+ * using gemini-3.5-flash-lite with strict timeout & convex quad validation.
+ */
+export async function detectFramePlayersAndCourt(
+  video,
+  {
+    timestampSec = 0,
+    imageBase64 = "",
+    offenseCapColor = "white",
+    apiKey = "",
+    projectId = ""
+  } = {}
+) {
+  const key = resolveGeminiApiKey(apiKey);
+  if (!key) {
+    throw new Error("GEMINI_API_KEY is missing. Please configure Gemini API credentials.");
+  }
+  const hasImage = typeof imageBase64 === "string" && imageBase64.trim().length > 64;
+  const { fileUri, mimeType } = resolveVideoPartUri(video);
+  if (!hasImage && !fileUri) {
+    throw new Error("Provide a video source URI or frame imageBase64 to detect players.");
+  }
+
+  const ts = Math.max(0, Math.round(Number(timestampSec) || 0));
+  const startSec = Math.max(0, ts);
+  const endSec = startSec + 1;
+
+  const prompt = `
+Analyze the water polo game frame at t=${ts}s in normalized 16:9 UV space (u=0 left edge, u=1 right edge, v=0 top edge, v=1 bottom edge).
+Return STRICT JSON only:
+{
+  "attackDirection": "left-cage | right-cage",
+  "courtCorners": {
+    "goalSideLeft": { "u": 0..1, "v": 0..1 },
+    "goalSideRight": { "u": 0..1, "v": 0..1 },
+    "sixLeft": { "u": 0..1, "v": 0..1 },
+    "sixRight": { "u": 0..1, "v": 0..1 }
+  },
+  "detections": [
+    { "id": "O1"|"X1"|"GK"|"BALL", "team": "offense"|"defense"|"gk"|"ball", "u": 0..1, "v": 0..1, "confidence": 0..1 }
+  ]
+}
+Rules:
+1. "goalSideLeft" and "goalSideRight": where the goal line meets the LEFT and RIGHT pool sidelines (from attacking offense's perspective facing the cage).
+2. "sixLeft" and "sixRight": where the 6m line meets the LEFT and RIGHT pool sidelines (from offense's perspective).
+3. Detect visible caps (up to 6 offense with unique IDs O1..O6, up to 6 defense with unique IDs X1..X6, 1 defending GK, and 1 BALL). Offense typically wears ${offenseCapColor} caps.
+`.trim();
+
+  const parts = [];
+  if (hasImage) {
+    const cleanB64 = imageBase64.replace(/^data:image\/\w+;base64,/, "").trim();
+    parts.push({
+      inlineData: {
+        mimeType: "image/jpeg",
+        data: cleanB64
+      }
+    });
+  } else {
+    parts.push({
+      fileData: { fileUri, mimeType },
+      videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 1 }
+    });
+  }
+  parts.push({ text: prompt });
+
+  const res = await callGeminiGenerateContent({
+    apiKey: key,
+    model: "gemini-3.5-flash-lite",
+    projectId,
+    timeoutMs: 12000,
+    payload: {
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 1536
+      }
+    }
+  });
+  const usedModel = res.resolvedModel || "gemini-3.5-flash-lite";
+
+  const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+    .replace(/```json|```/g, "")
+    .trim();
+  if (!rawText) throw new Error("Gemini returned an empty frame detection payload.");
+  const parsed = JSON.parse(rawText);
+
+  const clampUV = (n, fallback) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
+  };
+  const attackDir = parsed.attackDirection === "right-cage" ? "right-cage" : "left-cage";
+  const presetCorners = attackDir === "right-cage"
+    ? {
+        goalSideLeft: { u: 0.68, v: 0.24 },
+        goalSideRight: { u: 0.94, v: 0.58 },
+        sixLeft: { u: 0.22, v: 0.28 },
+        sixRight: { u: 0.42, v: 0.72 }
+      }
+    : {
+        goalSideLeft: { u: 0.06, v: 0.58 },
+        goalSideRight: { u: 0.32, v: 0.24 },
+        sixLeft: { u: 0.58, v: 0.72 },
+        sixRight: { u: 0.78, v: 0.28 }
+      };
+
+  const cIn = parsed.courtCorners || {};
+  const candidateCorners = {
+    goalSideLeft: {
+      u: clampUV(cIn.goalSideLeft?.u, presetCorners.goalSideLeft.u),
+      v: clampUV(cIn.goalSideLeft?.v, presetCorners.goalSideLeft.v)
+    },
+    goalSideRight: {
+      u: clampUV(cIn.goalSideRight?.u, presetCorners.goalSideRight.u),
+      v: clampUV(cIn.goalSideRight?.v, presetCorners.goalSideRight.v)
+    },
+    sixLeft: {
+      u: clampUV(cIn.sixLeft?.u, presetCorners.sixLeft.u),
+      v: clampUV(cIn.sixLeft?.v, presetCorners.sixLeft.v)
+    },
+    sixRight: {
+      u: clampUV(cIn.sixRight?.u, presetCorners.sixRight.u),
+      v: clampUV(cIn.sixRight?.v, presetCorners.sixRight.v)
+    }
+  };
+  const cornersFromPreset = !isValidCourtQuad(candidateCorners);
+  const courtCorners = cornersFromPreset ? presetCorners : candidateCorners;
+
+  const usedOffIds = new Set();
+  const usedDefIds = new Set();
+  let seenGk = false;
+  let seenBall = false;
+  const detections = [];
+
+  for (const d of (Array.isArray(parsed.detections) ? parsed.detections : []).slice(0, 24)) {
+    const rawTeam = String(d?.team || "").toLowerCase();
+    const rawId = String(d?.id || d?.label || "").toUpperCase().trim();
+    let team = "offense";
+    if (rawTeam === "ball" || rawId === "BALL") team = "ball";
+    else if (rawTeam === "gk" || rawId === "GK") team = "gk";
+    else if (rawTeam === "defense" || rawId.startsWith("X") || rawId.startsWith("D")) team = "defense";
+
+    const u = clampUV(d?.u, 0.5);
+    const v = clampUV(d?.v, 0.5);
+    const confidence = Math.max(0, Math.min(1, Number(d?.confidence) || 0.75));
+
+    if (team === "ball") {
+      if (seenBall) continue;
+      seenBall = true;
+      detections.push({ id: "BALL", team: "ball", label: "BALL", u, v, confidence });
+      continue;
+    }
+    if (team === "gk") {
+      if (seenGk) continue;
+      seenGk = true;
+      detections.push({ id: "GK", team: "gk", label: "GK", u, v, confidence });
+      continue;
+    }
+
+    const prefix = team === "defense" ? "X" : "O";
+    const used = team === "defense" ? usedDefIds : usedOffIds;
+    if (used.size >= 6) continue;
+
+    const reqNum = Number(rawId.replace(/\D/g, ""));
+    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= 6 && !used.has(`${prefix}${reqNum}`)
+      ? reqNum
+      : 0;
+    if (!assignedNum) {
+      for (let n = 1; n <= 6; n++) {
+        if (!used.has(`${prefix}${n}`)) {
+          assignedNum = n;
+          break;
+        }
+      }
+    }
+    if (!assignedNum) continue;
+    const id = `${prefix}${assignedNum}`;
+    used.add(id);
+    detections.push({ id, team, label: id, u, v, confidence });
+  }
+
+  return {
+    ok: true,
+    videoId: String(video?.videoId || ""),
+    youtubeUrl: String(video?.youtubeUrl || ""),
+    timestampSec: ts,
+    attackDirection: attackDir,
+    courtCorners,
+    rawAiCourtCorners: candidateCorners,
+    cornersFromPreset,
+    detections,
+    modelUsed: usedModel,
+    detectedAt: Date.now()
   };
 }

@@ -1,92 +1,293 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model — goWaterPolo IQ
+// Assumed Data Model — goWaterPolo IQ (gwp-iq)
 // ===============================================================
 //
 // Collection: users
 // Document ID: {uid} (Firebase Auth UID)
 // Fields:
-//   - name: string (required, 1..100 chars) - Athlete/coach display name
-//   - role: string (required, enum: 'player' | 'coach' | 'admin', immutable after create)
-//   - cap: string (optional, 0..10 chars) or int (1..99) - Cap number
-//   - position: string (optional, 0..60 chars) - Water polo position
-//   - handedness: string (optional, enum: 'right' | 'left' | 'ambidextrous')
-//   - teamId: string (optional, 0..128 chars) or null - Active team ID
-//   - xp: int (optional, 0..10000000) - Experience points
-//   - streak: int (optional, 0..10000) - Daily training streak
 //   - uid: string (optional, must match {uid}, immutable)
 //   - email: string (optional, valid email, <= 254 chars) - Private PII
-//   - level: string (optional, 0..60 chars) - Competitive tier
-//   - iqRating: int (optional, 0..5000) - Tactical IQ rating
-//   - createdAt: timestamp (optional, immutable)
-//   - updatedAt: timestamp (optional)
+//   - name: string (required, 1..100 chars) - Athlete/coach display name
+//   - role: string (required, enum: 'player' | 'coach' | 'admin', immutable unless admin claim)
+//   - cap: string (0..10 chars) or int (0..99) (optional)
+//   - capNum: string (0..10 chars) or int (0..99) (optional)
+//   - position: string (optional, 0..60 chars)
+//   - handedness: string (optional, enum: 'right' | 'left' | 'ambidextrous')
+//   - avatarUrl: string (optional, 0..500 chars, valid URL or /api/media/avatar/* path)
+//   - teamId: string (0..128 chars) or null (optional)
+//   - teamIds: list<string> (optional, <= 50 entries)
+//   - activeTeamId: string (0..128 chars) or null (optional)
+//   - xp: int (optional, 0..10000000)
+//   - streak: int (optional, 0..10000)
+//   - iqRating: int (optional, 0..5000)
+//   - accuracy: number (optional, 0..100)
+//   - avgRtMs: number (optional, 0..600000)
+//   - totalAttempts: int (optional, 0..1000000)
+//   - level: string (optional, 0..60 chars)
+//   - club: string (optional, 0..100 chars)
+//   - joinCode: string (optional, 0..32 chars)
+//   - preferences: map (optional, <= 30 keys)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: users/{uid}/attempts
+// Document ID: {attemptId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - uid: string (optional, must match {uid}, immutable)
+//   - teamId: string (0..128 chars) or null (optional)
+//   - drillId: string (required, 1..128 chars)
+//   - category: string (optional, 0..64 chars)
+//   - mode: string (optional, 0..64 chars)
+//   - correct: bool (required)
+//   - reactionMs: number (optional, 0..600000)
+//   - selectedTargetId: string (0..128 chars) or null (optional)
+//   - selectedWhyIndex: int (0..20) or null (optional)
+//   - ts: timestamp or int >= 0 (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: users/{uid}/playNotes
+// Document ID: {playId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - playId: string (optional, must match {playId}, 1..128 chars)
+//   - uid: string (optional, must match {uid}, immutable)
+//   - notes: string (optional, 0..5000 chars)
+//   - note: string (optional, 0..5000 chars)
+//   - playerNotes: string (optional, 0..5000 chars)
+//   - bookmarked: bool (optional)
+//   - mastered: bool (optional)
+//   - tags: list (optional, <= 20 entries)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: coachDrafts
+// Document ID: {draftId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - type: string (required, 1..40 chars)
+//   - title: string (required, 0..200 chars)
+//   - ownerUid: string (required, 1..128 chars, immutable)
+//   - teamId: string (0..128 chars) or null (optional)
+//   - payloadJson: string (optional, 0..900000 chars)
+//   - payload: map (optional, <= 50 keys)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: teams
 // Document ID: {teamId}
 // Fields:
-//   - name: string (required, 1..100 chars) - Team name
-//   - coachUid: string (required, 1..128 chars, immutable) - Owning coach UID
-//   - memberUids: list<string> (required, <= 100 entries) - Authenticated roster UIDs
 //   - id: string (optional, 1..128 chars)
+//   - name: string (required, 1..100 chars)
+//   - club: string (optional, 0..100 chars)
 //   - level: string (optional, 0..80 chars)
 //   - season: string (optional, 0..40 chars)
+//   - joinCode: string (optional, 0..32 chars)
 //   - inviteCode: string (optional, 0..32 chars)
-//   - players: list (optional, <= 100 entries)
-//   - createdAt: timestamp (optional, immutable)
-//   - updatedAt: timestamp (optional)
+//   - coachUid: string (required, 1..128 chars, immutable)
+//   - coachName: string (optional, 0..100 chars)
+//   - assistantCoachUids: list<string> (optional, <= 20 entries)
+//   - memberUids: list<string> (required, <= 150 entries)
+//   - players: list (optional, <= 150 entries)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teams/{teamId}/playOverrides
+// Document ID: {playId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - playId: string (optional, 1..128 chars)
+//   - teamCallName: string (optional, 0..150 chars)
+//   - playerNotes: string (optional, 0..5000 chars)
+//   - isStandard: bool (optional)
+//   - filmLink: map (optional, allowed keys: videoId, youtubeUrl, title, timestampSec)
+//   - updatedBy: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teams/{teamId}/gamePlans
+// Document ID: {planId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - title: string (required, 1..150 chars)
+//   - opponent: string (optional, 0..150 chars)
+//   - dateLabel: string (optional, 0..80 chars)
+//   - notes: string (optional, 0..5000 chars)
+//   - playIds: list (optional, <= 100 entries)
+//   - createdBy: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teams/{teamId}/matchupStrategies
+// Document ID: {strategyId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - focus: string (optional, enum: 'defense' | 'offense' | 'special')
+//   - opponentTrait: string (required, 1..200 chars)
+//   - headline: string (optional, 0..200 chars)
+//   - overview: string (optional, 0..3000 chars)
+//   - zoneScheme: string (optional, 0..80 chars)
+//   - defensiveStrategy: map (optional, <= 10 keys)
+//   - offensiveStrategy: map (optional, <= 10 keys)
+//   - isCustom: bool (optional)
+//   - createdBy: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teams/{teamId}/glossary
+// Document ID: {termId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - term: string (required, 1..120 chars)
+//   - category: string (optional, 0..80 chars)
+//   - definition: string (required, 1..2000 chars)
+//   - isCustom: bool (optional)
+//   - createdBy: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teams/{teamId}/studyLogs
+// Document ID: {logId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - uid: string (required, 1..128 chars, immutable)
+//   - playId: string (required, 1..128 chars)
+//   - playerName: string (optional, 0..100 chars)
+//   - capNum: string (0..10 chars) or int (0..99) (optional)
+//   - quizPassed: bool (optional)
+//   - studiedAt: timestamp or int >= 0 (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: playbookPlays
 // Document ID: {playId}
 // Fields:
-//   - traditionalName: string (required, 1..150 chars) - Play name
-//   - isStandard: bool (required, immutable) - true for global library plays, false for custom team plays
-//   - coachUid: string (required if isStandard == false, 1..128 chars, immutable)
-//   - teamId: string (optional, 1..128 chars) - Owning team ID for custom plays
 //   - id: string (optional, 1..128 chars)
+//   - traditionalName: string (required, 1..150 chars)
 //   - title: string (optional, 0..150 chars)
 //   - teamCallName: string (optional, 0..150 chars)
 //   - category: string (optional, 0..60 chars)
 //   - side: string (optional, enum: 'offense' | 'defense')
 //   - formation: string (optional, 0..60 chars)
 //   - overallDescription: string (optional, 0..2000 chars)
+//   - overview: string (optional, 0..2000 chars)
 //   - whenToUse: string (optional, 0..1000 chars)
 //   - bestAgainst: string (optional, 0..1000 chars)
 //   - steps: list (optional, <= 40 entries)
+//   - stepDescriptions: list (optional, <= 40 entries)
+//   - tactical2D: map (optional, <= 20 keys)
 //   - positionBreakdown: map (optional, keys: 'offense', 'defense')
+//   - filmLink: map (optional, allowed keys: videoId, youtubeUrl, title, timestampSec)
+//   - isStandard: bool (required, immutable)
 //   - isCoachCustom: bool (optional)
-//   - createdAt: timestamp or int (optional, immutable)
-//   - updatedAt: timestamp or int (optional)
+//   - visibility: string (optional, enum: 'private' | 'team' | 'system')
+//   - coachUid: string (required if isStandard == false, 1..128 chars, immutable)
+//   - teamId: string (0..128 chars) or null (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: tacticalTimelines
-// Document ID: {videoId} (11-char YouTube video ID, up to 32 chars)
+// Document ID: {videoId}
 // Fields:
 //   - videoId: string (required, must match {videoId}, 1..32 chars, immutable)
 //   - youtubeUrl: string (required, valid http/https URL, <= 500 chars)
-//   - keyframesJson: string (required, 1..900000 chars) - Serialized tactical keyframes
 //   - title: string (optional, 0..300 chars)
+//   - thumbnail: string (optional, valid http/https URL, <= 500 chars)
+//   - publishedAt: string (optional, 0..40 chars)
 //   - aiMode: string (optional, 0..60 chars)
 //   - modelUsed: string (optional, 0..80 chars)
 //   - keyframeCount: int (optional, 0..5000)
-//   - analyzedAt: int or timestamp (optional)
-//   - createdAt: timestamp (optional, immutable)
-//   - updatedAt: timestamp (optional)
+//   - analyzedAt: timestamp or int >= 0 (optional)
+//   - keyframesJson: string (optional/required if no payloadJson, 1..900000 chars)
+//   - payloadJson: string (optional/required if no keyframesJson, 1..900000 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
-// Collection: videoAnalyses
-// Document ID: {videoId} (YouTube video ID, up to 32 chars)
+// Collection: filmTraceStore
+// Document ID: {videoId}
+// Fields:
+//   - videoId: string (required, must match {videoId}, 1..80 chars, immutable)
+//   - viewCount: int (required, 0..500)
+//   - frameCount: int (required, 0..5000)
+//   - payloadJson: string (required, 1..900000 chars)
+//   - visibility: string (optional, enum: 'system' | 'team' | 'private')
+//   - teamId: string (0..128 chars) or null (optional)
+//   - ownerUid: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (required)
+//
+// Collection: filmCatalog
+// Document ID: {videoId}
 // Fields:
 //   - videoId: string (required, must match {videoId}, 1..32 chars, immutable)
 //   - youtubeUrl: string (required, valid http/https URL, <= 500 chars)
-//   - drillsJson: string (required, 1..900000 chars) - Serialized extracted drills
+//   - title: string (optional, 0..300 chars)
+//   - thumbnail: string (optional, valid http/https URL, <= 500 chars)
+//   - publishedAt: string (optional, 0..40 chars)
+//   - recordedDate: string (optional, 0..40 chars)
+//   - assignedTeamIds: list (optional, <= 50 entries)
+//   - tags: list (optional, <= 30 entries)
+//   - coachNotes: string (optional, 0..5000 chars)
+//   - ownerRole: string (optional, enum: 'coach' | 'player')
+//   - ownerUid: string (optional, 1..128 chars)
+//   - playlistId: string (0..128 chars) or null (optional)
+//   - playlistTitle: string (0..200 chars) or null (optional)
+//   - aiMode: string (optional, 0..60 chars)
+//   - keyframeCount: int (optional, 0..5000)
+//   - analyzed: bool (optional)
+//   - analyzedAt: timestamp or int >= 0 (optional)
+//   - formations: list (optional, <= 20 entries)
+//   - sampleCallouts: list (optional, <= 20 entries)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: videoAnalyses
+// Document ID: {videoId}
+// Fields:
+//   - videoId: string (required, must match {videoId}, 1..32 chars, immutable)
+//   - youtubeUrl: string (required, valid http/https URL, <= 500 chars)
+//   - drillsJson: string (required, 1..900000 chars)
 //   - title: string (optional, 0..300 chars)
 //   - channelTitle: string (optional, 0..150 chars)
 //   - thumbnail: string (optional, valid http/https URL, <= 500 chars)
 //   - modelUsed: string (optional, 0..80 chars)
 //   - aiProvider: string (optional, 0..60 chars)
 //   - drillCount: int (optional, 0..1000)
-//   - analyzedAt: int or timestamp (optional)
-//   - createdAt: timestamp (optional, immutable)
-//   - updatedAt: timestamp (optional)
+//   - analyzedAt: timestamp or int >= 0 (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: drills
+// Document ID: {drillId}
+// Fields:
+//   - id: string (required, 1..128 chars)
+//   - title: string (required, 1..200 chars)
+//   - category: string (optional, 0..80 chars)
+//   - pillar: string (optional, 0..100 chars)
+//   - status: string (optional, enum: 'draft' | 'published' | 'archived')
+//   - visibility: string (optional, enum: 'system' | 'team' | 'private')
+//   - teamId: string (0..128 chars) or null (optional)
+//   - coachUid: string (optional, 1..128 chars)
+//   - youtubeUrl: string (optional, 0..500 chars, '' or valid http/https URL)
+//   - filmFreezeSec: number (optional, 0..86400)
+//   - drillJson: string (optional, 0..900000 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: mediaAvatars
+// Document ID: {avatarId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - ownerUid: string (required, 1..128 chars, immutable)
+//   - mime: string (required, enum: 'image/jpeg' | 'image/png' | 'image/webp')
+//   - base64: string (optional, 1..900000 chars)
+//   - dataUrl: string (optional, 1..900000 chars)
+//   - url: string (optional, valid http/https URL, <= 500 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: betaCodes
 // Document ID: {codeId}
@@ -97,10 +298,29 @@ rules_version = '2';
 //   - usedCount: int (optional, 0..100000)
 //   - roleGrant: string (optional, enum: 'player' | 'coach')
 //   - note: string (optional, 0..300 chars)
-//   - expiresAt: timestamp (optional)
+//   - expiresAt: timestamp or int >= 0 (optional)
 //   - createdBy: string (optional, 1..128 chars)
-//   - createdAt: timestamp (optional, immutable)
-//   - updatedAt: timestamp (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: systemConfig
+// Document ID: {docId} (e.g., betaAllowlist, filmPlaylists, ownerBootstrap)
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - type: string (optional, 1..64 chars)
+//   - emails: list (optional, <= 500 entries)
+//   - extraEmails: list (optional, <= 500 entries)
+//   - revokedEmails: list (optional, <= 500 entries)
+//   - playlists: list (optional, <= 100 entries)
+//   - items: list (optional, <= 500 entries)
+//   - allowlist: map (optional, <= 100 keys)
+//   - ownerUid: string (optional, 1..128 chars)
+//   - ownerEmail: string (optional, valid email, <= 254 chars)
+//   - payloadJson: string (optional, 0..900000 chars)
+//   - config: map (optional, <= 100 keys)
+//   - updatedBy: string (optional, 1..128 chars)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // ===============================================================
 
@@ -150,18 +370,39 @@ service cloud.firestore {
       return !(field in data) || isValidString(data[field], minLen, maxLen);
     }
 
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) || data[field] == null || isValidString(data[field], minLen, maxLen);
+    }
+
     function isValidOptionalInt(data, field, minVal, maxVal) {
       return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
     }
 
-    function isValidOptionalTimestamp(data, field) {
-      return !(field in data) || data[field] is timestamp;
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidTimestampOrInt(val) {
+      return val is timestamp || (val is int && val >= 0);
+    }
+
+    function isValidOptionalTimestampOrInt(data, field) {
+      return !(field in data) || isValidTimestampOrInt(data[field]);
     }
 
     function isValidUrl(url) {
       return url is string &&
         url.size() <= 500 &&
         (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidAvatarUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url == '' ||
+         url.matches('^https://.*') ||
+         url.matches('^http://.*') ||
+         url.matches('^/api/media/avatar/[a-zA-Z0-9_-]+$'));
     }
 
     function isValidEmail(email) {
@@ -174,6 +415,23 @@ service cloud.firestore {
       return listVal is list && listVal.size() <= maxSize;
     }
 
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || isValidList(data[field], maxSize);
+    }
+
+    function isValidOptionalMap(data, field, maxKeys) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
+    }
+
+    function isValidFilmLink(link) {
+      return link is map &&
+        link.keys().hasOnly(['videoId', 'youtubeUrl', 'title', 'timestampSec']) &&
+        (!('videoId' in link) || isValidString(link.videoId, 0, 32)) &&
+        (!('youtubeUrl' in link) || link.youtubeUrl == '' || isValidUrl(link.youtubeUrl)) &&
+        (!('title' in link) || isValidString(link.title, 0, 300)) &&
+        (!('timestampSec' in link) || (link.timestampSec is number && link.timestampSec >= 0 && link.timestampSec <= 86400));
+    }
+
     // Trusted role helpers (custom claim preferred; falls back to tamper-proof users/{uid}.role)
     function userDocExists() {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
@@ -184,27 +442,37 @@ service cloud.firestore {
     }
 
     function isAdminClaim() {
-      return isAuthenticated() && request.auth.token.role == 'admin';
+      return isAuthenticated() &&
+        'role' in request.auth.token &&
+        request.auth.token.role == 'admin';
     }
 
     function isAdmin() {
       return isAuthenticated() && (
-        request.auth.token.role == 'admin' ||
+        ('role' in request.auth.token && request.auth.token.role == 'admin') ||
         (userDocExists() && userRole() == 'admin')
       );
     }
 
     function isCoachOrAdmin() {
       return isAuthenticated() && (
-        request.auth.token.role in ['coach', 'admin'] ||
+        ('role' in request.auth.token && request.auth.token.role in ['coach', 'admin']) ||
         (userDocExists() && userRole() in ['coach', 'admin'])
       );
     }
 
     function isTeamMemberData(teamData) {
       return isAuthenticated() && (
-        request.auth.uid == teamData.coachUid ||
-        (teamData.memberUids is list && request.auth.uid in teamData.memberUids)
+        ('coachUid' in teamData && request.auth.uid == teamData.coachUid) ||
+        ('assistantCoachUids' in teamData && teamData.assistantCoachUids is list && request.auth.uid in teamData.assistantCoachUids) ||
+        ('memberUids' in teamData && teamData.memberUids is list && request.auth.uid in teamData.memberUids)
+      );
+    }
+
+    function isTeamCoachData(teamData) {
+      return isAuthenticated() && (
+        ('coachUid' in teamData && request.auth.uid == teamData.coachUid) ||
+        ('assistantCoachUids' in teamData && teamData.assistantCoachUids is list && request.auth.uid in teamData.assistantCoachUids)
       );
     }
 
@@ -221,7 +489,7 @@ service cloud.firestore {
         teamId is string &&
         teamId.size() > 0 &&
         exists(/databases/$(database)/documents/teams/$(teamId)) &&
-        get(/databases/$(database)/documents/teams/$(teamId)).data.coachUid == request.auth.uid;
+        isTeamCoachData(get(/databases/$(database)/documents/teams/$(teamId)).data);
     }
 
     // ===============================================================
@@ -231,53 +499,221 @@ service cloud.firestore {
     function isValidUser(data, uid) {
       return hasRequiredFields(['name', 'role']) &&
         hasOnlyAllowedFields([
-          'name', 'role', 'cap', 'position', 'handedness', 'teamId',
-          'xp', 'streak', 'uid', 'email', 'level', 'iqRating',
-          'createdAt', 'updatedAt'
+          'uid', 'email', 'name', 'role', 'cap', 'capNum', 'position',
+          'handedness', 'avatarUrl', 'teamId', 'teamIds', 'activeTeamId',
+          'xp', 'streak', 'iqRating', 'accuracy', 'avgRtMs', 'totalAttempts',
+          'level', 'club', 'joinCode', 'preferences', 'createdAt', 'updatedAt'
         ]) &&
+        uidUnchanged(uid) &&
+        (!('email' in data) || isValidEmail(data.email)) &&
         isValidString(data.name, 1, 100) &&
         data.role in ['player', 'coach', 'admin'] &&
         (!('cap' in data) ||
           (data.cap is string && data.cap.size() <= 10) ||
-          (data.cap is int && data.cap >= 1 && data.cap <= 99)) &&
+          (data.cap is int && data.cap >= 0 && data.cap <= 99)) &&
+        (!('capNum' in data) ||
+          (data.capNum is string && data.capNum.size() <= 10) ||
+          (data.capNum is int && data.capNum >= 0 && data.capNum <= 99)) &&
         isValidOptionalString(data, 'position', 0, 60) &&
         (!('handedness' in data) || data.handedness in ['right', 'left', 'ambidextrous']) &&
-        (!('teamId' in data) || data.teamId == null || isValidString(data.teamId, 0, 128)) &&
+        (!('avatarUrl' in data) || isValidAvatarUrl(data.avatarUrl)) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        isValidOptionalList(data, 'teamIds', 50) &&
+        isValidOptionalNullableString(data, 'activeTeamId', 0, 128) &&
         isValidOptionalInt(data, 'xp', 0, 10000000) &&
         isValidOptionalInt(data, 'streak', 0, 10000) &&
-        uidUnchanged(uid) &&
-        (!('email' in data) || isValidEmail(data.email)) &&
-        isValidOptionalString(data, 'level', 0, 60) &&
         isValidOptionalInt(data, 'iqRating', 0, 5000) &&
-        isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidOptionalNumber(data, 'accuracy', 0, 100) &&
+        isValidOptionalNumber(data, 'avgRtMs', 0, 600000) &&
+        isValidOptionalInt(data, 'totalAttempts', 0, 1000000) &&
+        isValidOptionalString(data, 'level', 0, 60) &&
+        isValidOptionalString(data, 'club', 0, 100) &&
+        isValidOptionalString(data, 'joinCode', 0, 32) &&
+        isValidOptionalMap(data, 'preferences', 30) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidAttempt(data, uid) {
+      return hasRequiredFields(['drillId', 'correct']) &&
+        hasOnlyAllowedFields([
+          'id', 'uid', 'teamId', 'drillId', 'category', 'mode',
+          'correct', 'reactionMs', 'selectedTargetId', 'selectedWhyIndex',
+          'ts', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        uidUnchanged(uid) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        isValidString(data.drillId, 1, 128) &&
+        isValidOptionalString(data, 'category', 0, 64) &&
+        isValidOptionalString(data, 'mode', 0, 64) &&
+        data.correct is bool &&
+        isValidOptionalNumber(data, 'reactionMs', 0, 600000) &&
+        isValidOptionalNullableString(data, 'selectedTargetId', 0, 128) &&
+        (!('selectedWhyIndex' in data) || data.selectedWhyIndex == null ||
+          (data.selectedWhyIndex is int && data.selectedWhyIndex >= 0 && data.selectedWhyIndex <= 20)) &&
+        isValidOptionalTimestampOrInt(data, 'ts') &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidPlayNote(data, uid, playId) {
+      return data.size() >= 1 &&
+        hasOnlyAllowedFields([
+          'id', 'playId', 'uid', 'notes', 'note', 'playerNotes',
+          'bookmarked', 'mastered', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        (!('playId' in data) || (isValidString(data.playId, 1, 128) && data.playId == playId)) &&
+        uidUnchanged(uid) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalString(data, 'note', 0, 5000) &&
+        isValidOptionalString(data, 'playerNotes', 0, 5000) &&
+        (!('bookmarked' in data) || data.bookmarked is bool) &&
+        (!('mastered' in data) || data.mastered is bool) &&
+        isValidOptionalList(data, 'tags', 20) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidCoachDraft(data) {
+      return hasRequiredFields(['type', 'title', 'ownerUid']) &&
+        hasOnlyAllowedFields([
+          'id', 'type', 'title', 'ownerUid', 'teamId',
+          'payloadJson', 'payload', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.type, 1, 40) &&
+        isValidString(data.title, 0, 200) &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        isValidOptionalString(data, 'payloadJson', 0, 900000) &&
+        isValidOptionalMap(data, 'payload', 50) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     function isValidTeam(data) {
       return hasRequiredFields(['name', 'coachUid', 'memberUids']) &&
         hasOnlyAllowedFields([
-          'name', 'coachUid', 'memberUids', 'id', 'level',
-          'season', 'inviteCode', 'players', 'createdAt', 'updatedAt'
+          'id', 'name', 'club', 'level', 'season', 'joinCode', 'inviteCode',
+          'coachUid', 'coachName', 'assistantCoachUids', 'memberUids',
+          'players', 'createdAt', 'updatedAt'
         ]) &&
-        isValidString(data.name, 1, 100) &&
-        isValidString(data.coachUid, 1, 128) &&
-        isValidList(data.memberUids, 100) &&
         isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.name, 1, 100) &&
+        isValidOptionalString(data, 'club', 0, 100) &&
         isValidOptionalString(data, 'level', 0, 80) &&
         isValidOptionalString(data, 'season', 0, 40) &&
+        isValidOptionalString(data, 'joinCode', 0, 32) &&
         isValidOptionalString(data, 'inviteCode', 0, 32) &&
-        (!('players' in data) || isValidList(data.players, 100)) &&
-        isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidString(data.coachUid, 1, 128) &&
+        isValidOptionalString(data, 'coachName', 0, 100) &&
+        isValidOptionalList(data, 'assistantCoachUids', 20) &&
+        isValidList(data.memberUids, 150) &&
+        isValidOptionalList(data, 'players', 150) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidPlayOverride(data, playId) {
+      return data.size() >= 1 &&
+        hasOnlyAllowedFields([
+          'id', 'playId', 'teamCallName', 'playerNotes', 'isStandard',
+          'filmLink', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        (!('playId' in data) || (isValidString(data.playId, 1, 128) && data.playId == playId)) &&
+        isValidOptionalString(data, 'teamCallName', 0, 150) &&
+        isValidOptionalString(data, 'playerNotes', 0, 5000) &&
+        (!('isStandard' in data) || data.isStandard is bool) &&
+        (!('filmLink' in data) || isValidFilmLink(data.filmLink)) &&
+        isValidOptionalString(data, 'updatedBy', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidGamePlan(data) {
+      return hasRequiredFields(['title']) &&
+        hasOnlyAllowedFields([
+          'id', 'title', 'opponent', 'dateLabel', 'notes',
+          'playIds', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.title, 1, 150) &&
+        isValidOptionalString(data, 'opponent', 0, 150) &&
+        isValidOptionalString(data, 'dateLabel', 0, 80) &&
+        isValidOptionalString(data, 'notes', 0, 5000) &&
+        isValidOptionalList(data, 'playIds', 100) &&
+        isValidOptionalString(data, 'createdBy', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidMatchupStrategy(data) {
+      return hasRequiredFields(['opponentTrait']) &&
+        hasOnlyAllowedFields([
+          'id', 'focus', 'opponentTrait', 'headline', 'overview',
+          'zoneScheme', 'defensiveStrategy', 'offensiveStrategy',
+          'isCustom', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        (!('focus' in data) || data.focus in ['defense', 'offense', 'special']) &&
+        isValidString(data.opponentTrait, 1, 200) &&
+        isValidOptionalString(data, 'headline', 0, 200) &&
+        isValidOptionalString(data, 'overview', 0, 3000) &&
+        isValidOptionalString(data, 'zoneScheme', 0, 80) &&
+        isValidOptionalMap(data, 'defensiveStrategy', 10) &&
+        isValidOptionalMap(data, 'offensiveStrategy', 10) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        isValidOptionalString(data, 'createdBy', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidGlossaryTerm(data) {
+      return hasRequiredFields(['term', 'definition']) &&
+        hasOnlyAllowedFields([
+          'id', 'term', 'category', 'definition', 'isCustom',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.term, 1, 120) &&
+        isValidOptionalString(data, 'category', 0, 80) &&
+        isValidString(data.definition, 1, 2000) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        isValidOptionalString(data, 'createdBy', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidStudyLog(data) {
+      return hasRequiredFields(['uid', 'playId']) &&
+        hasOnlyAllowedFields([
+          'id', 'uid', 'playId', 'playerName', 'capNum',
+          'quizPassed', 'studiedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.uid, 1, 128) &&
+        isValidString(data.playId, 1, 128) &&
+        isValidOptionalString(data, 'playerName', 0, 100) &&
+        (!('capNum' in data) ||
+          (data.capNum is string && data.capNum.size() <= 10) ||
+          (data.capNum is int && data.capNum >= 0 && data.capNum <= 99)) &&
+        (!('quizPassed' in data) || data.quizPassed is bool) &&
+        isValidOptionalTimestampOrInt(data, 'studiedAt') &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     function isValidPlaybookPlay(data) {
       return hasRequiredFields(['traditionalName', 'isStandard']) &&
         hasOnlyAllowedFields([
           'id', 'traditionalName', 'title', 'teamCallName', 'category',
-          'side', 'formation', 'overallDescription', 'whenToUse', 'bestAgainst',
-          'steps', 'positionBreakdown', 'isStandard', 'isCoachCustom',
-          'coachUid', 'teamId', 'createdAt', 'updatedAt'
+          'side', 'formation', 'overallDescription', 'overview', 'whenToUse',
+          'bestAgainst', 'steps', 'stepDescriptions', 'tactical2D',
+          'positionBreakdown', 'filmLink', 'isStandard', 'isCoachCustom',
+          'visibility', 'coachUid', 'teamId', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.traditionalName, 1, 150) &&
         data.isStandard is bool &&
@@ -289,36 +725,99 @@ service cloud.firestore {
         (!('side' in data) || data.side in ['offense', 'defense']) &&
         isValidOptionalString(data, 'formation', 0, 60) &&
         isValidOptionalString(data, 'overallDescription', 0, 2000) &&
+        isValidOptionalString(data, 'overview', 0, 2000) &&
         isValidOptionalString(data, 'whenToUse', 0, 1000) &&
         isValidOptionalString(data, 'bestAgainst', 0, 1000) &&
-        (!('steps' in data) || isValidList(data.steps, 40)) &&
+        isValidOptionalList(data, 'steps', 40) &&
+        isValidOptionalList(data, 'stepDescriptions', 40) &&
+        isValidOptionalMap(data, 'tactical2D', 20) &&
         (!('positionBreakdown' in data) ||
           (data.positionBreakdown is map &&
            data.positionBreakdown.keys().hasOnly(['offense', 'defense']))) &&
+        (!('filmLink' in data) || isValidFilmLink(data.filmLink)) &&
         (!('isCoachCustom' in data) || data.isCoachCustom is bool) &&
+        (!('visibility' in data) || data.visibility in ['private', 'team', 'system']) &&
         isValidOptionalString(data, 'coachUid', 1, 128) &&
-        isValidOptionalString(data, 'teamId', 1, 128) &&
-        (!('createdAt' in data) || data.createdAt is timestamp || (data.createdAt is int && data.createdAt >= 0)) &&
-        (!('updatedAt' in data) || data.updatedAt is timestamp || (data.updatedAt is int && data.updatedAt >= 0));
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        (!('visibility' in data) || data.visibility != 'team' ||
+          ('teamId' in data && isValidString(data.teamId, 1, 128))) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     function isValidTacticalTimeline(data, videoId) {
-      return hasRequiredFields(['videoId', 'youtubeUrl', 'keyframesJson']) &&
+      return hasRequiredFields(['videoId', 'youtubeUrl']) &&
+        ('keyframesJson' in data || 'payloadJson' in data) &&
         hasOnlyAllowedFields([
-          'videoId', 'youtubeUrl', 'title', 'aiMode', 'modelUsed',
-          'keyframeCount', 'analyzedAt', 'keyframesJson', 'createdAt', 'updatedAt'
+          'videoId', 'youtubeUrl', 'title', 'thumbnail', 'publishedAt',
+          'aiMode', 'modelUsed', 'keyframeCount', 'analyzedAt',
+          'keyframesJson', 'payloadJson', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.videoId, 1, 32) &&
         data.videoId == videoId &&
         isValidUrl(data.youtubeUrl) &&
-        isValidString(data.keyframesJson, 1, 900000) &&
+        isValidOptionalString(data, 'keyframesJson', 1, 900000) &&
+        isValidOptionalString(data, 'payloadJson', 1, 900000) &&
         isValidOptionalString(data, 'title', 0, 300) &&
+        (!('thumbnail' in data) || isValidUrl(data.thumbnail)) &&
+        isValidOptionalString(data, 'publishedAt', 0, 40) &&
         isValidOptionalString(data, 'aiMode', 0, 60) &&
         isValidOptionalString(data, 'modelUsed', 0, 80) &&
         isValidOptionalInt(data, 'keyframeCount', 0, 5000) &&
-        (!('analyzedAt' in data) || data.analyzedAt is timestamp || (data.analyzedAt is int && data.analyzedAt >= 0)) &&
-        isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidOptionalTimestampOrInt(data, 'analyzedAt') &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidFilmTrace(data, videoId) {
+      return hasRequiredFields(['videoId', 'viewCount', 'frameCount', 'updatedAt', 'payloadJson']) &&
+        hasOnlyAllowedFields([
+          'videoId', 'viewCount', 'frameCount', 'payloadJson',
+          'visibility', 'teamId', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.videoId, 1, 80) &&
+        data.videoId == videoId &&
+        data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 500 &&
+        data.frameCount is int && data.frameCount >= 0 && data.frameCount <= 5000 &&
+        isValidString(data.payloadJson, 1, 900000) &&
+        (!('visibility' in data) || data.visibility in ['system', 'team', 'private']) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        isValidOptionalString(data, 'ownerUid', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidTimestampOrInt(data.updatedAt);
+    }
+
+    function isValidFilmCatalog(data, videoId) {
+      return hasRequiredFields(['videoId', 'youtubeUrl']) &&
+        hasOnlyAllowedFields([
+          'videoId', 'youtubeUrl', 'title', 'thumbnail', 'publishedAt',
+          'recordedDate', 'assignedTeamIds', 'tags', 'coachNotes',
+          'ownerRole', 'ownerUid', 'playlistId', 'playlistTitle',
+          'aiMode', 'keyframeCount', 'analyzed', 'analyzedAt',
+          'formations', 'sampleCallouts', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.videoId, 1, 32) &&
+        data.videoId == videoId &&
+        isValidUrl(data.youtubeUrl) &&
+        isValidOptionalString(data, 'title', 0, 300) &&
+        (!('thumbnail' in data) || isValidUrl(data.thumbnail)) &&
+        isValidOptionalString(data, 'publishedAt', 0, 40) &&
+        isValidOptionalString(data, 'recordedDate', 0, 40) &&
+        isValidOptionalList(data, 'assignedTeamIds', 50) &&
+        isValidOptionalList(data, 'tags', 30) &&
+        isValidOptionalString(data, 'coachNotes', 0, 5000) &&
+        (!('ownerRole' in data) || data.ownerRole in ['coach', 'player']) &&
+        isValidOptionalString(data, 'ownerUid', 1, 128) &&
+        isValidOptionalNullableString(data, 'playlistId', 0, 128) &&
+        isValidOptionalNullableString(data, 'playlistTitle', 0, 200) &&
+        isValidOptionalString(data, 'aiMode', 0, 60) &&
+        isValidOptionalInt(data, 'keyframeCount', 0, 5000) &&
+        (!('analyzed' in data) || data.analyzed is bool) &&
+        isValidOptionalTimestampOrInt(data, 'analyzedAt') &&
+        isValidOptionalList(data, 'formations', 20) &&
+        isValidOptionalList(data, 'sampleCallouts', 20) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     function isValidVideoAnalysis(data, videoId) {
@@ -338,9 +837,48 @@ service cloud.firestore {
         isValidOptionalString(data, 'modelUsed', 0, 80) &&
         isValidOptionalString(data, 'aiProvider', 0, 60) &&
         isValidOptionalInt(data, 'drillCount', 0, 1000) &&
-        (!('analyzedAt' in data) || data.analyzedAt is timestamp || (data.analyzedAt is int && data.analyzedAt >= 0)) &&
-        isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidOptionalTimestampOrInt(data, 'analyzedAt') &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidDrill(data) {
+      return hasRequiredFields(['id', 'title']) &&
+        hasOnlyAllowedFields([
+          'id', 'title', 'category', 'pillar', 'status', 'visibility',
+          'teamId', 'coachUid', 'youtubeUrl', 'filmFreezeSec', 'drillJson',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'category', 0, 80) &&
+        isValidOptionalString(data, 'pillar', 0, 100) &&
+        (!('status' in data) || data.status in ['draft', 'published', 'archived']) &&
+        (!('visibility' in data) || data.visibility in ['system', 'team', 'private']) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        isValidOptionalString(data, 'coachUid', 1, 128) &&
+        (!('youtubeUrl' in data) || data.youtubeUrl == '' || isValidUrl(data.youtubeUrl)) &&
+        isValidOptionalNumber(data, 'filmFreezeSec', 0, 86400) &&
+        isValidOptionalString(data, 'drillJson', 0, 900000) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidMediaAvatar(data) {
+      return hasRequiredFields(['ownerUid', 'mime']) &&
+        ('base64' in data || 'dataUrl' in data || 'url' in data) &&
+        hasOnlyAllowedFields([
+          'id', 'ownerUid', 'mime', 'base64', 'dataUrl', 'url',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.ownerUid, 1, 128) &&
+        data.mime in ['image/jpeg', 'image/png', 'image/webp'] &&
+        isValidOptionalString(data, 'base64', 1, 900000) &&
+        isValidOptionalString(data, 'dataUrl', 1, 900000) &&
+        (!('url' in data) || isValidUrl(data.url)) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     function isValidBetaCode(data) {
@@ -355,76 +893,240 @@ service cloud.firestore {
         isValidOptionalInt(data, 'usedCount', 0, 100000) &&
         (!('roleGrant' in data) || data.roleGrant in ['player', 'coach']) &&
         isValidOptionalString(data, 'note', 0, 300) &&
-        isValidOptionalTimestamp(data, 'expiresAt') &&
+        isValidOptionalTimestampOrInt(data, 'expiresAt') &&
         isValidOptionalString(data, 'createdBy', 1, 128) &&
-        isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidSystemConfig(data) {
+      return data.size() >= 1 &&
+        hasOnlyAllowedFields([
+          'id', 'type', 'emails', 'extraEmails', 'revokedEmails',
+          'playlists', 'items', 'allowlist', 'ownerUid', 'ownerEmail',
+          'payloadJson', 'config', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidOptionalString(data, 'type', 1, 64) &&
+        isValidOptionalList(data, 'emails', 500) &&
+        isValidOptionalList(data, 'extraEmails', 500) &&
+        isValidOptionalList(data, 'revokedEmails', 500) &&
+        isValidOptionalList(data, 'playlists', 100) &&
+        isValidOptionalList(data, 'items', 500) &&
+        isValidOptionalMap(data, 'allowlist', 100) &&
+        isValidOptionalString(data, 'ownerUid', 1, 128) &&
+        (!('ownerEmail' in data) || isValidEmail(data.ownerEmail)) &&
+        isValidOptionalString(data, 'payloadJson', 0, 900000) &&
+        isValidOptionalMap(data, 'config', 100) &&
+        isValidOptionalString(data, 'updatedBy', 1, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // User profiles (strictly owner-only to prevent PII leaks and privilege escalation)
+    // 1. Player / User Private
     match /users/{uid} {
-      allow read: if isOwner(uid);
-      allow create: if isOwner(uid) &&
-        isValidUser(request.resource.data, uid) &&
-        (request.resource.data.role == 'player' || isAdminClaim());
-      allow update: if isOwner(uid) &&
-        isValidUser(request.resource.data, uid) &&
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isValidUser(request.resource.data, uid) && (
+        (isOwner(uid) && request.resource.data.role == 'player') ||
+        isAdmin()
+      );
+      allow update: if isValidUser(request.resource.data, uid) &&
+        (isOwner(uid) || isAdmin()) &&
         uidNotModified() &&
-        areImmutableFieldsUnchanged(['role', 'uid', 'createdAt']);
-      allow delete: if isOwner(uid);
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        (request.resource.data.role == resource.data.role || isAdminClaim());
+      allow delete: if isOwner(uid) || isAdmin();
+
+      match /attempts/{attemptId} {
+        allow read: if isOwner(uid) ||
+          ('teamId' in resource.data && isTeamCoachById(resource.data.teamId)) ||
+          isAdmin();
+        allow create: if (isOwner(uid) || isAdmin()) &&
+          isValidAttempt(request.resource.data, uid) &&
+          (!('teamId' in request.resource.data) ||
+           request.resource.data.teamId == null ||
+           request.resource.data.teamId == '' ||
+           isTeamMemberById(request.resource.data.teamId) ||
+           isAdmin());
+        allow update: if (isOwner(uid) || isAdmin()) &&
+          isValidAttempt(request.resource.data, uid) &&
+          uidNotModified() &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          (!('teamId' in request.resource.data) ||
+           request.resource.data.teamId == null ||
+           request.resource.data.teamId == '' ||
+           isTeamMemberById(request.resource.data.teamId) ||
+           isAdmin());
+        allow delete: if isOwner(uid) || isAdmin();
+      }
+
+      match /playNotes/{playId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidPlayNote(request.resource.data, uid, playId);
+        allow update: if isOwner(uid) &&
+          isValidPlayNote(request.resource.data, uid, playId) &&
+          uidNotModified() &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(uid);
+      }
     }
 
-    // Teams: readable by coach or roster members; writable only by owning coachUid
-    match /teams/{teamId} {
-      allow read: if isTeamMemberData(resource.data);
-      allow create: if isCoachOrAdmin() &&
-        request.resource.data.coachUid == request.auth.uid &&
-        isValidTeam(request.resource.data);
+    // 2. Coach Private
+    match /coachDrafts/{draftId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() &&
+        isValidCoachDraft(request.resource.data) &&
+        (request.resource.data.ownerUid == request.auth.uid || isAdmin());
       allow update: if isAuthenticated() &&
-        resource.data.coachUid == request.auth.uid &&
-        isValidTeam(request.resource.data) &&
-        areImmutableFieldsUnchanged(['coachUid', 'createdAt']);
+        isValidCoachDraft(request.resource.data) &&
+        areImmutableFieldsUnchanged(['ownerUid', 'createdAt']) &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin());
       allow delete: if isAuthenticated() &&
-        resource.data.coachUid == request.auth.uid;
+        (resource.data.ownerUid == request.auth.uid || isAdmin());
     }
 
-    // Playbook plays: standard plays readable by any authenticated user;
-    // custom team plays readable by team members and writable only by owning coachUid
+    // 3. Team Shared
+    match /teams/{teamId} {
+      allow read: if isTeamMemberData(resource.data) || isAdmin();
+      allow create: if isCoachOrAdmin() &&
+        isValidTeam(request.resource.data) &&
+        (request.resource.data.coachUid == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() &&
+        isValidTeam(request.resource.data) &&
+        areImmutableFieldsUnchanged(['coachUid', 'createdAt']) &&
+        (
+          resource.data.coachUid == request.auth.uid ||
+          isAdmin() ||
+          (isTeamCoachData(resource.data) && areImmutableFieldsUnchanged(['assistantCoachUids']))
+        );
+      allow delete: if isAuthenticated() &&
+        (resource.data.coachUid == request.auth.uid || isAdmin());
+
+      match /playOverrides/{playId} {
+        allow read: if isTeamMemberById(teamId) || isAdmin();
+        allow create: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidPlayOverride(request.resource.data, playId);
+        allow update: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidPlayOverride(request.resource.data, playId) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isTeamCoachById(teamId) || isAdmin();
+      }
+
+      match /gamePlans/{planId} {
+        allow read: if isTeamMemberById(teamId) || isAdmin();
+        allow create: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidGamePlan(request.resource.data);
+        allow update: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidGamePlan(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isTeamCoachById(teamId) || isAdmin();
+      }
+
+      match /matchupStrategies/{strategyId} {
+        allow read: if isTeamMemberById(teamId) || isAdmin();
+        allow create: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidMatchupStrategy(request.resource.data);
+        allow update: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidMatchupStrategy(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isTeamCoachById(teamId) || isAdmin();
+      }
+
+      match /glossary/{termId} {
+        allow read: if isTeamMemberById(teamId) || isAdmin();
+        allow create: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidGlossaryTerm(request.resource.data);
+        allow update: if (isTeamCoachById(teamId) || isAdmin()) &&
+          isValidGlossaryTerm(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isTeamCoachById(teamId) || isAdmin();
+      }
+
+      match /studyLogs/{logId} {
+        allow read: if isTeamMemberById(teamId) || isAdmin();
+        allow create: if isValidStudyLog(request.resource.data) && (
+          (isTeamMemberById(teamId) && request.resource.data.uid == request.auth.uid) ||
+          isTeamCoachById(teamId) ||
+          isAdmin()
+        );
+        allow update: if isValidStudyLog(request.resource.data) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt']) && (
+          (isTeamMemberById(teamId) && resource.data.uid == request.auth.uid) ||
+          isTeamCoachById(teamId) ||
+          isAdmin()
+        );
+        allow delete: if (isTeamMemberById(teamId) && resource.data.uid == request.auth.uid) ||
+          isTeamCoachById(teamId) ||
+          isAdmin();
+      }
+    }
+
+    // 4. Playbook Plays
     match /playbookPlays/{playId} {
       allow read: if isAuthenticated() && (
         resource.data.isStandard == true ||
-        resource.data.coachUid == request.auth.uid ||
-        ('teamId' in resource.data && isTeamMemberById(resource.data.teamId))
+        isAdmin() ||
+        (resource.data.isStandard == false && (
+          resource.data.coachUid == request.auth.uid ||
+          ((!('visibility' in resource.data) || resource.data.visibility == 'team') &&
+           'teamId' in resource.data &&
+           isTeamMemberById(resource.data.teamId))
+        ))
       );
 
       allow create: if isValidPlaybookPlay(request.resource.data) && (
         (request.resource.data.isStandard == true && isAdmin()) ||
-        (request.resource.data.isStandard == false &&
-         isCoachOrAdmin() &&
-         request.resource.data.coachUid == request.auth.uid &&
-         (!('teamId' in request.resource.data) || isTeamCoachById(request.resource.data.teamId)))
+        (request.resource.data.isStandard == false && (
+          isAdmin() ||
+          (isCoachOrAdmin() &&
+           request.resource.data.coachUid == request.auth.uid &&
+           (!('visibility' in request.resource.data) || request.resource.data.visibility != 'system') &&
+           (!('teamId' in request.resource.data) ||
+            request.resource.data.teamId == null ||
+            request.resource.data.teamId == '' ||
+            isTeamCoachById(request.resource.data.teamId)))
+        ))
       );
 
       allow update: if isValidPlaybookPlay(request.resource.data) &&
         areImmutableFieldsUnchanged(['isStandard', 'coachUid', 'createdAt']) && (
         (resource.data.isStandard == true && isAdmin()) ||
-        (resource.data.isStandard == false &&
-         isCoachOrAdmin() &&
-         resource.data.coachUid == request.auth.uid &&
-         (!('teamId' in request.resource.data) || isTeamCoachById(request.resource.data.teamId)))
+        (resource.data.isStandard == false && (
+          isAdmin() ||
+          (isCoachOrAdmin() &&
+           (!('visibility' in request.resource.data) || request.resource.data.visibility != 'system') &&
+           (
+             resource.data.coachUid == request.auth.uid ||
+             ((!('visibility' in resource.data) || resource.data.visibility == 'team') &&
+              'teamId' in resource.data &&
+              isTeamCoachById(resource.data.teamId))
+           ) &&
+           (!('teamId' in request.resource.data) ||
+            request.resource.data.teamId == null ||
+            request.resource.data.teamId == '' ||
+            isTeamCoachById(request.resource.data.teamId)))
+        ))
       );
 
       allow delete: if (resource.data.isStandard == true && isAdmin()) ||
-        (resource.data.isStandard == false &&
-         isCoachOrAdmin() &&
-         resource.data.coachUid == request.auth.uid);
+        (resource.data.isStandard == false && (
+          isAdmin() ||
+          (isCoachOrAdmin() && (
+            resource.data.coachUid == request.auth.uid ||
+            ((!('visibility' in resource.data) || resource.data.visibility == 'team') &&
+             'teamId' in resource.data &&
+             isTeamCoachById(resource.data.teamId))
+          ))
+        ));
     }
 
-    // Shared system-wide YouTube tactical timeline cache
+    // 5. System-Wide Shared
     match /tacticalTimelines/{videoId} {
       allow read: if isAuthenticated();
       allow create: if isCoachOrAdmin() &&
@@ -435,7 +1137,26 @@ service cloud.firestore {
       allow delete: if isCoachOrAdmin();
     }
 
-    // Shared system-wide YouTube Gemini video analysis cache
+    match /filmTraceStore/{videoId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidFilmTrace(request.resource.data, videoId);
+      allow update: if isCoachOrAdmin() &&
+        isValidFilmTrace(request.resource.data, videoId) &&
+        areImmutableFieldsUnchanged(['videoId', 'createdAt']);
+      allow delete: if isCoachOrAdmin();
+    }
+
+    match /filmCatalog/{videoId} {
+      allow read: if isAuthenticated();
+      allow create: if isCoachOrAdmin() &&
+        isValidFilmCatalog(request.resource.data, videoId);
+      allow update: if isCoachOrAdmin() &&
+        isValidFilmCatalog(request.resource.data, videoId) &&
+        areImmutableFieldsUnchanged(['videoId', 'createdAt']);
+      allow delete: if isCoachOrAdmin();
+    }
+
     match /videoAnalyses/{videoId} {
       allow read: if isAuthenticated();
       allow create: if isCoachOrAdmin() &&
@@ -446,7 +1167,48 @@ service cloud.firestore {
       allow delete: if isCoachOrAdmin();
     }
 
-    // Beta invite codes: admin-only (client redemption is handled server-side via Worker/API)
+    match /drills/{drillId} {
+      allow read: if isAuthenticated() && (
+        (!('visibility' in resource.data) || resource.data.visibility == 'system') ||
+        (resource.data.visibility == 'team' && (
+          ('teamId' in resource.data && isTeamMemberById(resource.data.teamId)) ||
+          isCoachOrAdmin()
+        )) ||
+        (resource.data.visibility == 'private' && (
+          ('coachUid' in resource.data && resource.data.coachUid == request.auth.uid) ||
+          isAdmin()
+        ))
+      );
+      allow create: if isCoachOrAdmin() &&
+        isValidDrill(request.resource.data) &&
+        (!('visibility' in request.resource.data) ||
+         request.resource.data.visibility != 'team' ||
+         ('teamId' in request.resource.data && isTeamCoachById(request.resource.data.teamId)) ||
+         isAdmin());
+      allow update: if isCoachOrAdmin() &&
+        isValidDrill(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        (!('visibility' in request.resource.data) ||
+         request.resource.data.visibility != 'team' ||
+         ('teamId' in request.resource.data && isTeamCoachById(request.resource.data.teamId)) ||
+         isAdmin());
+      allow delete: if isCoachOrAdmin();
+    }
+
+    match /mediaAvatars/{avatarId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidMediaAvatar(request.resource.data) &&
+        (request.resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() &&
+        isValidMediaAvatar(request.resource.data) &&
+        areImmutableFieldsUnchanged(['ownerUid', 'createdAt']) &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 6. Admin Only
     match /betaCodes/{codeId} {
       allow read: if isAdmin();
       allow create: if isAdmin() && isValidBetaCode(request.resource.data);
@@ -456,7 +1218,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Default deny everything else
+    match /systemConfig/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidSystemConfig(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidSystemConfig(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 7. Default Deny
     match /{document=**} {
       allow read, write: if false;
     }

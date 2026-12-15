@@ -22,7 +22,12 @@ import {
 import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeService.js";
 import {
   applyFilmMetaPatch,
+  applyFilmTraceMutation,
   buildMergedFilmLibrary,
+  findCachedAiFrame,
+  formatCachedAiDetection,
+  getFilmTraceEntry,
+  recordAiFrameDetection,
   subscribeFilmPlaylist,
   syncFilmPlaylists,
   upsertFilmMetaOnAnalyze
@@ -40,7 +45,8 @@ import {
   explainPlayWithGemini,
   spotlightCapInPlayWithGemini,
   sliceCoachPlayToDrillsWithGemini,
-  gradeRationaleWithGemini
+  gradeRationaleWithGemini,
+  detectFramePlayersAndCourt
 } from "./services/geminiVideoService.js";
 import {
   getFirebaseConfig,
@@ -52,12 +58,199 @@ import {
   saveVideoAnalysisToFirestore,
   fetchTacticalTimelineFromFirestore,
   saveTacticalTimelineToFirestore,
-  saveCoachDraftToFirestore
+  saveCoachDraftToFirestore,
+  saveFilmTraceToFirestore,
+  fetchFilmTraceFromFirestore
 } from "./services/firebaseService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
 const activeAutoHdJobs = new Set();
+
+function buildFilmTactical2DSnapshot(k) {
+  if (!k) return undefined;
+  if (k.tactical2D && Array.isArray(k.tactical2D.players)) return k.tactical2D;
+  if (!Array.isArray(k.offense) && !Array.isArray(k.defense)) return undefined;
+  return {
+    formation: k.formation,
+    actions: Array.isArray(k.actions) ? k.actions : [],
+    players: [
+      ...(k.offense || []).map(p => ({
+        id: p.id,
+        label: p.num || String(p.id || "").replace("O", ""),
+        team: "offense",
+        x: p.x,
+        y: p.y,
+        ...(p.id === k.ballHolder ? { hasBall: true } : {})
+      })),
+      ...(k.defense || []).map(p => ({
+        id: p.id,
+        label: p.num || p.id,
+        team: "defense",
+        x: p.x,
+        y: p.y
+      })),
+      { id: "GK", label: "GK", team: "gk", x: 50, y: 11 }
+    ]
+  };
+}
+
+function buildFilmAiOriginalSnapshot(k) {
+  const baseLabel = k.label || `${k.quarter ? `${k.quarter} · ` : ""}${k.outcome || k.formation || "Play"}`;
+  const tSec = Number.isFinite(Number(k.tSec)) ? Number(k.tSec) : undefined;
+  const playStartSec = Number.isFinite(Number(k.playStartSec)) ? Number(k.playStartSec) : tSec;
+  const tactical2D = buildFilmTactical2DSnapshot(k);
+  return {
+    label: String(baseLabel).trim(),
+    description: String(k.callout ?? k.description ?? "").trim(),
+    ...(k.formation ? { formation: String(k.formation).trim() } : {}),
+    ...(tactical2D ? { tactical2D } : {}),
+    ...(tSec !== undefined ? { tSec } : {}),
+    ...(playStartSec !== undefined ? { playStartSec } : {})
+  };
+}
+
+function applyFilmKeyframePatch(cur, body, fallbackIdx) {
+  const patch = body.patch || body;
+  const now = Date.now();
+  const isUserOrigin = cur.origin === "user";
+  const aiOriginal = isUserOrigin ? cur.aiOriginal : (cur.aiOriginal || buildFilmAiOriginalSnapshot(cur));
+  const authorRole = (patch.authorRole || body.authorRole) === "player" ? "player" : "coach";
+  const authorName = String(
+    patch.authorName || body.authorName || (authorRole === "player" ? "Player" : "Coach")
+  ).trim() || (authorRole === "player" ? "Player" : "Coach");
+  const nextLabel = String(
+    patch.label || patch.outcome || cur.outcome || cur.label || "Play"
+  ).trim();
+  const nextDesc = patch.description !== undefined
+    ? String(patch.description).trim()
+    : patch.callout !== undefined
+      ? String(patch.callout).trim()
+      : String(cur.callout ?? cur.description ?? "").trim();
+  const nextPlayCall = patch.playCall !== undefined
+    ? (String(patch.playCall).trim() || undefined)
+    : cur.playCall;
+  const nextFormation = patch.formation !== undefined
+    ? (String(patch.formation).trim() || undefined)
+    : cur.formation;
+  const nextMatchedPlayId = patch.matchedPlayId !== undefined
+    ? (String(patch.matchedPlayId).trim() || undefined)
+    : cur.matchedPlayId;
+  const nextTactical2D = patch.tactical2D !== undefined
+    ? patch.tactical2D
+    : (cur.tactical2D || aiOriginal?.tactical2D);
+  const source = ["playbook", "ai-voice", "manual"].includes(patch.source) ? patch.source : "manual";
+
+  const rawStart = patch.playStartSec !== undefined ? patch.playStartSec : patch.tSec;
+  const hasTime = rawStart !== undefined && rawStart !== null && Number.isFinite(Number(rawStart));
+  const resolvedStart = hasTime
+    ? Math.max(0, Math.round(Number(rawStart)))
+    : Math.max(0, Math.round(Number(cur.playStartSec ?? cur.tSec ?? 0)));
+  const rawEnd = patch.endSec !== undefined ? patch.endSec : patch.outcomeSec;
+  const hasEnd = rawEnd !== undefined && rawEnd !== null && Number.isFinite(Number(rawEnd));
+  const resolvedEnd = hasEnd
+    ? Math.max(resolvedStart + 3, Math.round(Number(rawEnd)))
+    : (Number.isFinite(Number(cur.endSec ?? cur.outcomeSec)) && Number(cur.endSec ?? cur.outcomeSec) > resolvedStart
+        ? Math.round(Number(cur.endSec ?? cur.outcomeSec))
+        : (hasTime ? resolvedStart + 30 : undefined));
+
+  const existingRevs = Array.isArray(cur.revisions) ? [...cur.revisions] : [];
+  const matchIdx = existingRevs.findIndex(r =>
+    (patch.revisionId && r.id === patch.revisionId) ||
+    (!patch.revisionId && r.authorRole === authorRole && String(r.authorName || "").trim().toLowerCase() === authorName.toLowerCase())
+  );
+  const revId = matchIdx >= 0
+    ? existingRevs[matchIdx].id
+    : String(patch.revisionId || `rev-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  const revision = {
+    id: revId,
+    authorName,
+    authorRole,
+    label: nextLabel,
+    ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
+    ...(nextFormation ? { formation: nextFormation } : {}),
+    description: nextDesc,
+    ...(resolvedEnd !== undefined ? { endSec: resolvedEnd } : {}),
+    ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
+    ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
+    source,
+    updatedAt: now
+  };
+  if (matchIdx >= 0) existingRevs[matchIdx] = revision;
+  else existingRevs.push(revision);
+
+  return {
+    ...cur,
+    id: cur.id || `kf-${fallbackIdx}-${Math.round(Number(cur.playStartSec ?? cur.tSec ?? 0))}`,
+    ...(aiOriginal ? { aiOriginal } : {}),
+    ...(hasTime ? { tSec: resolvedStart, playStartSec: resolvedStart } : {}),
+    ...(resolvedEnd !== undefined ? { outcomeSec: resolvedEnd, endSec: resolvedEnd } : {}),
+    ...(patch.quarter ? { quarter: String(patch.quarter).toUpperCase() } : {}),
+    outcome: nextLabel,
+    label: nextLabel,
+    ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
+    ...(nextFormation ? { formation: nextFormation } : {}),
+    callout: nextDesc,
+    ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
+    ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
+    revisions: existingRevs,
+    coachVerified: authorRole === "coach" ? true : Boolean(cur.coachVerified)
+  };
+}
+
+function createUserFilmKeyframe(body) {
+  const now = Date.now();
+  const authorRole = body.authorRole === "player" ? "player" : "coach";
+  const authorName = String(body.authorName || (authorRole === "player" ? "Player" : "Coach")).trim() ||
+    (authorRole === "player" ? "Player" : "Coach");
+  const tSec = Math.max(0, Math.round(Number(body.tSec ?? body.playStartSec ?? 0)));
+  const rawEnd = body.endSec !== undefined ? body.endSec : body.outcomeSec;
+  const hasEnd = rawEnd !== undefined && rawEnd !== null && Number.isFinite(Number(rawEnd));
+  const endSec = hasEnd ? Math.max(tSec + 3, Math.round(Number(rawEnd))) : tSec + 30;
+  const label = String(body.outcome || body.label || "Key Play").trim();
+  const playCall = body.playCall ? String(body.playCall).trim() : undefined;
+  const formation = String(body.formation || body.tactical2D?.formation || "6-on-6 Half-Court").trim();
+  const callout = String(body.callout ?? body.description ?? "").trim();
+  const tactical2D = body.tactical2D || undefined;
+  const matchedPlayId = body.matchedPlayId ? String(body.matchedPlayId).trim() : undefined;
+  const source = ["playbook", "ai-voice", "manual"].includes(body.source) ? body.source : "manual";
+  const id = String(body.id || `kf-user-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  const initialRev = {
+    id: `rev-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    authorName,
+    authorRole,
+    label,
+    ...(playCall ? { playCall } : {}),
+    ...(formation ? { formation } : {}),
+    description: callout,
+    endSec,
+    ...(tactical2D ? { tactical2D } : {}),
+    ...(matchedPlayId ? { matchedPlayId } : {}),
+    source,
+    updatedAt: now
+  };
+  return {
+    id,
+    origin: "user",
+    tSec,
+    playStartSec: tSec,
+    outcomeSec: endSec,
+    endSec,
+    extractionVersion: 2,
+    ...(body.quarter ? { quarter: String(body.quarter).toUpperCase() } : {}),
+    outcome: label,
+    label,
+    ...(playCall ? { playCall } : {}),
+    formation,
+    callout,
+    ...(tactical2D ? { tactical2D } : {}),
+    ...(matchedPlayId ? { matchedPlayId } : {}),
+    authorName,
+    authorRole,
+    coachVerified: authorRole === "coach",
+    revisions: [initialRev]
+  };
+}
 
 function loadDotEnv() {
   const envPath = path.join(__dirname, "..", ".env");
@@ -1818,6 +2011,9 @@ export function createAppServer({ dbPath } = {}) {
         }
 
         try {
+          const existingUserKeyframes = Array.isArray(db.data.tacticalTimelines?.[video.videoId]?.keyframes)
+            ? db.data.tacticalTimelines[video.videoId].keyframes.filter(k => k && k.origin === "user")
+            : [];
           const activeKey = getActiveGeminiKey(body.apiKey);
           const activeModel = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
           const activeProjectId = getActiveFirebaseCfg().projectId;
@@ -1830,8 +2026,12 @@ export function createAppServer({ dbPath } = {}) {
             allowDemo: body.allowDemo !== false
           });
           if (timeline.aiMode === "live-gemini") {
+            const mergedKeyframes = [...(timeline.keyframes || []), ...existingUserKeyframes].sort(
+              (a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0)
+            );
             const toSave = {
               ...timeline,
+              keyframes: mergedKeyframes,
               publishedAt: timeline.publishedAt || video.publishedAt || "",
               analyzedAt: Date.now()
             };
@@ -1897,11 +2097,102 @@ export function createAppServer({ dbPath } = {}) {
                 }
               })();
             }
+            return sendJson(res, 200, { ...toSave, cached: false, autoHdQueued: body.autoHd !== false });
           }
-          return sendJson(res, 200, { ...timeline, cached: false, autoHdQueued: body.autoHd !== false && timeline.aiMode === "live-gemini" });
+          if (existingUserKeyframes.length > 0 && db.data.tacticalTimelines?.[video.videoId]) {
+            const saved = db.data.tacticalTimelines[video.videoId];
+            return sendJson(res, 200, { ...saved, publishedAt: saved.publishedAt || video.publishedAt || "", cached: true });
+          }
+          return sendJson(res, 200, { ...timeline, cached: false, autoHdQueued: false });
         } catch (err) {
           return sendJson(res, 400, { error: err.message, video });
         }
+      }
+
+      // ---------- SINGLE-FRAME CV PLAYER + COURT HOMOGRAPHY DETECTOR ----------
+      if (req.method === "POST" && p === "/api/ai/detect-frame") {
+        const body = await readJsonBody(req);
+        const youtubeUrl = String(body.youtubeUrl || "").trim();
+        const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+        if (!youtubeUrl && !imageBase64) {
+          return sendJson(res, 400, { error: "youtubeUrl or imageBase64 is required." });
+        }
+        try {
+          const video = youtubeUrl
+            ? await resolveYouTubeUrl(youtubeUrl)
+            : { youtubeUrl: "", videoId: String(body.videoId || "").trim() };
+          const ts = Number(body.timestampSec) || 0;
+          if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+            db.data.filmTraceStore = {};
+          }
+          const fbCfg = getActiveFirebaseCfg();
+          if (!body.forceRefresh && video.videoId && !imageBase64) {
+            if (!db.data.filmTraceStore[video.videoId]) {
+              const fsEntry = await fetchFilmTraceFromFirestore(video.videoId, "", fbCfg);
+              if (fsEntry) {
+                db.data.filmTraceStore[video.videoId] = fsEntry;
+                db.save();
+              }
+            }
+            const hit = findCachedAiFrame(db.data.filmTraceStore, video.videoId, ts, 1);
+            if (hit) {
+              return sendJson(res, 200, formatCachedAiDetection(video, hit));
+            }
+          }
+          const detected = await detectFramePlayersAndCourt(video, {
+            timestampSec: ts,
+            imageBase64,
+            offenseCapColor: body.offenseCapColor === "dark" ? "dark" : "white",
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: fbCfg.projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
+          });
+          let rec = null;
+          if (video.videoId) {
+            rec = recordAiFrameDetection(db.data.filmTraceStore, video, detected);
+            if (rec) {
+              db.save();
+              saveFilmTraceToFirestore(rec.entry, "", fbCfg).catch(() => {});
+            }
+          }
+          return sendJson(res, 200, {
+            ...detected,
+            cached: false,
+            ...(rec ? { savedViewId: rec.viewId, savedFrameId: rec.frameId } : {})
+          });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // ---------- SAVED COURT CALIBRATION VIEWS & TRACED FRAMES ----------
+      if (req.method === "GET" && p === "/api/film/trace") {
+        const videoId = String(u.searchParams.get("videoId") || "").trim();
+        if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+          db.data.filmTraceStore = {};
+        }
+        if (videoId && !db.data.filmTraceStore[videoId]) {
+          const fsEntry = await fetchFilmTraceFromFirestore(videoId, "", getActiveFirebaseCfg());
+          if (fsEntry) {
+            db.data.filmTraceStore[videoId] = fsEntry;
+            db.save();
+          }
+        }
+        return sendJson(res, 200, getFilmTraceEntry(db.data.filmTraceStore, videoId));
+      }
+
+      if (req.method === "POST" && p === "/api/film/trace") {
+        const body = await readJsonBody(req);
+        if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+          db.data.filmTraceStore = {};
+        }
+        const result = applyFilmTraceMutation(db.data.filmTraceStore, body);
+        if (result.error) return sendJson(res, result.status || 400, { error: result.error });
+        db.save();
+        if (result.entry) {
+          saveFilmTraceToFirestore(result.entry, "", getActiveFirebaseCfg()).catch(() => {});
+        }
+        return sendJson(res, 200, result);
       }
 
       // ---------- PASS-2 HD DEEP-ANALYZE PLAY (BOUNDING BOXES + CAP COLORS + 2D HOMOGRAPHY) ----------
@@ -1964,36 +2255,87 @@ export function createAppServer({ dbPath } = {}) {
         }
       }
 
-      // ---------- COACH QUICK-EDIT / DELETE FILM PLAY ----------
+      // ---------- TAG MOMENT / MULTI-AUTHOR FILM PLAY ----------
+      if (req.method === "POST" && p === "/api/ai/film-play") {
+        const body = await readJsonBody(req);
+        let videoId = String(body.videoId || "").trim();
+        let resolvedVideo = null;
+        if (body.youtubeUrl) {
+          try {
+            resolvedVideo = await resolveYouTubeUrl(String(body.youtubeUrl));
+            if (!videoId) videoId = resolvedVideo.videoId;
+          } catch {
+            // fallback to provided videoId
+          }
+        }
+        if (!videoId) {
+          return sendJson(res, 400, { error: "videoId or youtubeUrl is required." });
+        }
+        if (!db.data.tacticalTimelines || typeof db.data.tacticalTimelines !== "object") {
+          db.data.tacticalTimelines = {};
+        }
+        if (!db.data.tacticalTimelines[videoId] || typeof db.data.tacticalTimelines[videoId] !== "object") {
+          db.data.tacticalTimelines[videoId] = {
+            videoId,
+            youtubeUrl: resolvedVideo?.youtubeUrl || String(body.youtubeUrl || `https://www.youtube.com/watch?v=${videoId}`),
+            title: resolvedVideo?.title || String(body.title || `YouTube Match Clip (${videoId})`),
+            thumbnail: resolvedVideo?.thumbnail || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+            publishedAt: resolvedVideo?.publishedAt || "",
+            aiMode: "user-tagged",
+            analyzedAt: Date.now(),
+            keyframes: []
+          };
+        }
+        const tl = db.data.tacticalTimelines[videoId];
+        if (!Array.isArray(tl.keyframes)) tl.keyframes = [];
+        const created = createUserFilmKeyframe(body);
+        tl.keyframes.push(created);
+        tl.keyframes.sort((a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0));
+        const keyframeIdx = tl.keyframes.indexOf(created);
+        db.save();
+        saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
+        return sendJson(res, 201, { ok: true, keyframeIdx, play: created, keyframes: tl.keyframes });
+      }
+
+      // ---------- COACH & PLAYER QUICK-EDIT / DELETE FILM PLAY ----------
       if (req.method === "PATCH" && p === "/api/ai/film-play") {
         const body = await readJsonBody(req);
-        const videoId = String(body.videoId || "").trim();
-        const idx = Number(body.keyframeIdx);
+        let videoId = String(body.videoId || "").trim();
+        if (!videoId && body.youtubeUrl) {
+          try {
+            const v = await resolveYouTubeUrl(String(body.youtubeUrl));
+            videoId = v.videoId;
+          } catch {
+            // ignore
+          }
+        }
         const tl = db.data.tacticalTimelines?.[videoId];
-        if (!tl || !Array.isArray(tl.keyframes) || !Number.isInteger(idx) || !tl.keyframes[idx]) {
+        let idx = -1;
+        if (tl && Array.isArray(tl.keyframes)) {
+          if (body.id) {
+            idx = tl.keyframes.findIndex(k => k && k.id === body.id);
+          }
+          const rawIdx = Number(body.keyframeIdx);
+          if (idx < 0 && Number.isInteger(rawIdx) && tl.keyframes[rawIdx]) {
+            idx = rawIdx;
+          }
+        }
+        if (!tl || !Array.isArray(tl.keyframes) || idx < 0 || !tl.keyframes[idx]) {
           return sendJson(res, 404, { error: "Film play not found." });
         }
-        if (body.action === "delete") {
+        if (body.action === "delete" || body.delete === true) {
           tl.keyframes.splice(idx, 1);
           db.save();
           saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
-          return sendJson(res, 200, { ok: true, deleted: true, total: tl.keyframes.length });
+          return sendJson(res, 200, { ok: true, deleted: true, total: tl.keyframes.length, keyframes: tl.keyframes });
         }
-        const cur = tl.keyframes[idx];
-        const next = {
-          ...cur,
-          ...(Number.isFinite(Number(body.tSec)) ? { tSec: Math.max(0, Number(body.tSec)) } : {}),
-          ...(body.quarter ? { quarter: String(body.quarter).toUpperCase() } : {}),
-          ...(body.outcome ? { outcome: String(body.outcome).trim() } : {}),
-          ...(body.formation ? { formation: String(body.formation).trim() } : {}),
-          ...(body.callout !== undefined ? { callout: String(body.callout).trim() } : {}),
-          coachVerified: true
-        };
+        const next = applyFilmKeyframePatch(tl.keyframes[idx], body, idx);
         tl.keyframes[idx] = next;
-        tl.keyframes.sort((a, b) => Number(a.tSec || 0) - Number(b.tSec || 0));
+        tl.keyframes.sort((a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0));
+        const nextIdx = tl.keyframes.indexOf(next);
         db.save();
         saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
-        return sendJson(res, 200, { ok: true, play: next, keyframes: tl.keyframes });
+        return sendJson(res, 200, { ok: true, keyframeIdx: nextIdx, play: next, keyframes: tl.keyframes });
       }
 
       // ---------- ADMIN / COACH YOUTUBE AUTOMATION PANEL ----------

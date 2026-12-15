@@ -29,26 +29,34 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Establish 4-2 & Draw Shift",
         description: "Left Flat (#4) holds the ball at 5.5m with hips up, threatening a shot to freeze X2 while #2 and #3 seal 2m depth inside the posts.",
         ballHolder: "O4",
-        offense: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:15}],
+        gk: { x: 45.5, y: 9.4 },
+        offense: [{id:"O1",num:"1",x:14,y:15.5},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:84,y:17}],
         defense: [{id:"X1",num:"X1",x:22,y:19},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:60,y:27},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:46,y:16}]
       },
       {
         title: "Step 2: Crisp Cross-Midline Swing (#4 → #5)",
-        description: "#4 snaps a flat dry pass across to #5 (Right Flat). As the ball crosses midline, X5 slides hard right to front #3 (Right Post), vacating the weak-side post.",
+        description: "#4 snaps a flat dry pass across to #5 (Right Flat). As the ball crosses midline, X5 slides hard right to front #3 (Right Post), vacating the weak-side post while #6 steps off 2m as a release outlet.",
         ballHolder: "O5",
         passFrom: "O4",
         passTo: "O5",
-        offense: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:37,y:14},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:35},{id:"O5",num:"5",x:65,y:34},{id:"O6",num:"6",x:86,y:15}],
+        passType: "dry",
+        gk: { x: 54.5, y: 9.3 },
+        offense: [{id:"O1",num:"1",x:15,y:16},{id:"O2",num:"2",x:37,y:14},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:34,y:34.5},{id:"O5",num:"5",x:65,y:34},{id:"O6",num:"6",x:81.5,y:18.5}],
         defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:43,y:29},{id:"X3",num:"X3",x:64,y:28},{id:"X4",num:"X4",x:80,y:17},{id:"X5",num:"X5",x:59,y:15}]
       },
       {
-        title: "Step 3: Pump & Cross-Post Feed (#5 → #2 → Goal)",
-        description: "#5 pumps high once to pin X3 and the goalkeeper near-post, then fires a crisp pass across to #2 on the weak post for an instant one-touch bar-in finish.",
+        title: "Step 3: Pump & Cross-Post Feed (#5 → #2 → Open Left Corner)",
+        description: "#5 pumps high once to pin X3 and the goalkeeper near-post, then fires a crisp pass across to #2 on the weak post for an instant one-touch finish into the open left corner before GK can recover across.",
         ballHolder: "O2",
         passFrom: "O5",
         passTo: "O2",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:14,y:15},{id:"O2",num:"2",x:39,y:13.5},{id:"O3",num:"3",x:63,y:15},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:64,y:33},{id:"O6",num:"6",x:86,y:15}],
+        passType: "dry",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 51.5, y: 9.2 },
+        options: [
+          { from: "O5", to: "O6", passType: "dry", note: "If X2 drops into the cross-post lane to #2, kick wide to #6 stepping off 2m for an open catch-and-shoot (note lefty advantage or righty step-out)." }
+        ],
+        offense: [{id:"O1",num:"1",x:16,y:16.5},{id:"O2",num:"2",x:39,y:13.5},{id:"O3",num:"3",x:63,y:15},{id:"O4",num:"4",x:35,y:33.5},{id:"O5",num:"5",x:64,y:33},{id:"O6",num:"6",x:79.5,y:19.5}],
         defense: [{id:"X1",num:"X1",x:33,y:18},{id:"X2",num:"X2",x:46,y:22},{id:"X3",num:"X3",x:64,y:30},{id:"X4",num:"X4",x:75,y:18},{id:"X5",num:"X5",x:49,y:15}]
       }
     ],
@@ -84,44 +92,52 @@ const BASE_PLAYBOOK_PLAYS = [
     steps: [
       {
         title: "Step 1: Umbrella Swing (#3 → #2 → #1)",
-        description: "Point (#3) swings quickly through Left Flat (#2) down to Left Wing (#1). Defense shifts hard left to seal the strong side.",
+        description: "Point (#3) swings quickly through Left Flat (#2) down to Left Wing (#1). Defense shifts hard left while GK hugs the left strong post; perimeter teammates (#2, #3, #4, #5) shift subtly with the ball.",
         ballHolder: "O1",
         passFrom: "O2",
         passTo: "O1",
-        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:49,y:42},{id:"O4",num:"4",x:71,y:35},{id:"O5",num:"5",x:84,y:16},{id:"O6",num:"6",x:48,y:16}],
+        passType: "dry",
+        gk: { x: 42, y: 8.8 },
+        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:28,y:35},{id:"O3",num:"3",x:48,y:42},{id:"O4",num:"4",x:70,y:36},{id:"O5",num:"5",x:84,y:18},{id:"O6",num:"6",x:48,y:16}],
         defense: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:31,y:29},{id:"X3",num:"X3",x:44,y:20},{id:"X4",num:"X4",x:64,y:30},{id:"X5",num:"X5",x:54,y:16}]
       },
       {
-        title: "Step 2: Eyes Near-Post, Zip the Skip (#1 → #5)",
-        description: "#1 elevates and fakes a near-post shot or center dump to freeze X1 and the goalkeeper, then fires a crisp flat skip pass across the cage to #5.",
+        title: "Step 2: Eyes Near-Post, Zip Flat Skip (#1 → #5)",
+        description: "#1 elevates and fakes a near-post shot to freeze X1 and the GK, then zips a flat cross-cage skip pass to #5 stepping into the shooting pocket off 2m (ideal lefty angle; a righty steps out to y:18.5 to open their shoulder) as GK pushes late across cage.",
         ballHolder: "O5",
         passFrom: "O1",
         passTo: "O5",
-        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:50,y:41},{id:"O4",num:"4",x:71,y:34},{id:"O5",num:"5",x:82,y:15},{id:"O6",num:"6",x:48,y:16}],
+        passType: "skip",
+        gk: { x: 48.5, y: 9.2 },
+        offense: [{id:"O1",num:"1",x:16,y:17.5},{id:"O2",num:"2",x:30,y:36},{id:"O3",num:"3",x:51,y:41},{id:"O4",num:"4",x:72,y:33.5},{id:"O5",num:"5",x:79,y:18.5},{id:"O6",num:"6",x:49,y:16}],
         defense: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:34,y:28},{id:"X3",num:"X3",x:47,y:18},{id:"X4",num:"X4",x:65,y:26},{id:"X5",num:"X5",x:68,y:16}]
       },
       {
-        title: "Step 3: Catch-and-Shoot Far Bar (#5 → Goal)",
-        description: "#5 steps down toward 2m with hand already cocked and fires a quick-release shot before X5 can close the gap or the GK can reset.",
+        title: "Step 3: Catch-and-Shoot Near Right Corner (or Reset to #3)",
+        description: "Clean catch-and-shoot: #5 buries the ball into the open near-side right corner while the GK is still recovering across. Bobble/recovery read: if #5 bobbles the catch and GK reaches the right post, reset cleanly up to #3 Point to restart the 6-on-5.",
         ballHolder: "O5",
-        shotTo: { x: 55, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:29,y:35},{id:"O3",num:"3",x:50,y:41},{id:"O4",num:"4",x:71,y:34},{id:"O5",num:"5",x:80,y:14},{id:"O6",num:"6",x:48,y:16}],
+        shotTo: { x: 60.2, y: 3.8 },
+        gk: { x: 52.5, y: 9.4 },
+        options: [
+          { from: "O5", to: "O3", passType: "dry", note: "Bobble/recovery read: if #5 bobbles the catch and GK recovers to the right post, reset cleanly up to #3 Point to restart the 6-on-5." }
+        ],
+        offense: [{id:"O1",num:"1",x:16.5,y:18},{id:"O2",num:"2",x:31,y:36.5},{id:"O3",num:"3",x:53,y:40.5},{id:"O4",num:"4",x:71,y:34.5},{id:"O5",num:"5",x:79,y:18.5},{id:"O6",num:"6",x:49,y:16}],
         defense: [{id:"X1",num:"X1",x:21,y:18},{id:"X2",num:"X2",x:34,y:28},{id:"X3",num:"X3",x:47,y:18},{id:"X4",num:"X4",x:65,y:26},{id:"X5",num:"X5",x:73,y:16}]
       }
     ],
     positionBreakdown: {
       offense: [
-        { id: "O1", label: "#1 Left Wing", positioning: "2m line, left wing.", assignment: "Pump near-post to freeze GK and X1, then snap a flat cross-cage skip pass to #5's outside hand.", technique: "Keep the pass flat and fast (not a high rainbow) so X5 and GK have zero recovery time." },
-        { id: "O2", label: "#2 Left Flat", positioning: "5m left flat.", assignment: "Quick-touch swing to #1 to keep the defense moving laterally.", technique: "Pass on the first rise — never hold the ball 2 seconds on a swing." },
-        { id: "O3", label: "#3 Point", positioning: "6m center point.", assignment: "Initiate the swing and hold high to keep X3/X4 honest.", technique: "Stay square to the cage as a shot threat." },
-        { id: "O4", label: "#4 Right Flat", positioning: "5m right flat.", assignment: "Step up slightly to occupy X4 so X4 cannot drop onto #5.", technique: "Keep eyes on #1 as a secondary skip option." },
-        { id: "O5", label: "#5 Right Wing", positioning: "2m line, wide right (ideal for a left-hander!).", assignment: "Creep 1m inside as the ball reaches #1, catch high, and shoot immediately.", technique: "Receive with hips already loaded in eggbeater so you shoot on 0 pumps." },
+        { id: "O1", label: "#1 Left Wing", positioning: "2m line, left wing.", assignment: "Pump near-post to freeze GK on the left post and X1, then snap a flat cross-cage skip pass to #5's outside hand.", technique: "Keep the pass flat and fast (not a high rainbow) so X5 and GK have zero recovery time." },
+        { id: "O2", label: "#2 Left Flat", positioning: "5m left flat.", assignment: "Quick-touch swing to #1, then shift slightly up and right as the ball skips to keep balance.", technique: "Pass on the first rise — never hold the ball 2 seconds on a swing." },
+        { id: "O3", label: "#3 Point (Reset Valve)", positioning: "6m center point.", assignment: "Initiate the swing and shift into a clean reset lane above #5 in case #5 bobbles the catch or GK recovers.", technique: "Stay square to the cage as both a shot threat and a high-hand reset target." },
+        { id: "O4", label: "#4 Right Flat", positioning: "5m right flat.", assignment: "Step up slightly to occupy X4 and clear the shooting pocket for #5.", technique: "Avoid drifting into #5's skip lane; keep eyes on #5 for a quick give-and-go." },
+        { id: "O5", label: "#5 Right Wing", positioning: "Stepping off 2m into shooting pocket (x:79, y:18.5).", assignment: "Step out into the shooting pocket as #1 cocks: catch-and-shoot immediately into the open near-side right corner before GK recovers, OR reset cleanly to #3 Point if you bobble.", technique: "Left-handers have a natural inside-out angle here; right-handers step out to y:18.5–20 to open the shooting shoulder on 0 pumps." },
         { id: "O6", label: "#6 Center Post", positioning: "2m center.", assignment: "Occupy X3 and draw X5's pinch inside.", technique: "Seal inside water without drifting into #5's skip lane." }
       ],
       defense: [
         { id: "X1", label: "X1 (Left Wing Def)", positioning: "Pressuring #1 at 2m.", assignment: "Block #1's near-post shot and pressure their release without fouling.", technique: "Raise your RIGHT arm (near-post arm) high and keep your left hand active in the skip lane." },
-        { id: "X5", label: "X5 (Weak-Side Bottom)", positioning: "Split between #6 and #5.", assignment: "Read #1's shoulders — explode out to #5 the instant #1 cocks for the skip!", technique: "Two explosive freestyle strokes out, then pop vertical with LEFT arm high to block #5's far-side shot." },
-        { id: "GK", label: "GK (Goalkeeper)", positioning: "Protecting near post on #1, then exploding right.", assignment: "Anticipate the skip when #1 looks across cage and launch full-body across to the right post.", technique: "Stay high in the water on #1's pump so your lateral push is immediate." }
+        { id: "X5", label: "X5 (Weak-Side Bottom)", positioning: "Split between #6 and #5.", assignment: "Read #1's shoulders — explode out to #5 the instant #1 cocks for the skip!", technique: "Two explosive freestyle strokes out, then pop vertical with LEFT arm high to take away #5's near/far corner." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "Hugging left post (x:42) on #1, then pushing late to right post.", assignment: "Stay square on the left strong post while #1 threatens, then launch explosively right the instant #1 releases the skip.", technique: "Push off high on the pass flight; if #5 bobbles, recover all the way to the right post to force the reset to #3." }
       ]
     }
   },
@@ -142,15 +158,21 @@ const BASE_PLAYBOOK_PLAYS = [
         ballHolder: "O3",
         passFrom: "O4",
         passTo: "O3",
+        passType: "dry",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:26,y:38},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:74,y:38},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:29,y:35},{id:"X3",num:"X3",x:50,y:25},{id:"X4",num:"X4",x:71,y:35},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}]
       },
       {
-        title: "Step 2: Walk In to 6m & Rip (#3 → Goal)",
-        description: "#3 takes two strong breaststroke/freestyle kicks forward to 6 meters, uses one crisp pump to drop the goalie, and rips a bar-in shot.",
+        title: "Step 2: Walk In to 6m & Rip Open Left Corner (#3 → Goal)",
+        description: "#3 takes two strong kicks forward to 6m as perimeter teammates widen to hold X2/X4, then rips past X3's late block into the open left corner away from GK.",
         ballHolder: "O3",
-        shotTo: { x: 44.5, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:26,y:38},{id:"O3",num:"3",x:50,y:36},{id:"O4",num:"4",x:74,y:38},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 52.2, y: 9.4 },
+        options: [
+          { from: "O3", to: "O2", passType: "dry", note: "If X2 cheats inside to help X3 on #3's walk-in, swing immediately to #2 for an open left-flat shot." }
+        ],
+        offense: [{id:"O1",num:"1",x:14.5,y:19},{id:"O2",num:"2",x:24,y:36.5},{id:"O3",num:"3",x:50,y:36},{id:"O4",num:"4",x:76,y:36.5},{id:"O5",num:"5",x:85,y:19},{id:"O6",num:"6",x:52.5,y:16.5}],
         defense: [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:30,y:35},{id:"X3",num:"X3",x:50,y:29},{id:"X4",num:"X4",x:70,y:35},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:13}]
       }
     ],
@@ -182,24 +204,31 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: V-Cut Setup (#2 Engages X2)",
         description: "Point (#3) holds the ball under light pressure while #2 swims 1.5m up toward #3 to bait X2 into overplaying the passing lane.",
         ballHolder: "O3",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:56,y:17}],
         defense: [{id:"X1",num:"X1",x:19,y:21},{id:"X2",num:"X2",x:33,y:41},{id:"X3",num:"X3",x:50,y:42.5},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:56,y:13}]
       },
       {
         title: "Step 2: Seal Hip & Explode Backdoor (#2 Drives)",
-        description: "#2 plants inside water, pushes off X2's hip, and sprints straight into the open weak-side lane toward 3 meters.",
+        description: "#2 plants inside water, pushes off X2's hip, and sprints straight into the open weak-side lane toward 3 meters while #4/#5 shift subtly to hold weak-side defenders.",
         ballHolder: "O3",
-        offense: [{id:"O1",num:"1",x:14,y:20},{id:"O2",num:"2",x:31,y:24},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:59,y:17}],
+        gk: { x: 47.5, y: 9.4 },
+        offense: [{id:"O1",num:"1",x:14,y:20},{id:"O2",num:"2",x:31,y:24},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:73,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:59,y:17}],
         defense: [{id:"X1",num:"X1",x:19,y:21},{id:"X2",num:"X2",x:34,y:32},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:59,y:13}]
       },
       {
-        title: "Step 3: Soft Wet Lead Pass & Finish (#3 → #2 → Goal)",
-        description: "#3 drops a soft wet pass 1 meter in front of #2's right shoulder so #2 scoops it in stride and finishes 1-on-0 past the goalkeeper.",
+        title: "Step 3: Soft Wet Lead Pass & Far-Corner Finish (#3 → #2 → Goal)",
+        description: "#3 drops a soft wet pass 1m in front of #2's right shoulder so #2 scoops it in stride, freezes GK near-post, and finishes cross-cage into the open right corner.",
         ballHolder: "O2",
         passFrom: "O3",
         passTo: "O2",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:14,y:20},{id:"O2",num:"2",x:34,y:18},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:60,y:17}],
+        passType: "wet",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 44.5, y: 9.0 },
+        options: [
+          { from: "O2", to: "O6", passType: "wet", note: "If X1 stunts into #2's driving lane and GK stays high, slip a backdoor wet pass across to #6 sealing on the right post." }
+        ],
+        offense: [{id:"O1",num:"1",x:14,y:20},{id:"O2",num:"2",x:34,y:18},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:74,y:37.5},{id:"O5",num:"5",x:83,y:21.5},{id:"O6",num:"6",x:60,y:17}],
         defense: [{id:"X1",num:"X1",x:20,y:20},{id:"X2",num:"X2",x:36,y:25},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:60,y:13}]
       }
     ],
@@ -230,17 +259,20 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Compact 5-Man Box on Swing",
         description: "Offense swings to Left Flat (#2). X2 steps up to zone-block #2's strong side while X5 pinches near the weak post to guard 2m.",
         ballHolder: "O2",
+        gk: { x: 45, y: 9.3 },
         offense: [{id:"O1",num:"1",x:19,y:18},{id:"O2",num:"2",x:33,y:37},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:67,y:37},{id:"O5",num:"5",x:81,y:18},{id:"O6",num:"6",x:45,y:16}],
         defense: [{id:"X1",num:"X1",x:27,y:20},{id:"X2",num:"X2",x:35,y:31},{id:"X3",num:"X3",x:50,y:31},{id:"X4",num:"X4",x:63,y:29},{id:"X5",num:"X5",x:62,y:18}]
       },
       {
         title: "Step 2: Read Shoulders & Explode Out (X5 → #5)",
-        description: "The instant #2 cocks to skip cross-cage, X5 explodes out to #5 with LEFT arm high to take away the far corner while X3 sinks straight back to 2m.",
+        description: "The instant #2 cocks to skip cross-cage, X5 explodes out to #5 (stepping off 2m) with LEFT arm high to take away the far corner while GK seals near post and X3 sinks straight back to 2m.",
         ballHolder: "O5",
         passFrom: "O2",
         passTo: "O5",
-        offense: [{id:"O1",num:"1",x:19,y:17},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:68,y:36},{id:"O5",num:"5",x:82,y:17},{id:"O6",num:"6",x:46,y:15}],
-        defense: [{id:"X1",num:"X1",x:28,y:20},{id:"X2",num:"X2",x:35,y:32},{id:"X3",num:"X3",x:49,y:24},{id:"X4",num:"X4",x:65,y:31},{id:"X5",num:"X5",x:76,y:18}]
+        passType: "skip",
+        gk: { x: 53.5, y: 9.1 },
+        offense: [{id:"O1",num:"1",x:19,y:17},{id:"O2",num:"2",x:33,y:36},{id:"O3",num:"3",x:51,y:42.5},{id:"O4",num:"4",x:69,y:34.5},{id:"O5",num:"5",x:80,y:19.5},{id:"O6",num:"6",x:46,y:15}],
+        defense: [{id:"X1",num:"X1",x:28,y:20},{id:"X2",num:"X2",x:35,y:32},{id:"X3",num:"X3",x:49,y:24},{id:"X4",num:"X4",x:65,y:31},{id:"X5",num:"X5",x:75,y:19}]
       }
     ],
     positionBreakdown: {
@@ -271,16 +303,22 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Attack the Center Cage (#3 Drives)",
         description: "#3 attacks straight down the center lane toward 5m while #1 and #5 sprint wide in the outside lanes.",
         ballHolder: "O3",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:22,y:44},{id:"O3",num:"3",x:50,y:46},{id:"O5",num:"5",x:78,y:44}],
         defense: [{id:"X3",num:"X3",x:50,y:34},{id:"X5",num:"X5",x:66,y:30}]
       },
       {
-        title: "Step 2: Force X3 to Commit & Dish Wide (#3 → #1 → Goal)",
-        description: "X3 steps up to stop #3 at 5m while X5 shades toward #5. #3 pops a wet pass to #1 on the left wing for a clean 1-on-0 finish.",
+        title: "Step 2: Force X3 to Commit & Dish Wide (#3 → #1 → Far Corner)",
+        description: "X3 steps up to stop #3 at 5m while X5 shades toward #5. #3 pops a wet pass to #1 on the left wing, who draws GK near-post and buries the open right corner.",
         ballHolder: "O1",
         passFrom: "O3",
         passTo: "O1",
-        shotTo: { x: 47, y: 6.5 },
+        passType: "wet",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 44.5, y: 9.0 },
+        options: [
+          { from: "O3", to: "O5", passType: "wet", note: "If X3 shades left toward #1 instead of stepping to #3, dish weak-side to #5 cutting to the right post." }
+        ],
         offense: [{id:"O1",num:"1",x:26,y:22},{id:"O3",num:"3",x:50,y:32},{id:"O5",num:"5",x:75,y:24}],
         defense: [{id:"X3",num:"X3",x:50,y:27},{id:"X5",num:"X5",x:69,y:22}]
       }
@@ -314,6 +352,7 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Foul Drawn at 6.5m — Immediate Put-In-Play",
         description: "#2 draws the ordinary foul outside 6m, pops hips up immediately, and puts the ball in play with a quick hand-drop while #1 starts a sharp inside cut.",
         ballHolder: "O2",
+        gk: { x: 45, y: 9.4 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
       },
@@ -321,17 +360,23 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 2: #1 Slips Inside Water Behind X1",
         description: "#2 elevates as if shooting the direct 6m free throw, freezing X2 and X1. #1 explodes across X1's face into open inside water at 3m.",
         ballHolder: "O2",
-        offense: [{id:"O1",num:"1",x:27,y:17},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:54,y:17}],
+        gk: { x: 45.5, y: 9.2 },
+        offense: [{id:"O1",num:"1",x:27,y:17},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:73,y:37.5},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:54,y:17}],
         defense: [{id:"X1",num:"X1",x:23,y:23},{id:"X2",num:"X2",x:31,y:34},{id:"X3",num:"X3",x:49,y:39},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:53,y:13.5}]
       },
       {
-        title: "Step 3: Wet Lead Pass to #1 for Near-Post Finish",
-        description: "#2 drops a soft wet pass 1m ahead of #1 into open inside water. #1 gathers on the swim and finishes quick near-post before X6 can slide over.",
+        title: "Step 3: Wet Lead Pass to #1 for Far-Corner Finish",
+        description: "#2 drops a soft wet pass 1m ahead of #1 into open inside water. #1 gathers on the swim, freezes GK near-post, and finishes across into the open right corner before X6 recovers.",
         ballHolder: "O1",
         passFrom: "O2",
         passTo: "O1",
-        shotTo: { x: 45, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:30,y:37},{id:"O3",num:"3",x:49,y:43},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:57,y:17}],
+        passType: "wet",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 44.0, y: 9.0 },
+        options: [
+          { from: "O2", to: "O3", passType: "dry", note: "If X1 stays hip-to-hip and denies #1's slip, reset cleanly up to #3 Point." }
+        ],
+        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:30,y:37},{id:"O3",num:"3",x:49,y:43},{id:"O4",num:"4",x:74,y:36.5},{id:"O5",num:"5",x:83,y:21.5},{id:"O6",num:"6",x:57,y:17}],
         defense: [{id:"X1",num:"X1",x:26,y:20},{id:"X2",num:"X2",x:32,y:33},{id:"X3",num:"X3",x:49,y:38},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:55,y:14}]
       }
     ],
@@ -363,6 +408,7 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Post-Timeout Stack & Goalie Free Pass Setup",
         description: "Offense stacks #1 and #2 tight on the left side while #5 hides wide right. Goalie/restart passer (#3 at mid-pool) holds the ball on the whistle.",
         ballHolder: "O3",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:24,y:28},{id:"O2",num:"2",x:30,y:34},{id:"O3",num:"3",x:50,y:54},{id:"O4",num:"4",x:70,y:38},{id:"O5",num:"5",x:86,y:32},{id:"O6",num:"6",x:46,y:19}],
         defense: [{id:"X1",num:"X1",x:28,y:25},{id:"X2",num:"X2",x:34,y:31},{id:"X3",num:"X3",x:50,y:44},{id:"X4",num:"X4",x:68,y:34},{id:"X5",num:"X5",x:80,y:27},{id:"X6",num:"X6",x:48,y:15}]
       },
@@ -370,16 +416,22 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 2: Double Cross-Pick & Weak-Side Release",
         description: "#4 sets a legal pick for #5 curling into the right post while #1 and #2 clear hard left, pulling X1/X2 away from the cage.",
         ballHolder: "O3",
+        gk: { x: 52.5, y: 9.4 },
         offense: [{id:"O1",num:"1",x:15,y:18},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:49},{id:"O4",num:"4",x:74,y:36},{id:"O5",num:"5",x:67,y:18},{id:"O6",num:"6",x:44,y:18}],
         defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:33,y:33},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:72,y:32},{id:"X5",num:"X5",x:76,y:24},{id:"X6",num:"X6",x:47,y:15}]
       },
       {
         title: "Step 3: Long Pinpoint Lob to #5 Inside Water",
-        description: "The restart passer fires a high-arc dry/wet lead pass over X4/X5 right onto #5's open inside hand for a 1-on-0 catch-and-finish.",
+        description: "The restart passer lofts a high-arc pass over X4/X5 right onto #5's open inside hand for a 1-on-0 finish into the open left corner away from GK.",
         ballHolder: "O5",
         passFrom: "O3",
         passTo: "O5",
-        shotTo: { x: 54, y: 6.5 },
+        passType: "lob",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 54.5, y: 9.0 },
+        options: [
+          { from: "O3", to: "O4", passType: "dry", note: "If X4 and X5 switch early onto #5's curl, hit #4 popping into the 5m right flat." }
+        ],
         offense: [{id:"O1",num:"1",x:15,y:18},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:74,y:35},{id:"O5",num:"5",x:63,y:15},{id:"O6",num:"6",x:44,y:18}],
         defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:33,y:33},{id:"X3",num:"X3",x:50,y:39},{id:"X4",num:"X4",x:71,y:30},{id:"X5",num:"X5",x:71,y:20},{id:"X6",num:"X6",x:50,y:14}]
       }
@@ -410,28 +462,36 @@ const BASE_PLAYBOOK_PLAYS = [
     steps: [
       {
         title: "Step 1: #1 Walks In on Left Wing",
-        description: "#1 walks in toward the left post with hips high, forcing X1 and X5 to collapse left.",
+        description: "#1 walks in toward the left post with hips high, forcing X1, X5, and the GK (hugging left post) to collapse left while #6 prepares to step out on the weak wing.",
         ballHolder: "O1",
-        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:16}],
+        gk: { x: 42.5, y: 8.8 },
+        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:84,y:16.5}],
         defense: [{id:"X1",num:"X1",x:23,y:17},{id:"X2",num:"X2",x:38,y:28},{id:"X3",num:"X3",x:58,y:28},{id:"X4",num:"X4",x:74,y:19},{id:"X5",num:"X5",x:44,y:15}]
       },
       {
         title: "Step 2: Cross-Pool Skip (#1 → #6)",
-        description: "#1 zips a flat skip pass across to #6 on the right wing while X4 is pinched inside.",
+        description: "#1 zips a flat skip pass across to #6 stepping off 2m into a clean shooting pocket (righty step-out / lefty advantage) while GK pushes late across cage.",
         ballHolder: "O6",
         passFrom: "O1",
         passTo: "O6",
-        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:14},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:82,y:15}],
+        passType: "skip",
+        gk: { x: 49.5, y: 9.2 },
+        offense: [{id:"O1",num:"1",x:16,y:15.5},{id:"O2",num:"2",x:38.5,y:14.5},{id:"O3",num:"3",x:62,y:14.5},{id:"O4",num:"4",x:34,y:35},{id:"O5",num:"5",x:65,y:34},{id:"O6",num:"6",x:79.5,y:18.5}],
         defense: [{id:"X1",num:"X1",x:24,y:17},{id:"X2",num:"X2",x:40,y:28},{id:"X3",num:"X3",x:62,y:27},{id:"X4",num:"X4",x:75,y:17},{id:"X5",num:"X5",x:52,y:15}]
       },
       {
-        title: "Step 3: #6 Pumps X4 & Lobs to #3 Post",
-        description: "As X4 lunges out at #6, #6 fakes the near-post shot and lobs softly over X4 to #3 on the right post for a point-blank tip-in.",
+        title: "Step 3: #6 Pumps GK & Lobs #3 Post Back Across",
+        description: "#6 fakes the near-side shot to force GK onto the right post, then floats a touch lob over X4 to #3 on the right post for a point-blank finish back into the open left corner.",
         ballHolder: "O3",
         passFrom: "O6",
         passTo: "O3",
-        shotTo: { x: 54, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:16,y:15},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:61,y:13.5},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:80,y:15}],
+        passType: "lob",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 56.5, y: 9.0 },
+        options: [
+          { from: "O6", to: "O5", passType: "dry", note: "If X4 stops short and X5 stays glued to #3 Post, reset out to #5 Right Flat to restart the swing." }
+        ],
+        offense: [{id:"O1",num:"1",x:16.5,y:16},{id:"O2",num:"2",x:39,y:14.5},{id:"O3",num:"3",x:61,y:13.5},{id:"O4",num:"4",x:35,y:34.5},{id:"O5",num:"5",x:64,y:33.5},{id:"O6",num:"6",x:79,y:18.5}],
         defense: [{id:"X1",num:"X1",x:25,y:17},{id:"X2",num:"X2",x:42,y:28},{id:"X3",num:"X3",x:64,y:26},{id:"X4",num:"X4",x:76,y:16},{id:"X5",num:"X5",x:55,y:15}]
       }
     ],
@@ -460,21 +520,28 @@ const BASE_PLAYBOOK_PLAYS = [
     steps: [
       {
         title: "Step 1: #4 Feeds #1 on the Wing",
-        description: "#4 swings to #1 while X1 steps up to press #1 and X5 fronts #2.",
+        description: "#4 swings to #1 while X1 steps up to press #1, X5 fronts #2, and GK hugs the left strong post.",
         ballHolder: "O1",
         passFrom: "O4",
         passTo: "O1",
-        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:17}],
+        passType: "dry",
+        gk: { x: 42.5, y: 8.8 },
+        offense: [{id:"O1",num:"1",x:15,y:17},{id:"O2",num:"2",x:38,y:15},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:84,y:17.5}],
         defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:36,y:28},{id:"X3",num:"X3",x:61,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:44,y:17}]
       },
       {
-        title: "Step 2: #2 Spins Off X5's Hip for the Lob",
-        description: "#2 seals X5 high and pops 1m toward the goal line; #1 lofts a touch lob over X1/X5 into #2's hand.",
+        title: "Step 2: #2 Spins Off X5's Hip for Far-Corner Lob Finish",
+        description: "#2 seals X5 high and pops 1m toward the goal line while perimeter players shift; #1 lofts a touch lob over X1/X5 into #2's hand to redirect into the open right corner away from GK.",
         ballHolder: "O2",
         passFrom: "O1",
         passTo: "O2",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:16,y:17},{id:"O2",num:"2",x:40,y:13},{id:"O3",num:"3",x:62,y:15},{id:"O4",num:"4",x:33,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:17}],
+        passType: "lob",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 44.5, y: 8.9 },
+        options: [
+          { from: "O1", to: "O4", passType: "dry", note: "If X5 stays behind #2 to deny the spin-out lob, reset cleanly up to #4 Left Flat." }
+        ],
+        offense: [{id:"O1",num:"1",x:16,y:17},{id:"O2",num:"2",x:40,y:13},{id:"O3",num:"3",x:63,y:14.5},{id:"O4",num:"4",x:33,y:34.5},{id:"O5",num:"5",x:65,y:35},{id:"O6",num:"6",x:81.5,y:18.5}],
         defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:38,y:27},{id:"X3",num:"X3",x:61,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:44,y:18}]
       }
     ],
@@ -504,17 +571,23 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: #4 Holds Top — Posts Initiate Cross",
         description: "#4 holds at 5m while #2 and #3 swim across each other at 2.5m.",
         ballHolder: "O4",
-        offense: [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:44,y:16},{id:"O3",num:"3",x:56,y:14},{id:"O4",num:"4",x:34,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:86,y:16}],
+        gk: { x: 45.5, y: 9.4 },
+        offense: [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:44,y:16},{id:"O3",num:"3",x:56,y:14},{id:"O4",num:"4",x:34,y:36},{id:"O5",num:"5",x:66,y:36},{id:"O6",num:"6",x:85,y:17}],
         defense: [{id:"X1",num:"X1",x:22,y:18},{id:"X2",num:"X2",x:37,y:28},{id:"X3",num:"X3",x:62,y:28},{id:"X4",num:"X4",x:78,y:18},{id:"X5",num:"X5",x:50,y:16}]
       },
       {
-        title: "Step 2: #3 Emerges Open on Left Post (#4 → #3)",
-        description: "X5 gets caught in the traffic as #3 pops out on the left post; #4 fires a crisp wet pass for the finish.",
+        title: "Step 2: #3 Emerges Open on Left Post (#4 → #3 → Left Corner)",
+        description: "X5 and GK drift right tracking #2's cut as #3 pops free on the left post; #4 fires a crisp wet pass for an instant finish into the open left corner.",
         ballHolder: "O3",
         passFrom: "O4",
         passTo: "O3",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:14,y:16},{id:"O2",num:"2",x:61,y:15},{id:"O3",num:"3",x:39,y:14},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:66,y:35},{id:"O6",num:"6",x:86,y:16}],
+        passType: "wet",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 51.5, y: 9.3 },
+        options: [
+          { from: "O4", to: "O5", passType: "dry", note: "If X5 switches cleanly onto #3, swing immediately across to #5 Right Flat." }
+        ],
+        offense: [{id:"O1",num:"1",x:15,y:16.5},{id:"O2",num:"2",x:61,y:15},{id:"O3",num:"3",x:39,y:14},{id:"O4",num:"4",x:34,y:34},{id:"O5",num:"5",x:65,y:34.5},{id:"O6",num:"6",x:82.5,y:18}],
         defense: [{id:"X1",num:"X1",x:24,y:18},{id:"X2",num:"X2",x:39,y:27},{id:"X3",num:"X3",x:62,y:28},{id:"X4",num:"X4",x:77,y:18},{id:"X5",num:"X5",x:54,y:16}]
       }
     ],
@@ -544,17 +617,23 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Foul at 6m — #3 Loads Direct Shot",
         description: "#3 puts the ball in play immediately and raises the ball high as if firing a direct 6m shot.",
         ballHolder: "O3",
+        gk: { x: 50, y: 9.5 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:32,y:35},{id:"X3",num:"X3",x:50,y:37},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
       },
       {
         title: "Step 2: Wet Dump to #6 Center for Sweep Shot",
-        description: "While X3 jumps straight up to block the 6m shot, #3 drops a crisp wet pass onto #6's right hand for a quick turn-and-shoot.",
+        description: "While X3 jumps straight up and GK cheats right, #3 drops a crisp wet pass onto #6's right hand for a quick sweep into the open left corner.",
         ballHolder: "O6",
         passFrom: "O3",
         passTo: "O6",
-        shotTo: { x: 47, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:42},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:49,y:16.5}],
+        passType: "wet",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 52.5, y: 9.2 },
+        options: [
+          { from: "O6", to: "O2", passType: "dry", note: "If X2 and X4 crash onto #6 Center, kick out to #2 stepping into the 5m left flat." }
+        ],
+        offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:28,y:37.5},{id:"O3",num:"3",x:50,y:42},{id:"O4",num:"4",x:72,y:37.5},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:49,y:16.5}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:33,y:34},{id:"X3",num:"X3",x:50,y:36},{id:"X4",num:"X4",x:67,y:34},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:52,y:14}]
       }
     ],
@@ -582,19 +661,25 @@ const BASE_PLAYBOOK_PLAYS = [
     steps: [
       {
         title: "Step 1: #1 Sets at 2m Corner — #4 Times Flash",
-        description: "#1 holds at the 2m corner while #4 fakes low and flashes hard toward the 5m slot.",
+        description: "#1 holds at the 2m corner (drawing GK to the left post) while #4 fakes low and flashes hard toward the 5m slot.",
         ballHolder: "O1",
+        gk: { x: 42, y: 8.8 },
         offense: [{id:"O1",num:"1",x:12,y:15},{id:"O2",num:"2",x:26,y:36},{id:"O3",num:"3",x:48,y:44},{id:"O4",num:"4",x:68,y:32},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:48,y:17}],
         defense: [{id:"X1",num:"X1",x:19,y:17},{id:"X2",num:"X2",x:30,y:32},{id:"X3",num:"X3",x:48,y:38},{id:"X4",num:"X4",x:68,y:27},{id:"X5",num:"X5",x:78,y:19},{id:"X6",num:"X6",x:48,y:14}]
       },
       {
-        title: "Step 2: Crisp Dry Pass to #4 for One-Timer",
-        description: "#1 hits #4 in stride at 5.5m; #4 fires an instant one-touch skip shot before X4 recovers.",
+        title: "Step 2: Crisp Dry Pass to #4 for Open Right-Corner One-Timer",
+        description: "#1 hits #4 in stride at 5.5m; #4 fires an instant one-touch shot into the open right corner before GK or X4 can recover across.",
         ballHolder: "O4",
         passFrom: "O1",
         passTo: "O4",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:12,y:15},{id:"O2",num:"2",x:26,y:36},{id:"O3",num:"3",x:48,y:44},{id:"O4",num:"4",x:58,y:36},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:48,y:17}],
+        passType: "dry",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 47.5, y: 9.2 },
+        options: [
+          { from: "O1", to: "O3", passType: "dry", note: "If X4 stays attached to #4's hip, hit #3 Point flashing down the middle seam." }
+        ],
+        offense: [{id:"O1",num:"1",x:12,y:15},{id:"O2",num:"2",x:26,y:35},{id:"O3",num:"3",x:47,y:43},{id:"O4",num:"4",x:58,y:36},{id:"O5",num:"5",x:83,y:20},{id:"O6",num:"6",x:49,y:17}],
         defense: [{id:"X1",num:"X1",x:19,y:17},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:49,y:38},{id:"X4",num:"X4",x:64,y:28},{id:"X5",num:"X5",x:78,y:19},{id:"X6",num:"X6",x:48,y:14}]
       }
     ],
@@ -626,17 +711,24 @@ const BASE_PLAYBOOK_PLAYS = [
         ballHolder: "O3",
         passFrom: "O2",
         passTo: "O3",
+        passType: "dry",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:15,y:24},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:22},{id:"O6",num:"6",x:54,y:17}],
         defense: [{id:"X1",num:"X1",x:19,y:26},{id:"X2",num:"X2",x:32,y:36},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:68,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:54,y:13.5}]
       },
       {
-        title: "Step 2: #1 Explodes Inside Water & Finishes",
-        description: "#1 hooks inside water past X1 toward the left post; #3 delivers a soft wet lead pass for an easy finish or 5m/exclusion.",
+        title: "Step 2: #1 Explodes Inside Water & Finishes Far Corner",
+        description: "#1 hooks inside water past X1 toward the left post; #3 delivers a soft wet lead pass and #1 finishes cross-cage into the open right corner away from GK.",
         ballHolder: "O1",
         passFrom: "O3",
         passTo: "O1",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:24,y:36},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:22},{id:"O6",num:"6",x:58,y:17}],
+        passType: "wet",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 44.5, y: 9.0 },
+        options: [
+          { from: "O1", to: "O6", passType: "wet", note: "If X6 slides over to stop #1's drive, slip a short wet pass to #6 wide open at the right post." }
+        ],
+        offense: [{id:"O1",num:"1",x:33,y:15},{id:"O2",num:"2",x:24,y:36},{id:"O3",num:"3",x:49,y:44},{id:"O4",num:"4",x:73,y:38},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:58,y:17}],
         defense: [{id:"X1",num:"X1",x:28,y:19},{id:"X2",num:"X2",x:30,y:34},{id:"X3",num:"X3",x:49,y:39},{id:"X4",num:"X4",x:68,y:36},{id:"X5",num:"X5",x:79,y:22},{id:"X6",num:"X6",x:57,y:14}]
       }
     ],
@@ -668,17 +760,24 @@ const BASE_PLAYBOOK_PLAYS = [
         ballHolder: "O6",
         passFrom: "O3",
         passTo: "O6",
+        passType: "wet",
+        gk: { x: 50, y: 9.4 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:33,y:34},{id:"X3",num:"X3",x:50,y:39},{id:"X4",num:"X4",x:60,y:25},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
       },
       {
-        title: "Step 2: Quick Kick-Out (#6 → #4) for Open 5m Shot",
-        description: "#6 feels X4 crashing from the right flat and pops a crisp kick-out pass to #4 for a wide-open perimeter finish.",
+        title: "Step 2: Quick Kick-Out (#6 → #4) for Cross-Cage Open Corner",
+        description: "#6 feels X4 crashing from the right flat and pops a crisp kick-out pass to #4 stepping in; #4 rips cross-cage into the open left corner away from GK.",
         ballHolder: "O4",
         passFrom: "O6",
         passTo: "O4",
-        shotTo: { x: 54, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:68,y:34},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
+        passType: "dry",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 51.8, y: 9.2 },
+        options: [
+          { from: "O4", to: "O5", passType: "dry", note: "If X4 recovers high onto #4, swing one extra pass down to #5 stepping off the right wing." }
+        ],
+        offense: [{id:"O1",num:"1",x:15.5,y:20},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:50,y:44.5},{id:"O4",num:"4",x:68,y:34},{id:"O5",num:"5",x:82,y:21.5},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:34,y:34},{id:"X3",num:"X3",x:50,y:38},{id:"X4",num:"X4",x:62,y:26},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:50,y:13.5}]
       }
     ],
@@ -708,15 +807,20 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: #3 Sets Pick for #2 Ball-Carrier",
         description: "#2 dribbles toward the middle as #3 holds stationary water on X2's inside hip.",
         ballHolder: "O2",
+        gk: { x: 46, y: 9.4 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:34,y:40},{id:"O3",num:"3",x:44,y:38},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:54,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:37,y:36},{id:"X3",num:"X3",x:48,y:36},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:54,y:13.5}]
       },
       {
-        title: "Step 2: #2 Walks Into Open Slot & Fires",
-        description: "X2 gets caught on the pick; #2 walks cleanly into the 5m slot and shoots before X3 can recover.",
+        title: "Step 2: #2 Walks Into Open Slot & Fires Far Corner",
+        description: "X2 gets caught on the pick; #2 walks cleanly into the 5m slot and rips cross-cage into the open right corner away from GK.",
         ballHolder: "O2",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:45,y:34},{id:"O3",num:"3",x:39,y:28},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:56,y:17}],
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 47.5, y: 9.3 },
+        options: [
+          { from: "O2", to: "O3", passType: "wet", note: "If X3 steps up hard to wall off #2's slot shot, drop a wet pass to #3 rolling inside." }
+        ],
+        offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:45,y:34},{id:"O3",num:"3",x:39,y:28},{id:"O4",num:"4",x:73,y:37.5},{id:"O5",num:"5",x:84,y:21},{id:"O6",num:"6",x:56,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:21},{id:"X2",num:"X2",x:38,y:34},{id:"X3",num:"X3",x:49,y:34},{id:"X4",num:"X4",x:68,y:35},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:55,y:13.5}]
       }
     ],
@@ -746,17 +850,23 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: #1 Drives In to Form Double Post",
         description: "#1 slides into the left post alongside #6 on the right post, stretching X6 and forcing a second defender deep.",
         ballHolder: "O4",
+        gk: { x: 53.5, y: 9.4 },
         offense: [{id:"O1",num:"1",x:38,y:17},{id:"O2",num:"2",x:18,y:25},{id:"O3",num:"3",x:36,y:40},{id:"O4",num:"4",x:64,y:40},{id:"O5",num:"5",x:82,y:25},{id:"O6",num:"6",x:62,y:17}],
         defense: [{id:"X1",num:"X1",x:39,y:14},{id:"X2",num:"X2",x:23,y:24},{id:"X3",num:"X3",x:38,y:34},{id:"X4",num:"X4",x:62,y:34},{id:"X5",num:"X5",x:77,y:24},{id:"X6",num:"X6",x:61,y:14}]
       },
       {
-        title: "Step 2: Wet Feed to Weak-Side Post (#4 → #1)",
-        description: "#4 looks right at #6, then snaps a crisp wet entry to #1 sealing X1 on the left post.",
+        title: "Step 2: Wet Feed to Weak-Side Post (#4 → #1 → Left Corner)",
+        description: "#4 looks right at #6, then snaps a crisp wet entry to #1 sealing X1 on the left post for an instant finish into the open left corner before GK can recover across.",
         ballHolder: "O1",
         passFrom: "O4",
         passTo: "O1",
-        shotTo: { x: 46, y: 6.5 },
-        offense: [{id:"O1",num:"1",x:40,y:16},{id:"O2",num:"2",x:18,y:25},{id:"O3",num:"3",x:36,y:39},{id:"O4",num:"4",x:64,y:39},{id:"O5",num:"5",x:82,y:25},{id:"O6",num:"6",x:62,y:17}],
+        passType: "wet",
+        shotTo: { x: 40.5, y: 3.8 },
+        gk: { x: 51.5, y: 9.2 },
+        options: [
+          { from: "O4", to: "O6", passType: "wet", note: "If X3 drops into the cross-post lane to #1, feed #6 directly on the strong-side right post." }
+        ],
+        offense: [{id:"O1",num:"1",x:40,y:16},{id:"O2",num:"2",x:18,y:24},{id:"O3",num:"3",x:36,y:38.5},{id:"O4",num:"4",x:64,y:38.5},{id:"O5",num:"5",x:81,y:24},{id:"O6",num:"6",x:62,y:17}],
         defense: [{id:"X1",num:"X1",x:42,y:14},{id:"X2",num:"X2",x:24,y:24},{id:"X3",num:"X3",x:39,y:32},{id:"X4",num:"X4",x:62,y:33},{id:"X5",num:"X5",x:77,y:24},{id:"X6",num:"X6",x:61,y:14}]
       }
     ],
@@ -786,16 +896,22 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Goalie Outlets to #2 Sprinting Left Lane",
         description: "#2 sprints wide left while #4 sprints wide right, stretching the lone defender X3 across the middle.",
         ballHolder: "O2",
+        gk: { x: 45, y: 9.4 },
         offense: [{id:"O2",num:"2",x:28,y:44},{id:"O4",num:"4",x:72,y:42}],
         defense: [{id:"X3",num:"X3",x:46,y:34}]
       },
       {
-        title: "Step 2: Draw X3 & Zip Across to #4 for the Finish",
-        description: "#2 attacks straight at the left post to commit X3, then snaps a crisp dry pass across to #4 for a 1-on-0 finish.",
+        title: "Step 2: Draw X3 & Zip Across to #4 for Open Right Corner",
+        description: "#2 attacks straight at the left post to commit X3 and pull GK left, then snaps a crisp dry pass across to #4 for an easy finish into the open right corner.",
         ballHolder: "O4",
         passFrom: "O2",
         passTo: "O4",
-        shotTo: { x: 54, y: 6.5 },
+        passType: "dry",
+        shotTo: { x: 59.5, y: 3.8 },
+        gk: { x: 47.5, y: 9.2 },
+        options: [
+          { from: "O4", to: "O2", passType: "dry", note: "If GK sells out early to the right post, slip a late give-and-go back across to #2 on the left post." }
+        ],
         offense: [{id:"O2",num:"2",x:34,y:26},{id:"O4",num:"4",x:64,y:22}],
         defense: [{id:"X3",num:"X3",x:40,y:24}]
       }
@@ -826,6 +942,7 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: X2 & X4 Slough Deep Into 2m Lanes",
         description: "As #3 holds the ball at the point, X2 and X4 drop back to 3m to surround #6 Center and take away every wet entry.",
         ballHolder: "O3",
+        gk: { x: 50, y: 9.6 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:42,y:23},{id:"X3",num:"X3",x:50,y:37},{id:"X4",num:"X4",x:58,y:23},{id:"X5",num:"X5",x:79,y:20},{id:"X6",num:"X6",x:50,y:13.5}]
       },
@@ -835,6 +952,8 @@ const BASE_PLAYBOOK_PLAYS = [
         ballHolder: "O2",
         passFrom: "O3",
         passTo: "O2",
+        passType: "dry",
+        gk: { x: 47.0, y: 9.3 },
         offense: [{id:"O1",num:"1",x:15,y:21},{id:"O2",num:"2",x:29,y:37},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:21},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:21,y:20},{id:"X2",num:"X2",x:35,y:30},{id:"X3",num:"X3",x:48,y:36},{id:"X4",num:"X4",x:58,y:22},{id:"X5",num:"X5",x:79,y:20},{id:"X6",num:"X6",x:50,y:13.5}]
       }
@@ -865,6 +984,7 @@ const BASE_PLAYBOOK_PLAYS = [
         title: "Step 1: Full Press Pins #1 on the Left Wing",
         description: "X1 presses tight on #1's strong shoulder while X2 sits right in the passing lane between #1 and #2.",
         ballHolder: "O1",
+        gk: { x: 42, y: 8.8 },
         offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:28,y:39},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:18,y:22},{id:"X2",num:"X2",x:25,y:33},{id:"X3",num:"X3",x:48,y:42},{id:"X4",num:"X4",x:70,y:36},{id:"X5",num:"X5",x:81,y:21},{id:"X6",num:"X6",x:50,y:14}]
       },
@@ -874,6 +994,8 @@ const BASE_PLAYBOOK_PLAYS = [
         ballHolder: "X2",
         passFrom: "O1",
         passTo: "X2",
+        passType: "dry",
+        gk: { x: 44, y: 9.2 },
         offense: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:29,y:40},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:39},{id:"O5",num:"5",x:85,y:20},{id:"O6",num:"6",x:50,y:17}],
         defense: [{id:"X1",num:"X1",x:18,y:22},{id:"X2",num:"X2",x:23,y:31},{id:"X3",num:"X3",x:48,y:43},{id:"X4",num:"X4",x:70,y:37},{id:"X5",num:"X5",x:81,y:21},{id:"X6",num:"X6",x:50,y:14}]
       }

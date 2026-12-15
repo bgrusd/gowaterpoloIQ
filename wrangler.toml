@@ -28,3 +28,7 @@ COACH_INVITE_CODE = "GWP-COACH-2026"
 [[kv_namespaces]]
 binding = "APP_STORE"
 id = "10977e7cf2314c33ad0d592c10f59202"
+
+[[r2_buckets]]
+binding = "FILM_MEDIA"
+bucket_name = "gwpiq-film"
