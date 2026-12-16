@@ -1,3 +1,5 @@
+import { generate32InteractiveDrills } from "./interactiveDrills.js";
+
 /**
  * 250 Geometrically-Verified Water Polo Tactical Plays (140 Offense + 110 Defense).
  *
@@ -2217,5 +2219,8 @@ export function generate250TacticalDrills() {
       }
     }
   }
+  drills.push(...generate32InteractiveDrills());
   return drills;
 }
+
+export { generate32InteractiveDrills };

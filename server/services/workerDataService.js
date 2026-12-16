@@ -21,6 +21,7 @@ import {
   fetchTacticalTimelineFromFirestore,
   fsBatchSetDocs,
   fsGetDoc,
+  fsSetDoc,
   getAvatarFromFirestore,
   getSystemConfigFromFirestore,
   getUserFromFirestore,
@@ -50,6 +51,217 @@ import {
 
 const DEFAULT_ADMIN_UID = "admin-owner";
 const ISOLATE_CACHE = new Map();
+const GLOBAL_LB_TTL_MS = 60_000;
+const MAX_GLOBAL_LB_ENTRIES = 200;
+let globalLbCache = { data: null, fetchedAt: 0 };
+
+export const LEADERBOARD_CATEGORIES = ["all", "6-on-5", "6-on-6", "counter", "defense"];
+
+export const ACHIEVEMENT_DEFINITIONS = [
+  { id: "first-read", check: (s) => s.correctCount >= 1 },
+  { id: "hot-hand", check: (s) => s.bestStreak >= 5 },
+  { id: "speed-demon", check: (s) => s.fastestReadMs != null && s.fastestReadMs < 2500 },
+  { id: "lockdown", check: (s) => (s.categoryStats?.defense?.correctCount || 0) >= 5 },
+  { id: "six-on-five", check: (s) => (s.categoryStats?.["6-on-5"]?.correctCount || 0) >= 5 },
+  { id: "playmaker", check: (s) => s.playmakerClears >= 5 },
+  { id: "olympic-brain", check: (s) => s.olympicClears >= 3 },
+  { id: "film-room", check: (s) => (s.categoryStats?.all?.correctCount || 0) >= 25 }
+];
+
+export function normalizeCategory(rawCategory = "all", side = "") {
+  const raw = String(rawCategory || "").trim().toLowerCase();
+  const cleanSide = String(side || "").trim().toLowerCase();
+  if (!raw || raw === "all" || raw === "overall") {
+    return cleanSide === "defense" ? "defense" : "all";
+  }
+  if (
+    raw === "6-on-5" || raw === "6v5" || raw === "6on5" ||
+    raw.includes("6-on-5") || raw.includes("6v5") || raw.includes("man-up") ||
+    raw.includes("man up") || raw.includes("powerplay") || raw.includes("power play")
+  ) {
+    return "6-on-5";
+  }
+  if (
+    raw === "defense" || raw === "def" || raw === "5-on-6" || raw === "5v6" || raw === "5on6" ||
+    raw.includes("defense") || raw.includes("5-on-6") || raw.includes("5v6") ||
+    raw.includes("man-down") || raw.includes("man down") || raw.includes("shot-block") ||
+    raw.includes("goalie")
+  ) {
+    return "defense";
+  }
+  if (
+    raw === "counter" || raw === "transition" ||
+    raw.includes("counter") || raw.includes("transition") ||
+    raw.includes("fast-break") || raw.includes("fast break")
+  ) {
+    return "counter";
+  }
+  if (
+    raw === "6-on-6" || raw === "6v6" || raw === "6on6" || raw === "half-court" || raw === "halfcourt" ||
+    raw.includes("6-on-6") || raw.includes("6v6") || raw.includes("half-court") || raw.includes("half court") ||
+    raw.includes("offense") || raw.includes("set")
+  ) {
+    if (cleanSide === "defense" && raw.includes("half-court")) return "defense";
+    return "6-on-6";
+  }
+  if (cleanSide === "defense") return "defense";
+  return "all";
+}
+
+export function createEmptyCategoryStat(category) {
+  return {
+    category,
+    correctCount: 0,
+    totalAttempts: 0,
+    accuracyPct: 0,
+    avgReactionMs: 0,
+    fastestMs: null
+  };
+}
+
+export function createEmptyCategoryStats() {
+  const out = {};
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    out[cat] = createEmptyCategoryStat(cat);
+  }
+  return out;
+}
+
+export function normalizeCategoryStats(rawStats, fallbackAll = null) {
+  const out = createEmptyCategoryStats();
+  const src = rawStats && typeof rawStats === "object" && !Array.isArray(rawStats) ? rawStats : {};
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const cur = src[cat];
+    if (cur && typeof cur === "object") {
+      const totalAttempts = Math.max(0, Math.round(Number(cur.totalAttempts || 0)));
+      const correctCount = Math.max(0, Math.min(totalAttempts, Math.round(Number(cur.correctCount || 0))));
+      const accuracyPct = totalAttempts > 0 ? Math.round((correctCount / totalAttempts) * 100) : 0;
+      const avgReactionMs = totalAttempts > 0 ? Math.max(0, Math.round(Number(cur.avgReactionMs || 0))) : 0;
+      const fastestMs = cur.fastestMs != null && Number.isFinite(Number(cur.fastestMs)) && Number(cur.fastestMs) > 0
+        ? Math.round(Number(cur.fastestMs))
+        : null;
+      out[cat] = {
+        category: cat,
+        correctCount,
+        totalAttempts,
+        accuracyPct,
+        avgReactionMs,
+        fastestMs
+      };
+    }
+  }
+  if ((!src.all || Number(src.all.totalAttempts || 0) === 0) && fallbackAll && Number(fallbackAll.totalAttempts || 0) > 0) {
+    const totalAttempts = Math.max(0, Math.round(Number(fallbackAll.totalAttempts || 0)));
+    const correctCount = Math.max(0, Math.min(totalAttempts, Math.round(Number(fallbackAll.correctCount || 0))));
+    out.all = {
+      category: "all",
+      correctCount,
+      totalAttempts,
+      accuracyPct: totalAttempts > 0 ? Math.round((correctCount / totalAttempts) * 100) : 0,
+      avgReactionMs: totalAttempts > 0 ? Math.max(0, Math.round(Number(fallbackAll.avgReactionMs || 0))) : 0,
+      fastestMs: fallbackAll.fastestMs != null && Number.isFinite(Number(fallbackAll.fastestMs)) && Number(fallbackAll.fastestMs) > 0
+        ? Math.round(Number(fallbackAll.fastestMs))
+        : null
+    };
+  }
+  return out;
+}
+
+function applyAttemptToCategoryStat(prevStat, correct, reactionMs) {
+  const prevTotal = Number(prevStat?.totalAttempts || 0);
+  const prevCorrect = Number(prevStat?.correctCount || 0);
+  const prevAvg = Number(prevStat?.avgReactionMs || 0);
+  const nextTotal = prevTotal + 1;
+  const nextCorrect = prevCorrect + (correct ? 1 : 0);
+  const nextAvg = Math.round(((prevAvg * prevTotal) + reactionMs) / nextTotal);
+  const prevFastest = prevStat?.fastestMs != null && Number.isFinite(Number(prevStat.fastestMs)) && Number(prevStat.fastestMs) > 0
+    ? Number(prevStat.fastestMs)
+    : null;
+  const nextFastest = correct
+    ? (prevFastest != null ? Math.min(prevFastest, reactionMs) : reactionMs)
+    : prevFastest;
+  return {
+    category: prevStat.category,
+    correctCount: nextCorrect,
+    totalAttempts: nextTotal,
+    accuracyPct: Math.round((nextCorrect / nextTotal) * 100),
+    avgReactionMs: nextAvg,
+    fastestMs: nextFastest
+  };
+}
+
+export function evaluateAchievements(state = {}, prevAchievements = []) {
+  const prevList = Array.isArray(prevAchievements) ? prevAchievements.filter((x) => typeof x === "string") : [];
+  const prevSet = new Set(prevList);
+  const earned = new Set(prevList);
+  for (const def of ACHIEVEMENT_DEFINITIONS) {
+    if (def.check(state)) earned.add(def.id);
+  }
+  const achievements = ACHIEVEMENT_DEFINITIONS.map((d) => d.id).filter((id) => earned.has(id));
+  const newlyUnlockedAchievements = achievements.filter((id) => !prevSet.has(id));
+  return { achievements, newlyUnlockedAchievements };
+}
+
+export function getOpaqueLeaderboardId(uid = DEFAULT_ADMIN_UID) {
+  const str = String(uid || DEFAULT_ADMIN_UID);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `ath-${hex1}${hex2}`;
+}
+
+export function sanitizeLeaderboardEntry(raw = {}, { isCurrentUser = false } = {}) {
+  const catStats = normalizeCategoryStats(raw.categoryStats, {
+    totalAttempts: Number(raw.totalAttempts || 0),
+    correctCount: Number(raw.correctCount || 0),
+    avgReactionMs: Number(raw.avgReactionMs ?? raw.avgRtMs ?? 0),
+    fastestMs: raw.fastestMs ?? null
+  });
+  const totalAttempts = Number(raw.totalAttempts ?? catStats.all.totalAttempts ?? 0);
+  const correctCount = Number(raw.correctCount ?? catStats.all.correctCount ?? 0);
+  const accuracyPct = totalAttempts > 0
+    ? Math.round(Number(raw.accuracyPct ?? raw.accuracy ?? ((correctCount / totalAttempts) * 100)))
+    : 0;
+  const avgReactionMs = totalAttempts > 0
+    ? Math.round(Number(raw.avgReactionMs ?? raw.avgRtMs ?? catStats.all.avgReactionMs ?? 0))
+    : 0;
+  const fastestMs = raw.fastestMs != null && Number.isFinite(Number(raw.fastestMs)) && Number(raw.fastestMs) > 0
+    ? Math.round(Number(raw.fastestMs))
+    : catStats.all.fastestMs;
+  const xp = Math.max(0, Math.round(Number(raw.xp || 0)));
+  const rankTitle = String(raw.rankTitle || computeLevelProgress(xp).rankTitle);
+  const entry = {
+    id: String(raw.id || ""),
+    name: String(raw.name || "Player"),
+    capNumber: String(raw.capNumber ?? raw.capNum ?? raw.cap ?? "7"),
+    position: String(raw.position || "Driver"),
+    team: String(raw.team || "Independent"),
+    correctCount,
+    totalAttempts,
+    accuracyPct,
+    avgReactionMs,
+    fastestMs,
+    xp,
+    streak: Math.max(0, Math.round(Number(raw.streak || 0))),
+    bestStreak: Math.max(0, Math.round(Number(raw.bestStreak || 0))),
+    iqRating: Math.round(Number(raw.iqRating || 1240)),
+    rankTitle,
+    badges: Array.isArray(raw.badges)
+      ? raw.badges.filter((b) => typeof b === "string")
+      : (Array.isArray(raw.achievements) ? raw.achievements.filter((b) => typeof b === "string") : []),
+    categoryStats: catStats
+  };
+  if (isCurrentUser) entry.isCurrentUser = true;
+  return entry;
+}
 
 export const LEVEL_TIERS = [
   { level: 1, title: "Rookie", minXp: 0, perks: ["Varsity Film & Drills"] },
@@ -101,7 +313,11 @@ export async function getCached(key, ttlMs, loader) {
 export function invalidateCache(prefix = "") {
   if (!prefix) {
     ISOLATE_CACHE.clear();
+    globalLbCache = { data: null, fetchedAt: 0 };
     return;
+  }
+  if (prefix === "leaderboard:global" || "leaderboard:global".startsWith(prefix)) {
+    globalLbCache = { data: null, fetchedAt: 0 };
   }
   for (const k of ISOLATE_CACHE.keys()) {
     if (k === prefix || k.startsWith(prefix)) {
@@ -328,6 +544,32 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   const completedDrills = fsUser.completedDrills && typeof fsUser.completedDrills === "object" && !Array.isArray(fsUser.completedDrills)
     ? fsUser.completedDrills
     : {};
+  const totalAttempts = Number(fsUser.totalAttempts || 0);
+  const correctAttempts = Number.isFinite(Number(fsUser.correctAttempts))
+    ? Number(fsUser.correctAttempts)
+    : (totalAttempts > 0 ? Math.round((totalAttempts * Number(fsUser.accuracy || 0)) / 100) : 0);
+  const fastestReadMs = fsUser.fastestReadMs != null && Number.isFinite(Number(fsUser.fastestReadMs)) && Number(fsUser.fastestReadMs) > 0
+    ? Math.round(Number(fsUser.fastestReadMs))
+    : null;
+  const olympicClears = Math.max(0, Math.round(Number(fsUser.olympicClears || 0)));
+  const playmakerClears = Math.max(0, Math.round(Number(fsUser.playmakerClears || 0)));
+  const categoryStats = normalizeCategoryStats(fsUser.categoryStats, {
+    totalAttempts,
+    correctCount: correctAttempts,
+    avgReactionMs: Number(fsUser.avgRtMs || 0),
+    fastestMs: fastestReadMs
+  });
+  const personalRecords = {
+    fastestReadMs,
+    bestStreak,
+    olympicClears,
+    playmakerClears,
+    categoryStats
+  };
+  const achievements = Array.isArray(fsUser.achievements)
+    ? fsUser.achievements.filter((x) => typeof x === "string")
+    : [];
+  const showOnGlobalLeaderboard = fsUser.showOnGlobalLeaderboard !== false;
   const levelInfo = computeLevelProgress(xp);
   return {
     id: fsUser.id || uid,
@@ -350,15 +592,137 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     iqRating: Number(fsUser.iqRating || 1240),
     accuracy: Number(fsUser.accuracy || 80),
     avgRtMs: Number(fsUser.avgRtMs || 1650),
-    totalAttempts: Number(fsUser.totalAttempts || 0),
+    totalAttempts,
+    fastestReadMs,
+    olympicClears,
+    playmakerClears,
+    categoryStats,
+    personalRecords,
+    achievements,
+    showOnGlobalLeaderboard,
     ...(fsUser.correctAttempts !== undefined ? { correctAttempts: Number(fsUser.correctAttempts) } : {}),
     ...(fsUser.totalReactionMs !== undefined ? { totalReactionMs: Number(fsUser.totalReactionMs) } : {})
   };
 }
 
+export async function loadGlobalLeaderboardDoc(env, fbCfg, kv, { bypassCache = false } = {}) {
+  const now = Date.now();
+  if (!bypassCache && globalLbCache.data && (now - globalLbCache.fetchedAt) < GLOBAL_LB_TTL_MS) {
+    return globalLbCache.data;
+  }
+  let doc = null;
+  const fsDoc = await fsGetDoc("leaderboards", "global", fbCfg);
+  if (fsDoc && Array.isArray(fsDoc.entries)) {
+    doc = {
+      entries: fsDoc.entries.map((e) => sanitizeLeaderboardEntry(e)),
+      updatedAt: Number(fsDoc.updatedAt || now)
+    };
+  }
+  if (!doc && kv?.kvGetOptional) {
+    const kvDoc = await kv.kvGetOptional(env, "leaderboard:global");
+    if (kvDoc && Array.isArray(kvDoc.entries)) {
+      doc = {
+        entries: kvDoc.entries.map((e) => sanitizeLeaderboardEntry(e)),
+        updatedAt: Number(kvDoc.updatedAt || now)
+      };
+    }
+  }
+  if (!doc) {
+    doc = { entries: [], updatedAt: 0 };
+  }
+  globalLbCache = { data: doc, fetchedAt: now };
+  return doc;
+}
+
+export function buildCompactLeaderboardEntry(profile, teamName = "Independent", { isCurrentUser = false } = {}) {
+  const catStats = normalizeCategoryStats(profile?.categoryStats, {
+    totalAttempts: Number(profile?.totalAttempts || 0),
+    correctCount: Number(profile?.correctAttempts || 0),
+    avgReactionMs: Number(profile?.avgRtMs || 0),
+    fastestMs: profile?.fastestReadMs ?? null
+  });
+  return sanitizeLeaderboardEntry(
+    {
+      id: getOpaqueLeaderboardId(profile?.uid || profile?.id || DEFAULT_ADMIN_UID),
+      name: profile?.name || "Player",
+      capNumber: profile?.capNum || profile?.cap || "7",
+      position: profile?.position || "Driver",
+      team: teamName || profile?.teamName || "Independent",
+      correctCount: catStats.all.correctCount,
+      totalAttempts: catStats.all.totalAttempts,
+      accuracyPct: catStats.all.accuracyPct,
+      avgReactionMs: catStats.all.avgReactionMs,
+      fastestMs: profile?.fastestReadMs ?? catStats.all.fastestMs ?? null,
+      xp: Number(profile?.xp || 0),
+      streak: Number(profile?.streak || 0),
+      bestStreak: Number(profile?.bestStreak || 0),
+      iqRating: Number(profile?.iqRating || 1240),
+      rankTitle: profile?.rankTitle || computeLevelProgress(profile?.xp || 0).rankTitle,
+      badges: Array.isArray(profile?.achievements) ? profile.achievements : [],
+      categoryStats: catStats
+    },
+    { isCurrentUser }
+  );
+}
+
+function resolveUserTeamName(profile, teams = []) {
+  if (!Array.isArray(teams) || !teams.length) return "Independent";
+  const targetId = profile?.activeTeamId || profile?.teamId || (Array.isArray(profile?.teamIds) ? profile.teamIds[0] : null);
+  if (targetId) {
+    const matched = teams.find((t) => t && t.id === targetId);
+    if (matched?.name) return matched.name;
+  }
+  const uid = profile?.uid;
+  const byRoster = teams.find((t) =>
+    Array.isArray(t?.players) && t.players.some((pl) => (uid && pl?.uid === uid) || pl?.id === profile?.id)
+  );
+  return byRoster?.name || "Independent";
+}
+
+export async function syncUserToGlobalLeaderboard(env, fbCfg, kv, profile, teams = [], { remove = false } = {}) {
+  if (!profile) return null;
+  const opaqueId = getOpaqueLeaderboardId(profile.uid || profile.id || DEFAULT_ADMIN_UID);
+  const currentDoc = await loadGlobalLeaderboardDoc(env, fbCfg, kv, { bypassCache: true });
+  const existingEntries = Array.isArray(currentDoc?.entries) ? currentDoc.entries : [];
+  const hadEntry = existingEntries.some((e) => e?.id === opaqueId);
+  const shouldOptOut = remove || profile.showOnGlobalLeaderboard === false;
+
+  if (shouldOptOut && !hadEntry) {
+    return currentDoc;
+  }
+
+  const nextEntries = existingEntries
+    .filter((e) => e && e.id !== opaqueId)
+    .map((e) => sanitizeLeaderboardEntry(e));
+
+  if (!shouldOptOut) {
+    const teamName = resolveUserTeamName(profile, teams);
+    nextEntries.push(buildCompactLeaderboardEntry(profile, teamName));
+  }
+
+  nextEntries.sort((a, b) =>
+    (b.xp - a.xp) ||
+    (b.correctCount - a.correctCount) ||
+    (b.iqRating - a.iqRating)
+  );
+  const cappedEntries = nextEntries.slice(0, MAX_GLOBAL_LB_ENTRIES);
+  const now = Date.now();
+  const nextDoc = { entries: cappedEntries, updatedAt: now };
+
+  await fsSetDoc("leaderboards", "global", nextDoc, fbCfg);
+  if (kv?.kvPut) {
+    await kv.kvPut(env, "leaderboard:global", nextDoc);
+  }
+  globalLbCache = { data: nextDoc, fetchedAt: now };
+  return nextDoc;
+}
+
 export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeams, seedProfile) {
   const cur = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
+  const showOnGlobalLeaderboard = body.showOnGlobalLeaderboard !== undefined
+    ? Boolean(body.showOnGlobalLeaderboard)
+    : (cur.showOnGlobalLeaderboard !== false);
   const next = {
     name: body.name !== undefined && String(body.name).trim() ? String(body.name).trim() : cur.name,
     capNum: body.capNum !== undefined ? String(body.capNum).trim() || cur.capNum : cur.capNum,
@@ -366,10 +730,20 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     position: body.position !== undefined ? String(body.position).trim() || cur.position : cur.position,
     handedness: body.handedness === "left" || body.handedness === "right" ? body.handedness : cur.handedness,
     avatarUrl: body.avatarUrl !== undefined ? String(body.avatarUrl).trim() : cur.avatarUrl,
+    showOnGlobalLeaderboard,
     ...(body.activeTeamId ? { activeTeamId: String(body.activeTeamId).trim() } : {})
   };
   const upsertRes = await upsertUserInFirestore(uid, next, fbCfg, "", {
-    mergeFields: ["name", "capNum", "cap", "position", "handedness", "avatarUrl", ...(next.activeTeamId ? ["activeTeamId"] : [])]
+    mergeFields: [
+      "name",
+      "capNum",
+      "cap",
+      "position",
+      "handedness",
+      "avatarUrl",
+      "showOnGlobalLeaderboard",
+      ...(next.activeTeamId ? ["activeTeamId"] : [])
+    ]
   });
   if (!upsertRes?.synced && kv?.kvPut) {
     await kv.kvPut(env, `user:${uid}`, { ...cur, ...next, uid });
@@ -404,18 +778,35 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     }
   }
   if (anyTeamChanged) invalidateCache("teams:all");
-  return { ...cur, ...next };
+  const updatedProfile = { ...cur, ...next };
+  await syncUserToGlobalLeaderboard(env, fbCfg, kv, updatedProfile, teams);
+  return updatedProfile;
 }
 
 export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTeams, seedProfile) {
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
   const now = Date.now();
+  const normalizedCategory = normalizeCategory(body.category, body.side);
+  const difficulty = String(body.difficulty || "").trim().toLowerCase();
+  const rawGameMode = String(body.gameMode || body.mode || "").trim().toLowerCase();
+  const isMultiStep = Boolean(
+    body.multiStep ||
+    body.isMultiStep ||
+    (Array.isArray(body.steps) && body.steps.length > 1) ||
+    Number(body.stepCount) > 1
+  );
+  const rawRt = body.reactionMs !== undefined && body.reactionMs !== null ? body.reactionMs : body.elapsedMs;
+  const parsedRt = Number(rawRt);
+  const reactionMs = Number.isFinite(parsedRt) && parsedRt > 0 ? Math.max(100, Math.round(parsedRt)) : 1800;
+
   const attempt = {
     id: `att-${now}-${Math.random().toString(36).slice(2, 6)}`,
     drillId: String(body.drillId || body.clipId || ""),
-    category: String(body.category || "all"),
+    category: normalizedCategory,
+    ...(difficulty ? { difficulty } : {}),
+    ...(rawGameMode ? { gameMode: rawGameMode } : {}),
     correct: Boolean(body.correct),
-    reactionMs: Math.max(100, Number(body.reactionMs || 1800)),
+    reactionMs,
     selectedTargetId: body.selectedTargetId ? String(body.selectedTargetId) : undefined,
     selectedWhyIndex: Number.isFinite(Number(body.selectedWhyIndex)) ? Number(body.selectedWhyIndex) : undefined,
     createdAt: now
@@ -452,6 +843,47 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   const iqDelta = attempt.correct ? (attempt.reactionMs < 1500 ? 12 : 7) : -4;
   const iqRating = Math.max(900, Math.min(2500, Number(cur.iqRating || 1240) + iqDelta));
 
+  const categoryStats = normalizeCategoryStats(cur.categoryStats);
+  categoryStats.all = applyAttemptToCategoryStat(categoryStats.all, attempt.correct, attempt.reactionMs);
+  if (normalizedCategory !== "all" && categoryStats[normalizedCategory]) {
+    categoryStats[normalizedCategory] = applyAttemptToCategoryStat(
+      categoryStats[normalizedCategory],
+      attempt.correct,
+      attempt.reactionMs
+    );
+  }
+
+  const prevFastest = cur.fastestReadMs != null && Number.isFinite(Number(cur.fastestReadMs)) && Number(cur.fastestReadMs) > 0
+    ? Number(cur.fastestReadMs)
+    : null;
+  const fastestReadMs = attempt.correct
+    ? (prevFastest != null ? Math.min(prevFastest, attempt.reactionMs) : attempt.reactionMs)
+    : prevFastest;
+
+  const olympicClears = Number(cur.olympicClears || 0) + (attempt.correct && difficulty === "olympic" ? 1 : 0);
+  const isPlaymakerAttempt = (Boolean(rawGameMode) && rawGameMode !== "read") || isMultiStep;
+  const playmakerClears = Number(cur.playmakerClears || 0) + (attempt.correct && isPlaymakerAttempt ? 1 : 0);
+
+  const personalRecords = {
+    fastestReadMs,
+    bestStreak,
+    olympicClears,
+    playmakerClears,
+    categoryStats
+  };
+
+  const { achievements, newlyUnlockedAchievements } = evaluateAchievements(
+    {
+      correctCount: correctAttempts,
+      bestStreak,
+      fastestReadMs,
+      olympicClears,
+      playmakerClears,
+      categoryStats
+    },
+    cur.achievements
+  );
+
   const completedDrills = {
     ...(cur.completedDrills && typeof cur.completedDrills === "object" && !Array.isArray(cur.completedDrills)
       ? cur.completedDrills
@@ -484,7 +916,13 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     avgRtMs,
     totalAttempts,
     correctAttempts,
-    totalReactionMs
+    totalReactionMs,
+    fastestReadMs,
+    olympicClears,
+    playmakerClears,
+    categoryStats,
+    personalRecords,
+    achievements
   };
 
   const [, upsertRes] = await Promise.all([
@@ -505,7 +943,13 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
           "avgRtMs",
           "totalAttempts",
           "correctAttempts",
-          "totalReactionMs"
+          "totalReactionMs",
+          "fastestReadMs",
+          "olympicClears",
+          "playmakerClears",
+          "categoryStats",
+          "personalRecords",
+          "achievements"
         ]
       }
     )
@@ -516,8 +960,9 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   invalidateCache(`user:${uid}`);
 
   // Sync aggregate stats onto the user's team roster card if linked
+  let teams = [];
   if (cur.activeTeamId || cur.teamIds.length) {
-    const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
+    teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
     for (const team of teams) {
       if (!cur.teamIds.includes(team.id) && cur.activeTeamId !== team.id) continue;
       const pl = (team.players || []).find(
@@ -534,9 +979,21 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     }
   }
 
+  const updatedProfile = {
+    ...cur,
+    ...userUpdates,
+    ...levelInfo
+  };
+  await syncUserToGlobalLeaderboard(env, fbCfg, kv, updatedProfile, teams);
+
   return {
     ok: true,
     attempt,
+    newlyUnlockedAchievements,
+    achievements,
+    fastestReadMs,
+    personalRecords,
+    categoryStats,
     stats: {
       xp: nextXp,
       streak: nextStreak,
@@ -546,14 +1003,23 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
       accuracy,
       avgRtMs,
       totalAttempts,
-      completedDrills
+      completedDrills,
+      fastestReadMs,
+      olympicClears,
+      playmakerClears,
+      achievements,
+      newlyUnlockedAchievements,
+      personalRecords,
+      categoryStats
     }
   };
 }
 
-export async function resetUserProgress(env, fbCfg, kv, actor) {
+export async function resetUserProgress(env, fbCfg, kv, actor, seedTeams = () => [], seedProfile = () => ({})) {
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
+  const cur = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
   await clearUserAttemptsInFirestore(uid, fbCfg);
+  const emptyStats = createEmptyCategoryStats();
   const resetFields = {
     xp: 0,
     streak: 0,
@@ -564,7 +1030,19 @@ export async function resetUserProgress(env, fbCfg, kv, actor) {
     avgRtMs: 0,
     totalAttempts: 0,
     correctAttempts: 0,
-    totalReactionMs: 0
+    totalReactionMs: 0,
+    fastestReadMs: null,
+    olympicClears: 0,
+    playmakerClears: 0,
+    categoryStats: emptyStats,
+    personalRecords: {
+      fastestReadMs: null,
+      bestStreak: 0,
+      olympicClears: 0,
+      playmakerClears: 0,
+      categoryStats: emptyStats
+    },
+    achievements: []
   };
   const upsertRes = await upsertUserInFirestore(
     uid,
@@ -582,7 +1060,13 @@ export async function resetUserProgress(env, fbCfg, kv, actor) {
         "avgRtMs",
         "totalAttempts",
         "correctAttempts",
-        "totalReactionMs"
+        "totalReactionMs",
+        "fastestReadMs",
+        "olympicClears",
+        "playmakerClears",
+        "categoryStats",
+        "personalRecords",
+        "achievements"
       ]
     }
   );
@@ -591,7 +1075,207 @@ export async function resetUserProgress(env, fbCfg, kv, actor) {
     await kv.kvPut(env, `user:${uid}`, { ...(existing || {}), uid, ...resetFields, updatedAt: Date.now() });
   }
   invalidateCache(`user:${uid}`);
+  await syncUserToGlobalLeaderboard(env, fbCfg, kv, { ...cur, ...resetFields }, [], { remove: true });
   return { ok: true };
+}
+
+function projectEntryForCategory(entry, category) {
+  const cat = normalizeCategory(category);
+  const base = sanitizeLeaderboardEntry(entry, { isCurrentUser: Boolean(entry?.isCurrentUser) });
+  const hasCat = Boolean(base.categoryStats && base.categoryStats[cat]);
+  if (hasCat && (cat === "all" || base.categoryStats[cat].totalAttempts > 0 || entry?.categoryStats?.[cat])) {
+    const st = base.categoryStats[cat];
+    return {
+      ...base,
+      correctCount: st.correctCount,
+      totalAttempts: st.totalAttempts,
+      accuracyPct: st.accuracyPct,
+      avgReactionMs: st.avgReactionMs,
+      fastestMs: st.fastestMs
+    };
+  }
+  if (cat === "all") {
+    return base;
+  }
+  // Pre-category / seed fallback for specific sub-categories: zeroed rather than synthetic offsets
+  return {
+    ...base,
+    correctCount: 0,
+    totalAttempts: 0,
+    accuracyPct: 0,
+    avgReactionMs: 0,
+    fastestMs: null
+  };
+}
+
+function sortLeaderboardEntries(entries = []) {
+  const byCorrect = [...entries].sort((a, b) =>
+    (b.correctCount - a.correctCount) ||
+    (b.accuracyPct - a.accuracyPct) ||
+    ((a.avgReactionMs > 0 ? a.avgReactionMs : 999999) - (b.avgReactionMs > 0 ? b.avgReactionMs : 999999)) ||
+    (b.xp - a.xp)
+  );
+  const bySpeed = [...entries]
+    .filter((e) => e.avgReactionMs > 0)
+    .sort((a, b) =>
+      (a.avgReactionMs - b.avgReactionMs) ||
+      ((a.fastestMs ?? 999999) - (b.fastestMs ?? 999999)) ||
+      (b.correctCount - a.correctCount)
+    );
+  const byXp = [...entries].sort((a, b) =>
+    (b.xp - a.xp) ||
+    (b.correctCount - a.correctCount) ||
+    (b.iqRating - a.iqRating)
+  );
+  return { byCorrect, bySpeed, byXp };
+}
+
+function computePercentile(rank, total) {
+  if (rank == null || !total || total <= 0) return null;
+  return Math.max(1, Math.round((rank / total) * 100));
+}
+
+export async function getLeaderboardData(env, fbCfg, kv, actor, opts = {}, seedTeams = () => [], seedProfile = () => ({})) {
+  const category = normalizeCategory(opts.category || "all");
+  const scope = String(opts.scope || "team").trim().toLowerCase() === "global" ? "global" : "team";
+
+  const curUser = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+  const allTeams = await loadAllTeams(env, fbCfg, kv, seedTeams);
+  const teamName = resolveUserTeamName(curUser, allTeams);
+  const myOpaqueId = getOpaqueLeaderboardId(curUser.uid || actor?.uid || DEFAULT_ADMIN_UID);
+  const myEntry = projectEntryForCategory(
+    buildCompactLeaderboardEntry(curUser, teamName, { isCurrentUser: true }),
+    category
+  );
+  const optedOut = curUser.showOnGlobalLeaderboard === false;
+
+  const globalDoc = await loadGlobalLeaderboardDoc(env, fbCfg, kv);
+  let rawEntries = [];
+  let updatedAt = Number(globalDoc?.updatedAt || 0);
+
+  if (scope === "global") {
+    const publicGlobal = (globalDoc?.entries || [])
+      .map((e) => sanitizeLeaderboardEntry(e))
+      .filter((e) => e.id && !(optedOut && e.id === myOpaqueId));
+
+    const hasMe = publicGlobal.some((e) => e.id === myOpaqueId);
+    if (!optedOut) {
+      if (hasMe) {
+        rawEntries = publicGlobal.map((e) => (e.id === myOpaqueId ? myEntry : projectEntryForCategory(e, category)));
+      } else {
+        rawEntries = [...publicGlobal.map((e) => projectEntryForCategory(e, category)), myEntry];
+      }
+    } else {
+      rawEntries = publicGlobal.map((e) => projectEntryForCategory(e, category));
+    }
+  } else {
+    const accessibleTeams = actor?.isAdmin
+      ? allTeams
+      : allTeams.filter((t) => isActorTeamMember(t, actor));
+    const globalById = new Map((globalDoc?.entries || []).map((e) => [e.id, e]));
+    const seenIds = new Set();
+    const seenNames = new Set();
+    let includedMe = false;
+
+    for (const team of accessibleTeams) {
+      for (const pl of (team.players || [])) {
+        const matchesMe = (pl.uid && pl.uid === curUser.uid) ||
+          pl.id === curUser.id ||
+          (curUser.name && pl.name && pl.name.toLowerCase() === curUser.name.toLowerCase());
+        if (matchesMe) {
+          if (!includedMe) {
+            rawEntries.push(myEntry);
+            seenIds.add(myOpaqueId);
+            seenNames.add(String(curUser.name || "").toLowerCase());
+            includedMe = true;
+          }
+          continue;
+        }
+        const nameKey = String(pl.name || "").toLowerCase();
+        if (nameKey && seenNames.has(nameKey)) continue;
+        if (nameKey) seenNames.add(nameKey);
+
+        const plOpaqueId = pl.uid ? getOpaqueLeaderboardId(pl.uid) : null;
+        const globalMatch = plOpaqueId ? globalById.get(plOpaqueId) : null;
+        if (globalMatch) {
+          const merged = sanitizeLeaderboardEntry({ ...globalMatch, team: team.name || globalMatch.team });
+          if (!seenIds.has(merged.id)) {
+            seenIds.add(merged.id);
+            rawEntries.push(projectEntryForCategory(merged, category));
+          }
+          continue;
+        }
+
+        const total = Math.max(0, Number(pl.totalAttempts || 0));
+        const acc = Math.max(0, Math.min(100, Number(pl.accuracy || 0)));
+        const correct = Math.round((total * acc) / 100);
+        const avgRt = total > 0 ? Math.max(0, Number(pl.avgRtMs || 0)) : 0;
+        const estXp = Number.isFinite(Number(pl.xp)) ? Number(pl.xp) : total * 40;
+        const entry = sanitizeLeaderboardEntry({
+          id: pl.id || `pl-${nameKey}`,
+          name: pl.name || "Teammate",
+          capNumber: pl.capNum || pl.cap || "—",
+          position: pl.position || "Driver",
+          team: team.name || "Squad",
+          correctCount: correct,
+          totalAttempts: total,
+          accuracyPct: total > 0 ? Math.round((correct / total) * 100) : 0,
+          avgReactionMs: avgRt,
+          fastestMs: pl.fastestMs ?? null,
+          xp: estXp,
+          streak: Number(pl.streak || 0),
+          bestStreak: Number(pl.bestStreak || 0),
+          iqRating: Number(pl.iqRating || 1250),
+          rankTitle: computeLevelProgress(estXp).rankTitle,
+          badges: Array.isArray(pl.badges) ? pl.badges : [],
+          categoryStats: pl.categoryStats
+        });
+        rawEntries.push(projectEntryForCategory(entry, category));
+      }
+    }
+
+    if (!includedMe) {
+      rawEntries.push(myEntry);
+    }
+    if (!updatedAt) updatedAt = Date.now();
+  }
+
+  const { byCorrect, bySpeed, byXp } = sortLeaderboardEntries(rawEntries);
+  const rankPool = (scope === "global" && optedOut)
+    ? [...rawEntries, myEntry]
+    : rawEntries;
+  const rankSorts = (scope === "global" && optedOut)
+    ? sortLeaderboardEntries(rankPool)
+    : { byCorrect, bySpeed, byXp };
+
+  const totalForRank = rankPool.length;
+  const correctIdx = rankSorts.byCorrect.findIndex((e) => e.id === myOpaqueId);
+  const speedIdx = rankSorts.bySpeed.findIndex((e) => e.id === myOpaqueId);
+  const xpIdx = rankSorts.byXp.findIndex((e) => e.id === myOpaqueId);
+
+  const rankCorrect = correctIdx >= 0 ? correctIdx + 1 : totalForRank;
+  const rankSpeed = speedIdx >= 0 ? speedIdx + 1 : null;
+  const rankXp = xpIdx >= 0 ? xpIdx + 1 : totalForRank;
+
+  return {
+    scope,
+    category,
+    totalParticipants: rawEntries.length,
+    byCorrect,
+    bySpeed,
+    byXp,
+    myRank: {
+      byCorrect: rankCorrect,
+      bySpeed: rankSpeed,
+      byXp: rankXp,
+      percentileCorrect: computePercentile(rankCorrect, totalForRank),
+      percentileSpeed: computePercentile(rankSpeed, rankSorts.bySpeed.length),
+      percentileXp: computePercentile(rankXp, totalForRank)
+    },
+    myEntry,
+    optedOut,
+    updatedAt
+  };
 }
 
 // =====================================================================

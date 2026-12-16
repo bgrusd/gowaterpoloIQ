@@ -53,6 +53,7 @@ import {
   fsGetDoc,
   getAvatarFromFirestore,
   getCached,
+  getLeaderboardData,
   getSystemConfigFromFirestore,
   invalidateCache,
   isActorTeamCoach,
@@ -1461,7 +1462,7 @@ export default {
     }
 
     if (p === "/api/progress/reset" && request.method === "POST") {
-      const res = await resetUserProgress(env, fbCfg, kv, actor);
+      const res = await resetUserProgress(env, fbCfg, kv, actor, seedTeams, seedProfile);
       return jsonRes(res);
     }
 
@@ -1732,37 +1733,9 @@ export default {
     // ---------- LEADERBOARD ----------
     if (p === "/api/leaderboard" && request.method === "GET") {
       const category = url.searchParams.get("category") || "all";
-      await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
-      const teams = await loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams);
-      const entries = [];
-      const seenNames = new Set();
-      for (const team of teams) {
-        for (const pl of (team.players || [])) {
-          if (seenNames.has((pl.name || "").toLowerCase())) continue;
-          seenNames.add((pl.name || "").toLowerCase());
-          const total = Number(pl.totalAttempts || 14);
-          const acc = Number(pl.accuracy || 80);
-          const catFactor = category === "all" ? 1 : (0.35 + ((pl.name.length % 4) * 0.12));
-          const cTotal = Math.max(2, Math.round(total * catFactor));
-          const cCorrect = Math.max(1, Math.round((cTotal * acc) / 100));
-          const rtOffset = category === "all" ? 0 : (((pl.name.charCodeAt(0) % 5) - 2) * 85);
-          entries.push({
-            id: pl.id,
-            name: pl.name,
-            capNum: pl.capNum || pl.cap || "—",
-            position: pl.position || "Driver",
-            team: team.name,
-            correctCount: cCorrect,
-            totalAttempts: cTotal,
-            accuracy: Math.round((cCorrect / cTotal) * 100),
-            avgRtMs: Math.max(850, (pl.avgRtMs || 1650) + rtOffset),
-            iqRating: pl.iqRating || 1250
-          });
-        }
-      }
-      const byCorrect = [...entries].sort((a, b) => (b.correctCount - a.correctCount) || (b.accuracy - a.accuracy));
-      const bySpeed = [...entries].filter(e => e.avgRtMs > 0).sort((a, b) => a.avgRtMs - b.avgRtMs);
-      return jsonRes({ category, byCorrect, bySpeed });
+      const scope = url.searchParams.get("scope") || "team";
+      const lb = await getLeaderboardData(env, fbCfg, kv, actor, { category, scope }, seedTeams, seedProfile);
+      return jsonRes(lb);
     }
 
     // ---------- AVATAR MEDIA STORAGE & PROFILE ----------
