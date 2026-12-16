@@ -21,6 +21,13 @@ import {
 } from "./playbooks/playbookExtras.js";
 import { searchYouTubeVideos, resolveYouTubeUrl } from "./services/youtubeService.js";
 import {
+  LEVEL_TIERS,
+  XP_REWARDS_CATALOG,
+  normalizeProfileXp,
+  awardAttemptXp,
+  unlockOrEquipReward
+} from "./services/xpProgression.js";
+import {
   applyFilmMetaPatch,
   buildMergedFilmLibrary,
   subscribeFilmPlaylist,
@@ -536,12 +543,20 @@ export function createAppServer({ dbPath } = {}) {
         const speedBonus = correct && reactionMs < 1800 ? 6 : (correct && reactionMs < 3200 ? 3 : 0);
         const delta = score >= 85 ? (14 + speedBonus) : score >= 60 ? 5 : -8;
         sess.user.iqRating = Math.max(800, (sess.user.iqRating || 1240) + delta);
+        const awarded = awardAttemptXp(db.data.activeProfile || {}, body);
+        db.data.activeProfile = awarded.profile;
         db.save();
 
         if (sess.firebaseIdToken) {
           await pushUserDocumentToFirestore(sess.user, sess.firebaseIdToken, getActiveFirebaseCfg());
         }
-        return sendJson(res, 201, { attempt, user: db.sanitizeUser(sess.user) });
+        return sendJson(res, 201, {
+          attempt,
+          user: db.sanitizeUser(sess.user),
+          xpGain: awarded.xpGain,
+          leveledUp: awarded.leveledUp,
+          profile: awarded.profile
+        });
       }
 
       if (req.method === "POST" && p === "/api/watched") {
@@ -914,31 +929,45 @@ export function createAppServer({ dbPath } = {}) {
         return sendJson(res, 200, { ok: true, avatarUrl: `/uploads/avatars/${fileName}` });
       }
 
-      // ---------- PLAYER SELF-SERVICE PROFILE (SYNCS PHOTO & INFO TO COACH ROSTER!) ----------
+      // ---------- PLAYER SELF-SERVICE PROFILE + PERSISTENT XP & LOCKER ----------
       if (req.method === "GET" && p === "/api/profile") {
-        const profile = db.data.activeProfile || {
-          id: "player-me",
-          name: "Player",
-          capNum: "7",
-          position: "Driver",
-          handedness: "right",
-          avatarUrl: ""
-        };
-        return sendJson(res, 200, { profile });
+        const profile = normalizeProfileXp(db.data.activeProfile || {});
+        return sendJson(res, 200, {
+          profile,
+          rewards: XP_REWARDS_CATALOG,
+          levels: LEVEL_TIERS
+        });
+      }
+
+      if (req.method === "POST" && p === "/api/profile/unlock") {
+        const body = await readJsonBody(req);
+        const result = unlockOrEquipReward(db.data.activeProfile || {}, String(body.rewardId || ""));
+        if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+        db.data.activeProfile = result.profile;
+        db.save();
+        return sendJson(res, 200, {
+          ok: true,
+          unlockedNow: result.unlockedNow,
+          reward: result.reward,
+          profile: result.profile
+        });
       }
 
       if (req.method === "PATCH" && p === "/api/profile") {
         const body = await readJsonBody(req);
-        const cur = db.data.activeProfile || { id: "player-me", name: "Player", capNum: "7", position: "Driver", handedness: "right", avatarUrl: "" };
+        const cur = normalizeProfileXp(db.data.activeProfile || {});
         const prevName = cur.name;
-        const next = {
+        const next = normalizeProfileXp({
           ...cur,
           ...(body.name !== undefined && String(body.name).trim() ? { name: String(body.name).trim() } : {}),
           ...(body.capNum !== undefined ? { capNum: String(body.capNum).trim() || cur.capNum } : {}),
           ...(body.position !== undefined ? { position: String(body.position).trim() || cur.position } : {}),
           ...(body.handedness === "left" || body.handedness === "right" ? { handedness: body.handedness } : {}),
-          ...(body.avatarUrl !== undefined ? { avatarUrl: String(body.avatarUrl).trim() } : {})
-        };
+          ...(body.avatarUrl !== undefined ? { avatarUrl: String(body.avatarUrl).trim() } : {}),
+          ...(body.tutorialDone !== undefined ? { tutorialDone: Boolean(body.tutorialDone) } : {}),
+          ...(body.equippedSkin !== undefined ? { equippedSkin: String(body.equippedSkin) } : {}),
+          ...(body.equippedBadge !== undefined ? { equippedBadge: String(body.equippedBadge) } : {})
+        });
         db.data.activeProfile = next;
         // Propagate player profile & photo directly onto matching Coach Team Roster entry!
         for (const team of (db.data.teams || [])) {
@@ -2185,7 +2214,11 @@ export function createAppServer({ dbPath } = {}) {
         "/about": "about.html",
         "/about/": "about.html",
         "/app": "app/index.html",
-        "/app/": "app/index.html"
+        "/app/": "app/index.html",
+        "/mobile": "mobile/index.html",
+        "/mobile/": "mobile/index.html",
+        "/mobile/preview": "mobile/preview.html",
+        "/mobile/preview/": "mobile/preview.html"
       };
       const safeRel = cleanRoutes[p] || p.replace(/^\/+/, "");
       let filePath = path.join(PUBLIC_DIR, safeRel);

@@ -156,13 +156,21 @@ const EXTRA_DEFENSE_DISTRACTORS = [
   { id: "dist_def_post_lob", label: "Over-the-top lob pass to the weak-side 2m post behind the fronting defense" }
 ];
 
-function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
-  const opts = (baseOpts || []).map(o => ({ ...o }));
+function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum, correctId) {
+  const maxOpts = Math.max(2, Math.min(4, Number(targetCount) || 4));
+  const raw = (baseOpts || []).map(o => ({ ...o }));
+  const correctOpt = correctId ? raw.find(o => o.id === correctId) : raw[0];
+  const others = raw.filter(o => !correctOpt || o.id !== correctOpt.id);
+  const opts = [];
+  if (correctOpt) opts.push(correctOpt);
+  for (const o of others) {
+    if (opts.length < maxOpts) opts.push(o);
+  }
   const pool = side === "defense" ? EXTRA_DEFENSE_DISTRACTORS : EXTRA_OFFENSE_DISTRACTORS;
   const usedLabels = new Set(opts.map(o => o.label.toLowerCase()));
   let pIdx = seedNum % pool.length;
   let guard = 0;
-  while (opts.length < targetCount && guard < pool.length) {
+  while (opts.length < maxOpts && guard < pool.length) {
     const cand = pool[pIdx % pool.length];
     pIdx++;
     guard++;
@@ -171,7 +179,7 @@ function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
       usedLabels.add(cand.label.toLowerCase());
     }
   }
-  // Deterministic Fisher-Yates shuffle seeded by seqNum so correct answer is evenly spread across all slots 0..5
+  // Deterministic Fisher-Yates shuffle seeded by seqNum so correct answer is evenly spread across slots 0..3
   let s = (seedNum * 2654435761) >>> 0;
   for (let i = opts.length - 1; i > 0; i--) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -1711,8 +1719,8 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   finalBuildup = { ...finalBuildup, offenseStart: gStart.off, defenseStart: gStart.def, offenseFreeze: gFreeze.off, defenseFreeze: gFreeze.def };
   finalReveal = { ...finalReveal, offenseEnd: gEnd.off, defenseEnd: gEnd.def };
 
-  // Match Why? option count to player choices (6) and shuffle evenly so correct answer is NEVER always #1
-  finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(4, Math.min(6, finalTargetOptions.length)), seqNum);
+  // Cap Why? options strictly at 4 max (1 correct + 3 sharp distractors) and shuffle evenly across slots 0..3
+  finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, 4, seqNum, fam.correctDefenseId);
 
   // Geometric helper: distance from point (px,py) to segment (ax,ay)-(bx,by)
   function ptSegDist(px, py, ax, ay, bx, by) {
@@ -1809,6 +1817,8 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
     id,
     status: "published",
     side: fam.side,
+    interactiveSide: fam.side === "defense" ? "defense" : "offense",
+    difficulty: shotClockFreeze <= 6 || Boolean(chainSteps) ? "pro" : (varIdx % 2 === 1 ? "varsity" : "club"),
     formation: fam.formation,
     blindTitle,
     conceptName: mirrored ? swapTextDirections(fam.title) : fam.title,

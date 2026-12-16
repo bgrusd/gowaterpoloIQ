@@ -1,0 +1,19 @@
+{
+  "name": "goWaterPolo IQ — Mobile",
+  "short_name": "GWP IQ",
+  "description": "iPhone & Android Water Polo IQ Training, Coach Board, Playbook & Synced Film Room (Portrait & Landscape)",
+  "start_url": "/mobile",
+  "scope": "/mobile",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050E1A",
+  "theme_color": "#050E1A",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

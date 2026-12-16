@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GWP IQ" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#050E1A" id="metaThemeColor" />
+    <meta
+      name="description"
+      content="goWaterPolo IQ for iPhone & Android — Portrait and Landscape Coach Board, Playbook & Zone Lab, Synced Film Room, and Timed IQ Training Arena."
+    />
+    <title>goWaterPolo IQ — Mobile</title>
+    <link rel="icon" href="/logo.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <link rel="manifest" href="/mobile/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=DM+Sans:wght@500;600;700&family=JetBrains+Mono:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/mobile/mobile.css" />
+  </head>
+  <body data-role="coach" data-tab="board" data-orientation="portrait">
+    <div id="appShell" class="app-shell">
+      <!-- PORTRAIT TOP BAR (hidden in landscape) -->
+      <header class="mobile-topbar" id="mobileTopbar">
+        <div class="topbar-left" id="topbarLeft"></div>
+        <div class="topbar-right" id="topbarRight"></div>
+      </header>
+
+      <!-- LANDSCAPE LEFT NAVIGATION RAIL (hidden in portrait) -->
+      <nav class="landscape-nav-rail" id="landscapeNavRail" aria-label="Primary Navigation">
+        <div class="rail-brand" title="goWaterPolo IQ">
+          <svg width="28" height="28" viewBox="0 0 32 32" aria-label="goWaterPolo IQ">
+            <rect width="32" height="32" rx="8" fill="#0B4E8A" />
+            <circle cx="16" cy="16" r="10.5" fill="#FFD43B" stroke="#050E1A" stroke-width="1.8" />
+            <path d="M8.5 13.2 Q16 17.8 23.5 13.2 M9 19.6 Q16 15.2 23 19.6" fill="none" stroke="#050E1A" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="rail-tabs" id="landscapeNavTabs"></div>
+        <div class="rail-foot">
+          <button
+            type="button"
+            class="rail-mini-btn"
+            id="railThemeBtn"
+            title="Toggle Night Session / Pool Deck"
+            aria-label="Toggle theme"
+          ></button>
+          <button
+            type="button"
+            class="rail-mini-btn"
+            id="railRoleBtn"
+            title="Switch Coach / Player Role"
+            aria-label="Switch role"
+          ></button>
+        </div>
+      </nav>
+
+      <!-- MAIN ADAPTIVE WORKSPACE -->
+      <main class="mobile-workspace" id="mobileWorkspace">
+        <!-- View 1: COACH BOARD -->
+        <section class="tab-view active" id="view-board" data-view="board" aria-label="Coach Board"></section>
+
+        <!-- View 2: PLAYER TRAIN IQ ARENA -->
+        <section class="tab-view" id="view-train" data-view="train" aria-label="Train IQ Arena"></section>
+
+        <!-- View 3: PLAYBOOK HUB -->
+        <section class="tab-view" id="view-playbook" data-view="playbook" aria-label="Playbook Hub"></section>
+
+        <!-- View 4: FILM ROOM -->
+        <section class="tab-view" id="view-film" data-view="film" aria-label="Film Room"></section>
+
+        <!-- View 5: TEAM (COACH) / ME (PLAYER) -->
+        <section class="tab-view" id="view-team" data-view="team" aria-label="Team"></section>
+        <section class="tab-view" id="view-me" data-view="me" aria-label="Player Profile"></section>
+      </main>
+
+      <!-- PORTRAIT BOTTOM TAB BAR (hidden in landscape) -->
+      <nav class="mobile-tabbar" id="mobileTabbar" aria-label="Primary Navigation"></nav>
+    </div>
+
+    <!-- ADAPTIVE INSIGHTS SHEET (Portrait Bottom Sheet <-> Landscape Right Slide-Over Drawer) -->
+    <div class="sheet-scrim" id="insightsScrim"></div>
+    <aside
+      class="insights-panel"
+      id="insightsPanel"
+      data-detent="closed"
+      aria-label="Play Insights"
+    >
+      <div class="sheet-grab-header" id="insightsGrabHeader">
+        <div class="sheet-grab-pill"></div>
+        <div class="insights-head-row">
+          <div class="insights-title-wrap">
+            <span class="insights-kicker">PLAY INSIGHTS</span>
+            <strong class="insights-play-name" id="insightsPlayName">California (4-2)</strong>
+          </div>
+          <div class="insights-head-actions">
+            <button type="button" class="icon-chip-btn" id="insightsDetentBtn" title="Expand / Collapse"></button>
+            <button type="button" class="icon-chip-btn" id="insightsCloseBtn" title="Close Insights"></button>
+          </div>
+        </div>
+        <div class="segmented-bar" id="insightsSegments" role="tablist">
+          <button type="button" class="segmented-item active" data-seg="steps" role="tab">Steps</button>
+          <button type="button" class="segmented-item" data-seg="review" role="tab">Review</button>
+          <button type="button" class="segmented-item" data-seg="spotlight" role="tab">Spotlight</button>
+          <button type="button" class="segmented-item" data-seg="counters" role="tab">Counters</button>
+        </div>
+      </div>
+      <div class="insights-body" id="insightsBody"></div>
+    </aside>
+
+    <!-- MODAL SHEET (Play Detail / AI Play Builder / Clear Menu / Add Cap / Film Search) -->
+    <div class="modal-scrim" id="modalScrim">
+      <div class="modal-sheet" id="modalSheet" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h2 class="modal-title" id="modalTitle">Action</h2>
+          <button type="button" class="icon-chip-btn" id="modalCloseBtn" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
+    <!-- NON-BLOCKING TOAST / UNDO SNACKBAR -->
+    <div class="mobile-toast" id="mobileToast" role="status" aria-live="polite"></div>
+
+    <script src="/mobile/pool-engine.js"></script>
+    <script src="/mobile/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>goWaterPolo IQ — iPhone & Android Device Lab (Portrait & Landscape)</title>
+    <link rel="icon" href="/logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=DM+Sans:wght@500;600;700&family=JetBrains+Mono:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bench-bg: #070C14;
+        --bench-bar: #0B1523;
+        --bench-surface: #112136;
+        --bench-border: rgba(148, 198, 242, 0.18);
+        --ink: #F4F8FC;
+        --muted: #8FA9C4;
+        --accent: #38D6F5;
+        --gold: #FFD43B;
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: var(--bench-bg);
+        color: var(--ink);
+        font-family: "DM Sans", -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+
+      /* Bench Top Control Strip */
+      .bench-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        min-height: 54px;
+        padding: 8px 16px;
+        background: var(--bench-bar);
+        border-bottom: 1px solid var(--bench-border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .bench-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .bench-brand img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+      }
+      .bench-brand-title {
+        font-family: "Barlow Condensed", sans-serif;
+        font-size: 21px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+      .bench-brand-sub {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 10.5px;
+        color: var(--accent);
+        padding: 2px 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(56, 214, 245, 0.35);
+        background: rgba(56, 214, 245, 0.1);
+      }
+
+      .bench-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg-group {
+        display: inline-flex;
+        padding: 3px;
+        gap: 2px;
+        background: var(--bench-surface);
+        border: 1px solid var(--bench-border);
+        border-radius: 9px;
+      }
+      .seg-btn {
+        height: 30px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 120ms ease, color 120ms ease;
+      }
+      .seg-btn.active {
+        background: var(--accent);
+        color: #04101E;
+      }
+      .seg-btn.gold.active {
+        background: var(--gold);
+        color: #050E1A;
+      }
+
+      .action-pill {
+        height: 36px;
+        padding: 0 13px;
+        border-radius: 9px;
+        border: 1px solid var(--gold);
+        background: var(--gold);
+        color: #050E1A;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .link-pill {
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--bench-border);
+        background: var(--bench-surface);
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      /* Bench Stage */
+      .bench-stage {
+        flex: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        padding: 22px 18px 36px;
+      }
+
+      .device-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .device-telemetry {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 11px;
+        color: var(--muted);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .device-telemetry strong {
+        color: var(--accent);
+      }
+
+      /* Minimal Flat Hardware Chassis Bezel */
+      .phone-chassis {
+        position: relative;
+        padding: 11px;
+        background: #1A2330;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 50px;
+        box-shadow: 0 22px 55px rgba(0, 0, 0, 0.65);
+        transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1), height 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .phone-chassis.android {
+        border-radius: 36px;
+        padding: 10px;
+      }
+
+      .phone-screen {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        border-radius: 39px;
+        overflow: hidden;
+        background: #050E1A;
+      }
+      .phone-chassis.android .phone-screen {
+        border-radius: 26px;
+      }
+
+      .phone-screen iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+      }
+
+      /* Hardware Cutouts (iPhone Dynamic Island & Home Indicator / Android Punch Hole) */
+      .cutout-island {
+        position: absolute;
+        z-index: 20;
+        background: #020509;
+        pointer-events: none;
+        transition: all 260ms ease;
+      }
+      .phone-chassis.iphone.portrait .cutout-island {
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 108px;
+        height: 28px;
+        border-radius: 999px;
+      }
+      .phone-chassis.iphone.landscape .cutout-island {
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 28px;
+        height: 108px;
+        border-radius: 999px;
+      }
+      .phone-chassis.android.portrait .cutout-island {
+        top: 9px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+      }
+      .phone-chassis.android.landscape .cutout-island {
+        left: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+      }
+
+      .home-indicator {
+        position: absolute;
+        bottom: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 124px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.38);
+        pointer-events: none;
+        z-index: 20;
+      }
+      .phone-chassis.landscape .home-indicator {
+        width: 148px;
+        bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bench-bar">
+      <div class="bench-brand">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-label="goWaterPolo IQ">
+          <rect width="32" height="32" rx="8" fill="#0B4E8A" />
+          <circle cx="16" cy="16" r="10.5" fill="#FFD43B" stroke="#050E1A" stroke-width="1.8" />
+          <path d="M8.5 13.2 Q16 17.8 23.5 13.2 M9 19.6 Q16 15.2 23 19.6" fill="none" stroke="#050E1A" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+        <span class="bench-brand-title">goWaterPolo IQ · Phone Lab</span>
+        <span class="bench-brand-sub">iPHONE &amp; ANDROID</span>
+      </div>
+
+      <div class="bench-controls">
+        <div class="seg-group" id="modeGroup">
+          <button type="button" class="seg-btn active" data-layout="dual">Side-by-Side (P + L)</button>
+          <button type="button" class="seg-btn" data-layout="single">Single Rotatable</button>
+        </div>
+
+        <div class="seg-group" id="deviceGroup">
+          <button type="button" class="seg-btn active" data-dev="iphone">iPhone 16 Pro</button>
+          <button type="button" class="seg-btn" data-dev="android">Android Pixel</button>
+        </div>
+
+        <button type="button" class="action-pill" id="rotateBtn" style="display:none;">
+          ↻ Rotate Portrait / Landscape
+        </button>
+
+        <div class="seg-group" id="themeGroup">
+          <button type="button" class="seg-btn active" data-theme="night">Night Session</button>
+          <button type="button" class="seg-btn gold" data-theme="deck">Pool Deck</button>
+        </div>
+
+        <div class="seg-group" id="roleGroup">
+          <button type="button" class="seg-btn active" data-role="coach">Coach</button>
+          <button type="button" class="seg-btn" data-role="player">Player</button>
+        </div>
+
+        <div class="seg-group" id="tabGroup">
+          <button type="button" class="seg-btn active" data-tab="board">Board</button>
+          <button type="button" class="seg-btn" data-tab="playbook">Playbook</button>
+          <button type="button" class="seg-btn" data-tab="film">Film</button>
+          <button type="button" class="seg-btn" data-tab="team">Team</button>
+        </div>
+
+        <a class="link-pill" href="/mobile" target="_blank" rel="noopener">Open Full Mobile PWA ↗</a>
+      </div>
+    </header>
+
+    <main class="bench-stage" id="benchStage"></main>
+
+    <script>
+      (function () {
+        const DEVICES = {
+          iphone: { name: "iPhone 16 Pro", pw: 393, ph: 810, lw: 812, lh: 393 },
+          android: { name: "Android Pixel", pw: 392, ph: 810, lw: 812, lh: 392 }
+        };
+
+        const cfg = {
+          layout: "dual", // "dual" | "single"
+          device: "iphone",
+          orientation: "portrait",
+          theme: "night",
+          role: "coach",
+          tab: "board"
+        };
+
+        function broadcastToFrames(patch) {
+          document.querySelectorAll(".bench-frame").forEach((iframe) => {
+            try {
+              iframe.contentWindow.postMessage({ source: "gwp-preview-lab", ...patch }, "*");
+            } catch {}
+          });
+        }
+
+        function updateTabButtons() {
+          const tabGroup = document.getElementById("tabGroup");
+          const tabs = cfg.role === "coach"
+            ? [["board", "Board"], ["playbook", "Playbook"], ["film", "Film"], ["team", "Team"]]
+            : [["train", "Train"], ["playbook", "Playbook"], ["film", "Film"], ["me", "Me"]];
+          if (!tabs.some(([k]) => k === cfg.tab)) cfg.tab = tabs[0][0];
+          tabGroup.innerHTML = tabs
+            .map(([k, lbl]) => `<button type="button" class="seg-btn ${cfg.tab === k ? "active" : ""}" data-tab="${k}">${lbl}</button>`)
+            .join("");
+          tabGroup.querySelectorAll("[data-tab]").forEach((btn) => {
+            btn.onclick = () => {
+              cfg.tab = btn.dataset.tab;
+              updateTabButtons();
+              broadcastToFrames({ tab: cfg.tab });
+            };
+          });
+        }
+
+        function buildFrameCard(orient, id) {
+          const d = DEVICES[cfg.device];
+          const w = orient === "portrait" ? d.pw : d.lw;
+          const h = orient === "portrait" ? d.ph : d.lh;
+          const src = `/mobile?device=${cfg.device}&orientation=${orient}&theme=${cfg.theme}&role=${cfg.role}&tab=${cfg.tab}`;
+          return `
+            <div class="device-wrap">
+              <div class="device-telemetry">
+                <strong>${d.name}</strong> · ${w} × ${h} · ${orient.toUpperCase()}
+              </div>
+              <div class="phone-chassis ${cfg.device} ${orient}" id="chassis-${id}" style="width:${w + 22}px;height:${h + 22}px;">
+                <div class="phone-screen">
+                  <div class="cutout-island"></div>
+                  <iframe class="bench-frame" id="frame-${id}" src="${src}" title="${d.name} ${orient}"></iframe>
+                  <div class="home-indicator"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function renderStage() {
+          const stage = document.getElementById("benchStage");
+          const rotateBtn = document.getElementById("rotateBtn");
+          rotateBtn.style.display = cfg.layout === "single" ? "inline-flex" : "none";
+
+          if (cfg.layout === "dual") {
+            stage.innerHTML = buildFrameCard("portrait", "p") + buildFrameCard("landscape", "l");
+          } else {
+            stage.innerHTML = buildFrameCard(cfg.orientation, "s");
+          }
+        }
+
+        document.querySelectorAll("#modeGroup [data-layout]").forEach((btn) => {
+          btn.onclick = () => {
+            cfg.layout = btn.dataset.layout;
+            document.querySelectorAll("#modeGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            renderStage();
+          };
+        });
+
+        document.querySelectorAll("#deviceGroup [data-dev]").forEach((btn) => {
+          btn.onclick = () => {
+            cfg.device = btn.dataset.dev;
+            document.querySelectorAll("#deviceGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            renderStage();
+          };
+        });
+
+        // Live zero-reload rotation in Single Rotatable mode!
+        document.getElementById("rotateBtn").onclick = () => {
+          cfg.orientation = cfg.orientation === "portrait" ? "landscape" : "portrait";
+          const chassis = document.getElementById("chassis-s");
+          if (chassis) {
+            const d = DEVICES[cfg.device];
+            const w = cfg.orientation === "portrait" ? d.pw : d.lw;
+            const h = cfg.orientation === "portrait" ? d.ph : d.lh;
+            chassis.className = `phone-chassis ${cfg.device} ${cfg.orientation}`;
+            chassis.style.width = `${w + 22}px`;
+            chassis.style.height = `${h + 22}px`;
+            const tel = chassis.previousElementSibling;
+            if (tel) tel.innerHTML = `<strong>${d.name}</strong> · ${w} × ${h} · ${cfg.orientation.toUpperCase()}`;
+            broadcastToFrames({ orientation: cfg.orientation });
+          }
+        };
+
+        document.querySelectorAll("#themeGroup [data-theme]").forEach((btn) => {
+          btn.onclick = () => {
+            cfg.theme = btn.dataset.theme;
+            document.querySelectorAll("#themeGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            broadcastToFrames({ theme: cfg.theme });
+          };
+        });
+
+        document.querySelectorAll("#roleGroup [data-role]").forEach((btn) => {
+          btn.onclick = () => {
+            cfg.role = btn.dataset.role;
+            document.querySelectorAll("#roleGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            updateTabButtons();
+            broadcastToFrames({ role: cfg.role, tab: cfg.tab });
+          };
+        });
+
+        updateTabButtons();
+        renderStage();
+      })();
+    </script>
+  </body>
+</html>
