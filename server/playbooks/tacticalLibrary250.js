@@ -138,7 +138,7 @@ function enforcePreciseGeometry(offList, defList) {
   return { off, def };
 }
 
-// Balanced, equal-length tactical distractors so every drill has 6 shuffled Why? choices (matching 6 caps)
+// Balanced, equal-length tactical distractors so every drill has at most 4 shuffled Why? choices
 const EXTRA_OFFENSE_DISTRACTORS = [
   { id: "dist_ballside_wing", label: "Strong-side wing defender sank low, leaving the near corner open" },
   { id: "dist_weak_flat", label: "Weak-side flat defender pinched inside, opening the 5m perimeter lane" },
@@ -156,13 +156,30 @@ const EXTRA_DEFENSE_DISTRACTORS = [
   { id: "dist_def_post_lob", label: "Over-the-top lob pass to the weak-side 2m post behind the fronting defense" }
 ];
 
-function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
-  const opts = (baseOpts || []).map(o => ({ ...o }));
+function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum, correctDefenseId = "") {
+  const maxCount = Math.max(2, Math.min(4, Number(targetCount) || 4));
+  let opts = (baseOpts || []).map(o => ({ ...o }));
+  if (opts.length > maxCount) {
+    const corrIdx = correctDefenseId ? opts.findIndex(o => o && o.id === correctDefenseId) : 0;
+    const keepIdx = corrIdx >= 0 ? corrIdx : 0;
+    const correctOpt = opts[keepIdx];
+    const distractors = [];
+    const seen = new Set([String(correctOpt?.label || "").toLowerCase()]);
+    for (let i = 0; i < opts.length && distractors.length < maxCount - 1; i++) {
+      if (i === keepIdx) continue;
+      const lbl = String(opts[i]?.label || "").toLowerCase();
+      if (!seen.has(lbl)) {
+        seen.add(lbl);
+        distractors.push(opts[i]);
+      }
+    }
+    opts = [correctOpt, ...distractors];
+  }
   const pool = side === "defense" ? EXTRA_DEFENSE_DISTRACTORS : EXTRA_OFFENSE_DISTRACTORS;
-  const usedLabels = new Set(opts.map(o => o.label.toLowerCase()));
+  const usedLabels = new Set(opts.map(o => String(o.label || "").toLowerCase()));
   let pIdx = seedNum % pool.length;
   let guard = 0;
-  while (opts.length < targetCount && guard < pool.length) {
+  while (opts.length < maxCount && guard < pool.length) {
     const cand = pool[pIdx % pool.length];
     pIdx++;
     guard++;
@@ -171,7 +188,7 @@ function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
       usedLabels.add(cand.label.toLowerCase());
     }
   }
-  // Deterministic Fisher-Yates shuffle seeded by seqNum so correct answer is evenly spread across all slots 0..5
+  // Deterministic Fisher-Yates shuffle seeded by seqNum so correct answer is evenly spread across slots 0..3
   let s = (seedNum * 2654435761) >>> 0;
   for (let i = opts.length - 1; i > 0; i--) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -181,6 +198,54 @@ function buildBalancedShuffledWhyOptions(baseOpts, side, targetCount, seedNum) {
     opts[j] = tmp;
   }
   return opts;
+}
+
+function capOptionSet(obj, limit) {
+  if (!obj || typeof obj !== "object") return obj;
+  let next = obj;
+  if (Array.isArray(obj.whyOptions) && obj.whyOptions.length > limit) {
+    const arr = obj.whyOptions;
+    let cIdx = Number.isInteger(obj.correctWhyIndex) && obj.correctWhyIndex >= 0 && obj.correctWhyIndex < arr.length
+      ? obj.correctWhyIndex
+      : -1;
+    if (cIdx < 0 && obj.correctDefenseId) {
+      cIdx = arr.findIndex(o => o && typeof o === "object" && o.id === obj.correctDefenseId);
+    }
+    if (cIdx < 0) cIdx = 0;
+    let capped;
+    let nextCorrectIdx = cIdx;
+    if (cIdx < limit) {
+      capped = arr.slice(0, limit);
+    } else {
+      capped = [...arr.slice(0, limit - 1), arr[cIdx]];
+      nextCorrectIdx = limit - 1;
+    }
+    next = {
+      ...next,
+      whyOptions: capped,
+      ...(Number.isInteger(obj.correctWhyIndex) ? { correctWhyIndex: nextCorrectIdx } : {})
+    };
+  }
+  if (Array.isArray(obj.defenseOptions) && obj.defenseOptions.length > limit) {
+    const arr = obj.defenseOptions;
+    const cIdx = obj.correctDefenseId ? arr.findIndex(o => o && o.id === obj.correctDefenseId) : -1;
+    const capped = cIdx >= limit
+      ? [...arr.slice(0, limit - 1), arr[cIdx]]
+      : arr.slice(0, limit);
+    next = { ...next, defenseOptions: capped };
+  }
+  return next;
+}
+
+export function capDrillWhyOptions(drill, max = 4) {
+  if (!drill || typeof drill !== "object") return drill;
+  const limit = Math.max(2, Number(max) || 4);
+  let next = capOptionSet(drill, limit);
+  if (Array.isArray(drill.steps)) {
+    const cappedSteps = drill.steps.map(step => capOptionSet(step, limit));
+    next = { ...next, steps: cappedSteps };
+  }
+  return next;
 }
 
 function buildTargetOptions(formation, side, offList, defList, ballCarrierId) {
@@ -1032,6 +1097,240 @@ const PLAY_FAMILIES = [
       highlightZone: {x:71,y:33,r:9.5,label:"Open Split-Zone Flat"}
     }
   },
+  {
+    key: "off-trap-bait-wing", side: "offense", formation: "3-3",
+    category: "half-court", pillar: "Trap & Bait Reads", difficulty: "all-american",
+    title: "Bait Trap: Stunting Wing Defender vs. Sealed 2m Center",
+    context: "Olympic trap look. Ball moves from Point (#3) to Left Flat (#2). The weak-side wing looks semi-open, but X5 is stunting in the skip lane while #6 holds an inside seal.",
+    question: "Where is the true high-percentage play without falling for the skip-lane bait?",
+    ballCarrierAtFreeze: "O2", correctTargetId: "O6", shotClockFreeze: 14,
+    correctDefenseId: "bait_skip_wet_center",
+    defenseOptions: [
+      { id: "bait_skip_wet_center", label: "X5 is stunting to bait the cross-cage skip pass while #6 sealed X6 for a fast wet entry" },
+      { id: "weak_wing_abandoned", label: "Right wing (#5) is wide open because X5 crashed all the way onto 2m center" },
+      { id: "point_mdrop_open", label: "Point (#3) has an open 6m middle lane because X3 dropped to 2 meters" },
+      { id: "left_flat_drive", label: "Left flat (#2) has an uncontested isolation drive past X2" }
+    ],
+    wrongReasons: {
+      O1: "Near wing (#1) is pressed tightly by X1 with no shooting angle.",
+      O2: "Shooting from the left flat fires straight into X2's closeout block.",
+      O3: "Reversing back out to #3 lets X3 stay high and gives X6 time to front #6.",
+      O4: "Right flat (#4) is pressed by X4 and slows the attack while #6 already won inside water.",
+      O5: "That's the trap! X5 left #5 by only 3.5m to bait the long skip pass and jump it for a counterattack steal."
+    },
+    whyExplanation: "At high levels, defenders purposefully sag halfway off the weak wing to bait a slow cross-pool skip pass. Recognizing that X5 is stunting inside the lane rather than truly crashing 2m lets you fire the immediate wet entry to #6 before help arrives.",
+    actualPlaySummary: "Left flat looks off the bait wing to freeze X5, then drops a crisp wet pass onto #6's strong-side hand for a quick turn-and-score.",
+    coachingNote: "Read the defender's hips and eye line — a stunting wing defender wants the skip pass. Punish the delayed help with an immediate wet entry.",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:28,y:38},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:51,y:18}],
+      offenseFreeze: [{id:"O1",num:"1",x:15,y:19},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:47,y:17}],
+      defenseStart: [{id:"X1",num:"X1",x:19,y:21},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:78,y:21},{id:"X6",num:"X6",x:52,y:15}],
+      defenseFreeze: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:71,y:25},{id:"X6",num:"X6",x:52,y:14.5}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.42,from:"O3",to:"O2",duration:0.28},{t:0.78,holder:"O2"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:15,y:19},{id:"O2",num:"2",x:30,y:35},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:46,y:14.5}],
+      defenseEnd: [{id:"X1",num:"X1",x:22,y:20},{id:"X2",num:"X2",x:33,y:32},{id:"X3",num:"X3",x:49,y:38},{id:"X4",num:"X4",x:68,y:34},{id:"X5",num:"X5",x:76,y:22},{id:"X6",num:"X6",x:50,y:14}],
+      ballEvents: [{t:0,holder:"O2"},{t:0.22,from:"O2",to:"O6",duration:0.28},{t:0.68,from:"O6",toPoint:{x:47,y:6.5},duration:0.22,isShot:true}],
+      highlightZone: {x:45,y:17,r:8.5,label:"Wet Entry Before Help"}
+    }
+  },
+  {
+    key: "off-2m-offside-trap", side: "offense", formation: "3-3",
+    category: "half-court", pillar: "Trap & Bait Reads", difficulty: "olympic",
+    title: "2m Offside Trap: Avoid the Turnover & Swing to Right Flat",
+    context: "Olympic situational awareness. Ball swings to Left Flat (#2) while center (#6) is illegally inside the 2-meter line without the ball. Read the lane and find the legal scoring option.",
+    question: "What is the smart read without triggering a 2-meter offside turnover?",
+    ballCarrierAtFreeze: "O2", correctTargetId: "O4", shotClockFreeze: 13,
+    correctDefenseId: "offside_trap_swing_flat",
+    defenseOptions: [
+      { id: "offside_trap_swing_flat", label: "Center (#6) is inside the 2m line without the ball (2m offside trap) — swing to Right Flat (#4) stepping into a seam" },
+      { id: "wet_entry_2m", label: "Center (#6) has deep 2m seal position for an immediate wet entry" },
+      { id: "point_walkin", label: "Point (#3) has an uncontested 6m middle lane" },
+      { id: "near_wing_clear", label: "Left wing (#1) is completely unguarded on the 2m line" }
+    ],
+    wrongReasons: {
+      O1: "Left wing (#1) is closely shaded by X1 at a narrow angle.",
+      O2: "Shooting from the left flat fires straight into X2's tight press block.",
+      O3: "Passing to #3 stops the ball against X3's press instead of hitting #4 in the open weak-side pocket.",
+      O5: "Right wing (#5) is covered by X5 while #4 has the cleaner 5.5m catch-and-shoot seam.",
+      O6: "2m OFFSIDE TRAP! #6 is inside the 2-meter line (y < 14) without the ball — throwing that pass is an immediate whistle and turnover."
+    },
+    whyExplanation: "X6 stepped up intentionally to leave #6 illegally inside 2 meters without the ball, baiting an automatic 2m offside turnover. Recognizing the 2m offside violation saves possession and swings the ball to Right Flat (#4) as X4 helps inward.",
+    actualPlaySummary: "#2 pulls back the 2m entry fake, keeps possession legal, and snaps a cross-perimeter swing to #4 stepping into a clean 5.5m shot.",
+    coachingNote: "Before throwing into 2 meters, always check your target's cap relative to the red 2m line — never throw into a 2m offside trap.",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:15,y:19},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:72,y:38},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:46,y:14.5}],
+      offenseFreeze: [{id:"O1",num:"1",x:15,y:19},{id:"O2",num:"2",x:28,y:36},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:35},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:46,y:12.7}],
+      defenseStart: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:33},{id:"X3",num:"X3",x:50,y:42},{id:"X4",num:"X4",x:66,y:31},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:48,y:16.5}],
+      defenseFreeze: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:33},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:63,y:27},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:48,y:18.5}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.42,from:"O3",to:"O2",duration:0.28},{t:0.78,holder:"O2"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:15,y:19},{id:"O2",num:"2",x:28,y:36},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:69,y:30},{id:"O5",num:"5",x:84,y:19},{id:"O6",num:"6",x:46,y:14.5}],
+      defenseEnd: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:65,y:26},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:48,y:16}],
+      ballEvents: [{t:0,holder:"O2",pump:true},{t:0.24,from:"O2",to:"O4",duration:0.30},{t:0.68,from:"O4",toPoint:{x:46,y:6.5},duration:0.22,isShot:true}],
+      highlightZone: {x:70,y:32,r:9,label:"Legal Right-Flat Swing"}
+    }
+  },
+  {
+    key: "off-handedness-split", side: "offense", formation: "3-3",
+    category: "half-court", pillar: "Press Counters & Drives", difficulty: "all-american",
+    title: "Handedness Shade & Perimeter Split to Weak Flat",
+    context: "Full perimeter press. Ball is at Point (#3). Left flat (#2) is tightly overplayed on the right-handed shooting shoulder while X4 subtly pinches inside.",
+    question: "Which perimeter shooter gets the cleaner catch-and-shoot seam?",
+    ballCarrierAtFreeze: "O3", correctTargetId: "O4", shotClockFreeze: 15,
+    correctDefenseId: "handedness_shade_right_flat",
+    defenseOptions: [
+      { id: "handedness_shade_right_flat", label: "X2 is tightly shading #2's right-hand shooting shoulder while X4 pinched inside, opening a catch-and-shoot seam for #4" },
+      { id: "left_flat_wide_open", label: "Left flat (#2) is unguarded with a clean right-handed release lane" },
+      { id: "center_isolated", label: "Center (#6) is isolated 1-on-0 with zero drop help" },
+      { id: "point_walkin_open", label: "Point (#3) has an uncontested 5m middle lane" }
+    ],
+    wrongReasons: {
+      O1: "Left wing (#1) is pressed tight by X1 on the boundary.",
+      O2: "X2 is sitting directly on #2's strong right-hand release shoulder — passing there stalls the attack.",
+      O3: "Forcing a shot from #3 fires straight into X3's extended press hand.",
+      O5: "Right wing (#5) is tightly marked by X5 at a low angle.",
+      O6: "X6 is fronting #6 tightly and X4 pinched toward the slot to discourage any wet entry."
+    },
+    whyExplanation: "Every defender is pressing, so nothing looks completely empty — you have to read subtle leverage. X2 is locked on #2's right-handed shooting shoulder, while X4 cheated toward the midline, creating just enough separation for #4 to step into a quick catch-and-shoot.",
+    actualPlaySummary: "#3 snaps a crisp diagonal pass to #4 stepping up on the right flat for an immediate bar-down release before X4 can recover.",
+    coachingNote: "Against tight press, look for half-step leverage gaps — attack the defender whose hips cheated toward the middle.",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:73,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      offenseFreeze: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:36},{id:"O3",num:"3",x:50,y:44},{id:"O4",num:"4",x:73,y:34},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      defenseStart: [{id:"X1",num:"X1",x:20,y:22},{id:"X2",num:"X2",x:31,y:34},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:69,y:33},{id:"X5",num:"X5",x:80,y:22},{id:"X6",num:"X6",x:50,y:14}],
+      defenseFreeze: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:32},{id:"X3",num:"X3",x:50,y:40},{id:"X4",num:"X4",x:64,y:28},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:14}],
+      ballEvents: [{t:0,holder:"O2"},{t:0.42,from:"O2",to:"O3",duration:0.28},{t:0.78,holder:"O3"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:36},{id:"O3",num:"3",x:50,y:43},{id:"O4",num:"4",x:70,y:30},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      defenseEnd: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:50,y:39},{id:"X4",num:"X4",x:66,y:28},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:14}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.22,from:"O3",to:"O4",duration:0.26},{t:0.66,from:"O4",toPoint:{x:47,y:6.5},duration:0.22,isShot:true}],
+      highlightZone: {x:71,y:32,r:9,label:"Right-Flat Split Seam"}
+    }
+  },
+  {
+    key: "off-shotclock-crunch-block", side: "offense", formation: "3-3",
+    category: "half-court", pillar: "Shot-Clock Crunch", difficulty: "olympic",
+    title: "4s Shot-Clock Crunch: Elevate Over the Sagging Block",
+    context: "Olympic late-clock possession. Only 4 seconds remain on the shot clock with defenders tightly covering every passing lane around the perimeter.",
+    question: "With 4 seconds left, what is the only high-IQ play before the buzzer?",
+    ballCarrierAtFreeze: "O3", correctTargetId: "O3", shotClockFreeze: 4, lockShotClock: true,
+    correctDefenseId: "crunch_elevate_shoot",
+    defenseOptions: [
+      { id: "crunch_elevate_shoot", label: "Only 4s remain on the clock — passing wastes the final seconds; #3 must fake, step out, and shoot over the sagging block" },
+      { id: "swing_weak_wing", label: "Swing across to the right wing for a buzzer-beater catch-and-shoot" },
+      { id: "dump_2m_center", label: "Feed #6 at 2 meters for a foul and reset" },
+      { id: "reverse_left_flat", label: "Pass left to #2 to draw an exclusion before shooting" }
+    ],
+    wrongReasons: {
+      O1: "With 4 seconds left, throwing out to the wing runs the clock out in the air.",
+      O2: "A lateral pass to #2 burns precious seconds against tight press coverage.",
+      O4: "Swinging to #4 leaves too little time to catch, load, and release cleanly.",
+      O5: "Cross-court skip with 4s left results in a turnover or buzzer violation.",
+      O6: "Forcing a 2m entry with 4s left feeds into X3/X6 help with zero time to turn."
+    },
+    whyExplanation: "With 4 seconds on the shot clock and X3 slightly sagging off #3 to protect the lane, any extra pass risks a shot-clock violation. #3 must immediately elevate high on eggbeater, fake X3's hand down, and rip a shot around the block.",
+    actualPlaySummary: "#3 pumps once to shift X3's block arm, explodes out of the water, and drives a corner shot past the keeper before the horn.",
+    coachingNote: "Under 5 seconds, the ball carrier is the shooter — create an angle with a quick pump or step-out instead of passing off responsibility.",
+    buildup: {
+      duration: 2.6,
+      offenseStart: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      offenseFreeze: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:50,y:42},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      defenseStart: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:35},{id:"X3",num:"X3",x:50,y:37},{id:"X4",num:"X4",x:69,y:35},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:13}],
+      defenseFreeze: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:34},{id:"X3",num:"X3",x:50,y:33.5},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:13}],
+      ballEvents: [{t:0,holder:"O4"},{t:0.4,from:"O4",to:"O3",duration:0.28},{t:0.75,holder:"O3"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:16,y:20},{id:"O2",num:"2",x:28,y:37},{id:"O3",num:"3",x:47,y:38},{id:"O4",num:"4",x:72,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:50,y:17}],
+      defenseEnd: [{id:"X1",num:"X1",x:20,y:21},{id:"X2",num:"X2",x:31,y:34},{id:"X3",num:"X3",x:50,y:32},{id:"X4",num:"X4",x:69,y:34},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:13}],
+      ballEvents: [{t:0,holder:"O3",pump:true},{t:0.42,from:"O3",toPoint:{x:44.5,y:6.5},duration:0.24,isShot:true}],
+      highlightZone: {x:48,y:39,r:9.5,label:"4s Shot-Clock Release"}
+    }
+  },
+  {
+    key: "off-crash-decoy-drive", side: "offense", formation: "3-3",
+    category: "half-court", pillar: "Press Counters & Drives", difficulty: "all-american",
+    title: "Double-Crash Decoy: Backdoor Drive Behind the Pinch",
+    context: "6-on-6 front court. Center (#6) looks tempting at 2m, but X1 and X3 are pinching a double-crash while #4 slips off the weak perimeter.",
+    question: "Where is the open read as X1 and X3 pinch down onto 2 meters?",
+    ballCarrierAtFreeze: "O2", correctTargetId: "O4", shotClockFreeze: 14,
+    correctDefenseId: "double_crash_backdoor_drive",
+    defenseOptions: [
+      { id: "double_crash_backdoor_drive", label: "X1 + X3 pinch a double-crash onto #6, leaving a subtle backdoor drive lane for #4 cutting into the slot" },
+      { id: "wet_center_1v1", label: "Center (#6) is 1-on-1 with zero crash help inside" },
+      { id: "point_shoot_open", label: "Point (#3) is unguarded for a flat 6m perimeter shot" },
+      { id: "right_wing_skip", label: "Right wing (#5) is abandoned on the weak-side goal line" }
+    ],
+    wrongReasons: {
+      O1: "Left wing (#1) is only open outside at a tight angle while #4 has a clean inside drive to 3 meters.",
+      O2: "Shooting from #2 fires straight into X2's high perimeter block.",
+      O3: "Resetting to #3 wastes the timing of #4's backdoor cut and lets X4 recover.",
+      O5: "Right wing (#5) is marked closely by X5.",
+      O6: "Decoy trap! X1 and X3 both pinched down to double-crash #6 — throwing into 2m causes a turnover."
+    },
+    whyExplanation: "Center #6 acts as a decoy drawing a double-crash from X1 and X3. Meanwhile X4 stayed high on the perimeter, letting #4 slip inside behind the pinch for a high-percentage wet drive pass in front of the cage.",
+    actualPlaySummary: "#2 fakes the 2m entry to freeze the crash, then leads #4 with a soft inside pass into the slot for a one-touch finish.",
+    coachingNote: "When multiple defenders pinch onto center, read the cutter attacking the vacated weak-side slot.",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:29,y:38},{id:"O3",num:"3",x:50,y:47},{id:"O4",num:"4",x:73,y:37},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:49,y:18}],
+      offenseFreeze: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:46},{id:"O4",num:"4",x:64,y:27},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:49,y:17}],
+      defenseStart: [{id:"X1",num:"X1",x:22,y:21},{id:"X2",num:"X2",x:32,y:34},{id:"X3",num:"X3",x:50,y:41},{id:"X4",num:"X4",x:71,y:35},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:14}],
+      defenseFreeze: [{id:"X1",num:"X1",x:34,y:19},{id:"X2",num:"X2",x:32,y:33},{id:"X3",num:"X3",x:50,y:25},{id:"X4",num:"X4",x:70,y:34},{id:"X5",num:"X5",x:80,y:21},{id:"X6",num:"X6",x:50,y:14}],
+      ballEvents: [{t:0,holder:"O3"},{t:0.42,from:"O3",to:"O2",duration:0.28},{t:0.78,holder:"O2"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:15,y:20},{id:"O2",num:"2",x:29,y:36},{id:"O3",num:"3",x:50,y:45},{id:"O4",num:"4",x:57,y:17},{id:"O5",num:"5",x:84,y:20},{id:"O6",num:"6",x:47,y:16}],
+      defenseEnd: [{id:"X1",num:"X1",x:31,y:19},{id:"X2",num:"X2",x:32,y:32},{id:"X3",num:"X3",x:51,y:23},{id:"X4",num:"X4",x:62,y:22},{id:"X5",num:"X5",x:79,y:21},{id:"X6",num:"X6",x:49,y:14}],
+      ballEvents: [{t:0,holder:"O2"},{t:0.20,from:"O2",to:"O4",duration:0.30},{t:0.68,from:"O4",toPoint:{x:54,y:6.5},duration:0.22,isShot:true}],
+      highlightZone: {x:59,y:20,r:8.5,label:"Slot Backdoor Drive"}
+    }
+  },
+  {
+    key: "off-6on5-high-low-seam", side: "offense", formation: "4-2",
+    category: "6-on-5", pillar: "6-on-5 Powerplay", difficulty: "olympic",
+    title: "4-2 Tight Box-Plus-1: Narrow High-Low Weak Post Seam",
+    context: "Olympic 6-on-5 vs. compact 5-man box. All five defenders are packed tight with zero obvious gaps. Read the narrow timing seam to the weak-side post.",
+    question: "Where is the narrow timing seam before the box shifts across?",
+    ballCarrierAtFreeze: "O3", correctTargetId: "O5", shotClockFreeze: 11,
+    correctDefenseId: "tight_box_high_low_seam",
+    defenseOptions: [
+      { id: "tight_box_high_low_seam", label: "Compact box keeps every perimeter shooter contested, but X5 leans half a stroke toward the strong post, opening a narrow high-low seam to the weak post" },
+      { id: "wide_open_wing", label: "Strong-side wing is completely abandoned by 6+ meters" },
+      { id: "strong_post_solo", label: "Strong-side post is uncontested with X5 on the opposite wing" },
+      { id: "left_flat_solo", label: "Left flat has an unguarded 5m walk-in lane" }
+    ],
+    wrongReasons: {
+      O1: "Weak wing is closely shadowed by X1 holding the compact box.",
+      O2: "Swinging back to the left flat lets the compact 5-man box slide across cleanly.",
+      O3: "Shooting from the right flat fires straight into X3's tight high-arm block.",
+      O4: "Strong wing is tightly covered by X4 sitting inside the passing lane.",
+      O6: "X5 leaned onto the strong post hip — forcing the ball to #6 plays right into the box."
+    },
+    whyExplanation: "Against an elite compact 4-2 box, nobody is wide open. The only advantage is a half-stroke timing seam created when X5 leans toward the strong post while X2 holds high on the left flat — fire the crisp high-low pass right onto the weak post's raised hand.",
+    actualPlaySummary: "Right flat pumps high to freeze X3 and the keeper, then threads a crisp high-low pass through the narrow seam to the weak post for an instant finish.",
+    coachingNote: "Olympic 6-on-5 reads happen in half-meter windows — hit the weak post the instant the bottom defender leans ball-side.",
+    buildup: {
+      duration: 2.8,
+      offenseStart: [{id:"O1",num:"1",x:15,y:15},{id:"O2",num:"2",x:34,y:35},{id:"O3",num:"3",x:65,y:35},{id:"O4",num:"4",x:85,y:16},{id:"O5",num:"5",x:39,y:15},{id:"O6",num:"6",x:61,y:15}],
+      offenseFreeze: [{id:"O1",num:"1",x:15,y:15},{id:"O2",num:"2",x:34,y:34},{id:"O3",num:"3",x:64,y:33},{id:"O4",num:"4",x:85,y:15},{id:"O5",num:"5",x:39,y:14.5},{id:"O6",num:"6",x:61,y:15}],
+      defenseStart: [{id:"X1",num:"X1",x:21,y:18.5},{id:"X2",num:"X2",x:39,y:27},{id:"X3",num:"X3",x:60,y:26.5},{id:"X4",num:"X4",x:79,y:18.5},{id:"X5",num:"X5",x:49,y:15.5}],
+      defenseFreeze: [{id:"X1",num:"X1",x:21,y:18.5},{id:"X2",num:"X2",x:40,y:27},{id:"X3",num:"X3",x:61,y:26},{id:"X4",num:"X4",x:79,y:18.5},{id:"X5",num:"X5",x:54,y:15.5}],
+      ballEvents: [{t:0,holder:"O2"},{t:0.45,from:"O2",to:"O3",duration:0.32},{t:0.84,holder:"O3"}]
+    },
+    reveal: {
+      offenseEnd: [{id:"O1",num:"1",x:15,y:15},{id:"O2",num:"2",x:35,y:33},{id:"O3",num:"3",x:63,y:32},{id:"O4",num:"4",x:85,y:15},{id:"O5",num:"5",x:41,y:13.5},{id:"O6",num:"6",x:61,y:15}],
+      defenseEnd: [{id:"X1",num:"X1",x:26,y:18},{id:"X2",num:"X2",x:43,y:24},{id:"X3",num:"X3",x:62,y:26},{id:"X4",num:"X4",x:77,y:18},{id:"X5",num:"X5",x:49,y:15}],
+      ballEvents: [{t:0,holder:"O3",pump:true},{t:0.26,from:"O3",to:"O5",duration:0.26},{t:0.66,from:"O5",toPoint:{x:47,y:6.5},duration:0.22,isShot:true}],
+      highlightZone: {x:40,y:14.5,r:7.5,label:"Narrow High-Low Seam"}
+    }
+  },
 
   // ---------- DEFENSE (11 FAMILIES) ----------
   {
@@ -1610,8 +1909,47 @@ const PLAY_FAMILIES = [
   }
 ];
 
+function tightenOffenseFreezeCoverage(offList, defList, correctTargetId, difficulty, famKey) {
+  if (difficulty !== "all-american" && difficulty !== "olympic") return defList;
+  const shiftMax = difficulty === "olympic" ? 3.3 : 2.6;
+  const off = (offList || []).map(p => ({ ...p }));
+  const def = (defList || []).map(p => ({ ...p }));
+  const movedDef = new Set();
+  // Prioritize tightening help/coverage near the primary target first, then remaining offensive targets
+  const orderedOff = [
+    ...off.filter(p => p.id === correctTargetId),
+    ...off.filter(p => p.id !== correctTargetId)
+  ];
+  for (const o of orderedOff) {
+    // Keep 2m offside trap center un-crowded if intentionally inside y < 14
+    if (famKey === "off-2m-offside-trap" && o.y < 14) continue;
+    let bestDef = null;
+    let bestDist = Infinity;
+    for (const d of def) {
+      if (movedDef.has(d.id)) continue;
+      const dist = Math.hypot(o.x - d.x, o.y - d.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestDef = d;
+      }
+    }
+    if (bestDef && bestDist > 6.5) {
+      const step = Math.min(bestDist - 5.4, shiftMax);
+      const ux = (o.x - bestDef.x) / bestDist;
+      const uy = (o.y - bestDef.y) / bestDist;
+      bestDef.x = Number((bestDef.x + ux * step).toFixed(1));
+      bestDef.y = Number((bestDef.y + uy * step).toFixed(1));
+      movedDef.add(bestDef.id);
+    }
+  }
+  return def;
+}
+
 function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
-  const ctxMeta = MATCH_CONTEXTS[varIdx % MATCH_CONTEXTS.length];
+  const ctxIdx = varIdx % MATCH_CONTEXTS.length;
+  const ctxMeta = MATCH_CONTEXTS[ctxIdx];
+  const baseDifficulty = ctxIdx <= 1 ? "varsity" : ctxIdx <= 3 ? "all-american" : "olympic";
+  const difficulty = fam.difficulty || baseDifficulty;
   const offSwap = fam.formation === "4-2" ? SWAP_42_OFF : SWAP_33_OFF;
   const defSwap = fam.formation === "4-2" ? SWAP_DEF_42 : SWAP_DEF_6;
   const allSwap = { ...offSwap, ...defSwap };
@@ -1638,7 +1976,9 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
 
   const ballCarrierAtFreeze = mirrored ? (offSwap[fam.ballCarrierAtFreeze] || fam.ballCarrierAtFreeze) : fam.ballCarrierAtFreeze;
   const correctTargetId = mirrored ? (allSwap[fam.correctTargetId] || fam.correctTargetId) : fam.correctTargetId;
-  const shotClockFreeze = Math.max(3, Math.min(26, (fam.shotClockFreeze || 13) + ctxMeta.clockDelta));
+  const shotClockFreeze = fam.lockShotClock
+    ? fam.shotClockFreeze
+    : Math.max(3, Math.min(26, (fam.shotClockFreeze || 13) + ctxMeta.clockDelta));
   const shotClockStart = Math.min(30, shotClockFreeze + 3);
   const sideLabel = mirrored ? " (Mirrored)" : "";
   const isOriginalSeed = !mirrored && varIdx === 0 && Boolean(fam.seedId);
@@ -1704,6 +2044,14 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   }
   const finalTargetOptions = buildTargetOptions(fam.formation, fam.side, finalBuildup.offenseFreeze, finalBuildup.defenseFreeze, finalCarrier);
 
+  // Tighten coverage/help defenders slightly for All-American & Olympic offense drills before geometric spacing
+  if (fam.side === "offense" && (difficulty === "all-american" || difficulty === "olympic")) {
+    finalBuildup = {
+      ...finalBuildup,
+      defenseFreeze: tightenOffenseFreezeCoverage(finalBuildup.offenseFreeze, finalBuildup.defenseFreeze, finalCorrect, difficulty, fam.key)
+    };
+  }
+
   // Enforce geometric precision (0 OOB, 0 overlapping caps across all 3 frames)
   const gStart = enforcePreciseGeometry(finalBuildup.offenseStart, finalBuildup.defenseStart);
   const gFreeze = enforcePreciseGeometry(finalBuildup.offenseFreeze, finalBuildup.defenseFreeze);
@@ -1711,8 +2059,8 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
   finalBuildup = { ...finalBuildup, offenseStart: gStart.off, defenseStart: gStart.def, offenseFreeze: gFreeze.off, defenseFreeze: gFreeze.def };
   finalReveal = { ...finalReveal, offenseEnd: gEnd.off, defenseEnd: gEnd.def };
 
-  // Match Why? option count to player choices (6) and shuffle evenly so correct answer is NEVER always #1
-  finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(4, Math.min(6, finalTargetOptions.length)), seqNum);
+  // Cap Why? option count to at most 4 and shuffle evenly so correct answer is evenly spread
+  finalDefOpts = buildBalancedShuffledWhyOptions(finalDefOpts, fam.side, Math.max(2, Math.min(4, finalTargetOptions.length)), seqNum, fam.correctDefenseId);
 
   // Geometric helper: distance from point (px,py) to segment (ax,ay)-(bx,by)
   function ptSegDist(px, py, ax, ay, bx, by) {
@@ -1807,6 +2155,8 @@ function buildDrillVariant(fam, mirrored, varIdx, seqNum) {
 
   return {
     id,
+    familyKey: fam.key,
+    difficulty,
     status: "published",
     side: fam.side,
     formation: fam.formation,
@@ -1860,10 +2210,9 @@ export function generate250TacticalDrills() {
     if (specialDef[i]) interleaved.push(specialDef[i]);
   }
 
-  for (let varIdx = 0; varIdx < 5 && drills.length < 250; varIdx++) {
+  for (let varIdx = 0; varIdx < 5; varIdx++) {
     for (const mirrored of [false, true]) {
       for (const fam of interleaved) {
-        if (drills.length >= 250) break;
         drills.push(buildDrillVariant(fam, mirrored, varIdx, seq++));
       }
     }

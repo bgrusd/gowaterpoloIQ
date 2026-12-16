@@ -5,7 +5,7 @@
  * Firebase Firestore (`gwp-iq`), and Multimodal Video/Tactical Analysis.
  */
 
-import { generate250TacticalDrills } from "../server/playbooks/tacticalLibrary250.js";
+import { capDrillWhyOptions, generate250TacticalDrills } from "../server/playbooks/tacticalLibrary250.js";
 import { INITIAL_PLAYBOOK_PLAYS, WATER_POLO_TECHNIQUES } from "../server/playbooks/teamPlaybookData.js";
 import {
   TACTICAL_SITUATIONS,
@@ -1094,6 +1094,8 @@ export default {
               avatarUrl: "",
               xp: 0,
               streak: 0,
+              bestStreak: 0,
+              completedDrills: {},
               iqRating: 1240,
               accuracy: 80,
               avgRtMs: 1650,
@@ -1448,7 +1450,7 @@ export default {
         if (actor.isAdmin || d.visibility !== "team") return true;
         return Boolean(d.teamId && accessibleTeamIds.has(d.teamId));
       });
-      const drills = [...customDrills, ...getBaseDrills()];
+      const drills = [...customDrills, ...getBaseDrills()].map(d => capDrillWhyOptions(d, 4));
       return jsonRes({ drills });
     }
 

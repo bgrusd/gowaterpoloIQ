@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { generate250TacticalDrills } from "./playbooks/tacticalLibrary250.js";
+import { capDrillWhyOptions, generate250TacticalDrills } from "./playbooks/tacticalLibrary250.js";
+export { capDrillWhyOptions };
 import { INITIAL_PLAYBOOK_PLAYS, WATER_POLO_TECHNIQUES } from "./playbooks/teamPlaybookData.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -205,7 +206,7 @@ export function makeBlindTitle(drill) {
 export function hydrateDrillWith2D(drill) {
   const side = drill.side === "defense" ? "defense" : "offense";
   const blindTitle = makeBlindTitle({ ...drill, side });
-  if (drill.buildup && drill.reveal) return { ...drill, side, blindTitle };
+  if (drill.buildup && drill.reveal) return capDrillWhyOptions({ ...drill, side, blindTitle }, 4);
   const fallbackKey = side === "defense" ? "5on6-mandown-rotate" : "6on5-skip-wing";
   const tpl = TACTICAL_2D_TEMPLATES[drill.templateKey] || TACTICAL_2D_TEMPLATES[fallbackKey];
 
@@ -223,7 +224,7 @@ export function hydrateDrillWith2D(drill) {
     const revealBall = target.id === carrier.id
       ? [{ t: 0, holder: carrier.id, pump: true }, { t: 0.55, from: carrier.id, toPoint: { x: 50, y: 6.5 }, duration: 0.28, isShot: true }]
       : [{ t: 0, holder: carrier.id, pump: true }, { t: 0.25, from: carrier.id, to: target.id, duration: 0.30 }, { t: 0.68, from: target.id, toPoint: { x: 50, y: 6.5 }, duration: 0.24, isShot: true }];
-    return {
+    return capDrillWhyOptions({
       ...drill,
       side,
       blindTitle,
@@ -231,10 +232,10 @@ export function hydrateDrillWith2D(drill) {
       ballCarrierAtFreeze: carrier.id,
       buildup: { duration: 2.8, offenseStart: offS, offenseFreeze: offF, defenseStart: defS, defenseFreeze: defF, ballEvents: buildupBall },
       reveal: { offenseEnd: offE, defenseEnd: defE, ballEvents: revealBall, highlightZone: { x: target.x, y: target.y, r: 9.5, label: "Key Read" } }
-    };
+    }, 4);
   }
 
-  return {
+  return capDrillWhyOptions({
     ...drill,
     side,
     blindTitle,
@@ -242,7 +243,7 @@ export function hydrateDrillWith2D(drill) {
     ballCarrierAtFreeze: drill.ballCarrierAtFreeze || tpl.ballCarrierAtFreeze,
     buildup: JSON.parse(JSON.stringify(tpl.buildup)),
     reveal: JSON.parse(JSON.stringify(tpl.reveal))
-  };
+  }, 4);
 }
 
 function hashPassword(pwd) {
@@ -369,7 +370,7 @@ class AquaDB {
             existingIds.add(d.id);
             const s = seedById.get(d.id);
             if (!s) return hydrateDrillWith2D(d);
-            return { ...d, ...s };
+            return capDrillWhyOptions({ ...d, ...s }, 4);
           });
           // Append any missing plays from the 250-play tactical library
           for (const s of seed.drills) {

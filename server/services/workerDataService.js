@@ -51,6 +51,40 @@ import {
 const DEFAULT_ADMIN_UID = "admin-owner";
 const ISOLATE_CACHE = new Map();
 
+export const LEVEL_TIERS = [
+  { level: 1, title: "Rookie", minXp: 0, perks: ["Varsity Film & Drills"] },
+  { level: 2, title: "Starter", minXp: 150, perks: ["All-American Drills", "Gold Championship Caps"] },
+  { level: 3, title: "Varsity", minXp: 400, perks: ["Olympic IQ Drills", "Crimson & Navy Pro Caps"] },
+  { level: 4, title: "Captain", minXp: 800, perks: ["Captain Star Badge"] },
+  { level: 5, title: "All-American", minXp: 1400, perks: ["1.5x Speed-Read XP Boost"] },
+  { level: 6, title: "Olympian", minXp: 2400, perks: ["Olympic Gold Crown"] }
+];
+
+export function computeLevelProgress(xp = 0) {
+  const safeXp = Math.max(0, Number.isFinite(Number(xp)) ? Number(xp) : 0);
+  let idx = 0;
+  for (let i = LEVEL_TIERS.length - 1; i >= 0; i--) {
+    if (safeXp >= LEVEL_TIERS[i].minXp) {
+      idx = i;
+      break;
+    }
+  }
+  const current = LEVEL_TIERS[idx];
+  const next = LEVEL_TIERS[idx + 1] || null;
+  const nextXp = next ? next.minXp : null;
+  const span = next ? next.minXp - current.minXp : 0;
+  const progress = next && span > 0
+    ? Math.max(0, Math.min(1, Number(((safeXp - current.minXp) / span).toFixed(4))))
+    : 1;
+  return {
+    level: current.level,
+    rankTitle: current.title,
+    nextXp,
+    progress,
+    perks: current.perks
+  };
+}
+
 /** Per-isolate short-TTL cache to keep Firestore/KV traffic far inside Free Tier limits. */
 export async function getCached(key, ttlMs, loader) {
   const now = Date.now();
@@ -225,7 +259,12 @@ export function pickTargetTeamId(teams = [], userDoc = null, explicitTeamId = ""
 
 export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
-  let fsUser = await getCached(`user:${uid}`, 60_000, () => getUserFromFirestore(uid, fbCfg));
+  let fsUser = await getCached(`user:${uid}`, 60_000, async () => {
+    const doc = await getUserFromFirestore(uid, fbCfg);
+    if (doc) return doc;
+    if (kv?.kvGetOptional) return await kv.kvGetOptional(env, `user:${uid}`);
+    return null;
+  });
   if (!fsUser && uid === DEFAULT_ADMIN_UID) {
     const kvProf = await kv.kvGet(env, "activeProfile", seedProfile);
     fsUser = {
@@ -240,6 +279,8 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
       avatarUrl: kvProf.avatarUrl || "",
       xp: 0,
       streak: 0,
+      bestStreak: 0,
+      completedDrills: {},
       iqRating: 1240,
       accuracy: 80,
       avgRtMs: 1650,
@@ -247,7 +288,10 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
       correctAttempts: 0,
       totalReactionMs: 0
     };
-    await upsertUserInFirestore(uid, fsUser, fbCfg);
+    const upsertRes = await upsertUserInFirestore(uid, fsUser, fbCfg);
+    if (!upsertRes?.synced && kv?.kvPut) {
+      await kv.kvPut(env, `user:${uid}`, fsUser);
+    }
     ISOLATE_CACHE.set(`user:${uid}`, { value: fsUser, expiresAt: Date.now() + 60_000 });
   }
   if (!fsUser) {
@@ -266,6 +310,8 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
       avatarUrl: "",
       xp: 0,
       streak: 0,
+      bestStreak: 0,
+      completedDrills: {},
       iqRating: 1240,
       accuracy: 80,
       avgRtMs: 1650,
@@ -276,6 +322,13 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   }
   const teamIds = Array.isArray(fsUser.teamIds) ? fsUser.teamIds : [];
   if (actor) actor.teamIds = teamIds;
+  const xp = Number(fsUser.xp || 0);
+  const streak = Number(fsUser.streak || 0);
+  const bestStreak = Math.max(streak, Number(fsUser.bestStreak || 0));
+  const completedDrills = fsUser.completedDrills && typeof fsUser.completedDrills === "object" && !Array.isArray(fsUser.completedDrills)
+    ? fsUser.completedDrills
+    : {};
+  const levelInfo = computeLevelProgress(xp);
   return {
     id: fsUser.id || uid,
     uid,
@@ -289,8 +342,11 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     teamId: fsUser.activeTeamId || fsUser.teamId || teamIds[0] || null,
     activeTeamId: fsUser.activeTeamId || fsUser.teamId || teamIds[0] || null,
     teamIds,
-    xp: Number(fsUser.xp || 0),
-    streak: Number(fsUser.streak || 0),
+    xp,
+    streak,
+    bestStreak,
+    completedDrills,
+    ...levelInfo,
     iqRating: Number(fsUser.iqRating || 1240),
     accuracy: Number(fsUser.accuracy || 80),
     avgRtMs: Number(fsUser.avgRtMs || 1650),
@@ -312,9 +368,12 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     avatarUrl: body.avatarUrl !== undefined ? String(body.avatarUrl).trim() : cur.avatarUrl,
     ...(body.activeTeamId ? { activeTeamId: String(body.activeTeamId).trim() } : {})
   };
-  await upsertUserInFirestore(uid, next, fbCfg, "", {
+  const upsertRes = await upsertUserInFirestore(uid, next, fbCfg, "", {
     mergeFields: ["name", "capNum", "cap", "position", "handedness", "avatarUrl", ...(next.activeTeamId ? ["activeTeamId"] : [])]
   });
+  if (!upsertRes?.synced && kv?.kvPut) {
+    await kv.kvPut(env, `user:${uid}`, { ...cur, ...next, uid });
+  }
   invalidateCache(`user:${uid}`);
 
   // Sync summary fields onto any team roster entry linked to this uid or previous name
@@ -353,7 +412,7 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   const now = Date.now();
   const attempt = {
     id: `att-${now}-${Math.random().toString(36).slice(2, 6)}`,
-    drillId: String(body.drillId || ""),
+    drillId: String(body.drillId || body.clipId || ""),
     category: String(body.category || "all"),
     correct: Boolean(body.correct),
     reactionMs: Math.max(100, Number(body.reactionMs || 1800)),
@@ -378,21 +437,82 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   const accuracy = Math.round((correctAttempts / totalAttempts) * 100);
   const avgRtMs = Math.round(totalReactionMs / totalAttempts);
 
-  const nextXp = Number(cur.xp || 0) + (attempt.correct ? 25 : 8);
+  const rawXpEarned = body.xpEarned;
+  const hasExplicitXp =
+    rawXpEarned !== undefined &&
+    rawXpEarned !== null &&
+    rawXpEarned !== "" &&
+    Number.isFinite(Number(rawXpEarned));
+  const earnedXp = hasExplicitXp
+    ? Math.max(0, Math.min(150, Math.round(Number(rawXpEarned))))
+    : (attempt.correct ? 50 : 15);
+  const nextXp = Number(cur.xp || 0) + earnedXp;
   const nextStreak = attempt.correct ? Number(cur.streak || 0) + 1 : 0;
+  const bestStreak = Math.max(Number(cur.bestStreak || 0), nextStreak);
   const iqDelta = attempt.correct ? (attempt.reactionMs < 1500 ? 12 : 7) : -4;
   const iqRating = Math.max(900, Math.min(2500, Number(cur.iqRating || 1240) + iqDelta));
 
-  await Promise.all([
+  const completedDrills = {
+    ...(cur.completedDrills && typeof cur.completedDrills === "object" && !Array.isArray(cur.completedDrills)
+      ? cur.completedDrills
+      : {})
+  };
+  if (attempt.drillId) {
+    const prev = completedDrills[attempt.drillId];
+    if (prev) delete completedDrills[attempt.drillId];
+    completedDrills[attempt.drillId] = {
+      correct: attempt.correct || Boolean(prev?.correct),
+      bestMs: prev?.bestMs ? Math.min(Number(prev.bestMs), attempt.reactionMs) : attempt.reactionMs
+    };
+    const keys = Object.keys(completedDrills);
+    if (keys.length > 400) {
+      const toDrop = keys.length - 400;
+      for (let i = 0; i < toDrop; i++) {
+        delete completedDrills[keys[i]];
+      }
+    }
+  }
+
+  const levelInfo = computeLevelProgress(nextXp);
+  const userUpdates = {
+    xp: nextXp,
+    streak: nextStreak,
+    bestStreak,
+    completedDrills,
+    iqRating,
+    accuracy,
+    avgRtMs,
+    totalAttempts,
+    correctAttempts,
+    totalReactionMs
+  };
+
+  const [, upsertRes] = await Promise.all([
     saveUserAttemptToFirestore(uid, attempt, fbCfg),
     upsertUserInFirestore(
       uid,
-      { xp: nextXp, streak: nextStreak, iqRating, accuracy, avgRtMs, totalAttempts, correctAttempts, totalReactionMs },
+      userUpdates,
       fbCfg,
       "",
-      { mergeFields: ["xp", "streak", "iqRating", "accuracy", "avgRtMs", "totalAttempts", "correctAttempts", "totalReactionMs"] }
+      {
+        mergeFields: [
+          "xp",
+          "streak",
+          "bestStreak",
+          "completedDrills",
+          "iqRating",
+          "accuracy",
+          "avgRtMs",
+          "totalAttempts",
+          "correctAttempts",
+          "totalReactionMs"
+        ]
+      }
     )
   ]);
+  if (!upsertRes?.synced && kv?.kvPut) {
+    await kv.kvPut(env, `user:${uid}`, { ...cur, ...userUpdates, uid, updatedAt: now });
+  }
   invalidateCache(`user:${uid}`);
 
   // Sync aggregate stats onto the user's team roster card if linked
@@ -414,19 +534,62 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     }
   }
 
-  return { ok: true, attempt, stats: { xp: nextXp, streak: nextStreak, iqRating, accuracy, avgRtMs, totalAttempts } };
+  return {
+    ok: true,
+    attempt,
+    stats: {
+      xp: nextXp,
+      streak: nextStreak,
+      bestStreak,
+      ...levelInfo,
+      iqRating,
+      accuracy,
+      avgRtMs,
+      totalAttempts,
+      completedDrills
+    }
+  };
 }
 
 export async function resetUserProgress(env, fbCfg, kv, actor) {
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
   await clearUserAttemptsInFirestore(uid, fbCfg);
-  await upsertUserInFirestore(
+  const resetFields = {
+    xp: 0,
+    streak: 0,
+    bestStreak: 0,
+    completedDrills: {},
+    iqRating: 1240,
+    accuracy: 0,
+    avgRtMs: 0,
+    totalAttempts: 0,
+    correctAttempts: 0,
+    totalReactionMs: 0
+  };
+  const upsertRes = await upsertUserInFirestore(
     uid,
-    { xp: 0, streak: 0, iqRating: 1240, accuracy: 0, avgRtMs: 0, totalAttempts: 0, correctAttempts: 0, totalReactionMs: 0 },
+    resetFields,
     fbCfg,
     "",
-    { mergeFields: ["xp", "streak", "iqRating", "accuracy", "avgRtMs", "totalAttempts", "correctAttempts", "totalReactionMs"] }
+    {
+      mergeFields: [
+        "xp",
+        "streak",
+        "bestStreak",
+        "completedDrills",
+        "iqRating",
+        "accuracy",
+        "avgRtMs",
+        "totalAttempts",
+        "correctAttempts",
+        "totalReactionMs"
+      ]
+    }
   );
+  if (!upsertRes?.synced && kv?.kvPut) {
+    const existing = await kv.kvGetOptional?.(env, `user:${uid}`);
+    await kv.kvPut(env, `user:${uid}`, { ...(existing || {}), uid, ...resetFields, updatedAt: Date.now() });
+  }
   invalidateCache(`user:${uid}`);
   return { ok: true };
 }
