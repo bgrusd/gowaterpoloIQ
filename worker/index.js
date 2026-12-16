@@ -40,13 +40,6 @@ import {
   saveTacticalTimelineToFirestore,
   saveCoachDraftToFirestore
 } from "../server/services/firebaseService.js";
-import {
-  LEVEL_TIERS,
-  XP_REWARDS_CATALOG,
-  normalizeProfileXp,
-  awardAttemptXp,
-  unlockOrEquipReward
-} from "../server/services/xpProgression.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -762,7 +755,7 @@ export default {
       if (p.startsWith("/api/")) {
         return jsonRes({ error: "Private beta access restricted." }, 403, { "Cache-Control": "no-store" });
       }
-      if (p === "/app" || p === "/app/" || p === "/mobile" || p === "/mobile/" || p === "/mobile/preview" || p === "/mobile/preview/") {
+      if (p === "/app" || p === "/app/") {
         return Response.redirect(new URL("/", url.origin).toString(), 302);
       }
       return new Response("Private beta access restricted.", {
@@ -864,40 +857,20 @@ export default {
       attempts.unshift({
         id: `att-${Date.now()}`,
         drillId: body.drillId,
-        difficulty: body.difficulty || "auto",
         correct: Boolean(body.correct),
         reactionMs: Number(body.reactionMs || 1800),
-        selectedTargetId: body.selectedTargetId || body.selectedTarget,
-        selectedWhyIndex: body.selectedWhyIndex ?? body.selectedWhy,
+        selectedTargetId: body.selectedTargetId,
+        selectedWhyIndex: body.selectedWhyIndex,
         createdAt: Date.now()
       });
       if (attempts.length > 250) attempts.length = 250;
       await kvPut(env, "attempts", attempts);
-
-      const curProfile = await kvGet(env, "activeProfile", seedProfile);
-      const awarded = awardAttemptXp(curProfile, body);
-      await kvPut(env, "activeProfile", awarded.profile);
-      return jsonRes({
-        ok: true,
-        xpGain: awarded.xpGain,
-        leveledUp: awarded.leveledUp,
-        profile: awarded.profile
-      });
+      return jsonRes({ ok: true });
     }
 
     if (p === "/api/progress/reset" && request.method === "POST") {
       await kvPut(env, "attempts", []);
-      const curProfile = await kvGet(env, "activeProfile", seedProfile);
-      const resetProfile = normalizeProfileXp({
-        ...curProfile,
-        totalXp: 0,
-        spendableXp: 0,
-        streak: 0,
-        totalAttempts: 0,
-        correctAttempts: 0
-      });
-      await kvPut(env, "activeProfile", resetProfile);
-      return jsonRes({ ok: true, profile: resetProfile });
+      return jsonRes({ ok: true });
     }
 
     // ---------- AUTH DEMO & ONBOARDING ----------
@@ -1167,43 +1140,22 @@ export default {
     }
 
     if (p === "/api/profile" && request.method === "GET") {
-      const raw = await kvGet(env, "activeProfile", seedProfile);
-      return jsonRes({
-        profile: normalizeProfileXp(raw),
-        rewards: XP_REWARDS_CATALOG,
-        levels: LEVEL_TIERS
-      });
-    }
-
-    if (p === "/api/profile/unlock" && request.method === "POST") {
-      const body = await readJson(request);
-      const cur = await kvGet(env, "activeProfile", seedProfile);
-      const result = unlockOrEquipReward(cur, String(body.rewardId || ""));
-      if (!result.ok) return jsonRes({ error: result.error }, result.status || 400);
-      await kvPut(env, "activeProfile", result.profile);
-      return jsonRes({
-        ok: true,
-        unlockedNow: result.unlockedNow,
-        reward: result.reward,
-        profile: result.profile
-      });
+      const profile = await kvGet(env, "activeProfile", seedProfile);
+      return jsonRes({ profile });
     }
 
     if (p === "/api/profile" && request.method === "PATCH") {
       const body = await readJson(request);
-      const cur = normalizeProfileXp(await kvGet(env, "activeProfile", seedProfile));
+      const cur = await kvGet(env, "activeProfile", seedProfile);
       const prevName = cur.name;
-      const next = normalizeProfileXp({
+      const next = {
         ...cur,
         ...(body.name !== undefined && String(body.name).trim() ? { name: String(body.name).trim() } : {}),
         ...(body.capNum !== undefined ? { capNum: String(body.capNum).trim() || cur.capNum } : {}),
         ...(body.position !== undefined ? { position: String(body.position).trim() || cur.position } : {}),
         ...(body.handedness === "left" || body.handedness === "right" ? { handedness: body.handedness } : {}),
-        ...(body.avatarUrl !== undefined ? { avatarUrl: String(body.avatarUrl).trim() } : {}),
-        ...(body.tutorialDone !== undefined ? { tutorialDone: Boolean(body.tutorialDone) } : {}),
-        ...(body.equippedSkin !== undefined ? { equippedSkin: String(body.equippedSkin) } : {}),
-        ...(body.equippedBadge !== undefined ? { equippedBadge: String(body.equippedBadge) } : {})
-      });
+        ...(body.avatarUrl !== undefined ? { avatarUrl: String(body.avatarUrl).trim() } : {})
+      };
       await kvPut(env, "activeProfile", next);
       const teams = await kvGet(env, "teams", seedTeams);
       let teamUpdated = false;
@@ -1848,11 +1800,7 @@ export default {
         "/about": "/about.html",
         "/about/": "/about.html",
         "/app": "/app/index.html",
-        "/app/": "/app/index.html",
-        "/mobile": "/mobile/index.html",
-        "/mobile/": "/mobile/index.html",
-        "/mobile/preview": "/mobile/preview.html",
-        "/mobile/preview/": "/mobile/preview.html"
+        "/app/": "/app/index.html"
       };
       if (routeMap[p]) {
         return env.ASSETS.fetch(new Request(new URL(routeMap[p], url.origin), request));
