@@ -100,6 +100,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   extractTacticalGameTimeline,
   deepAnalyzePlayClip,
+  resolveSavedCourtCalibration,
   analyzeYouTubeVideoToDrills,
   buildWhiteboardPlayFromText,
   reviewWhiteboardPlayWithGemini,
@@ -2631,7 +2632,8 @@ export default {
           title: String(body.title || "Timeout Sketch Play"),
           players: Array.isArray(body.players) ? body.players : [],
           offense: Array.isArray(body.offense) ? body.offense : [],
-          defense: Array.isArray(body.defense) ? body.defense : []
+          defense: Array.isArray(body.defense) ? body.defense : [],
+          blankCanvas: Boolean(body.blankCanvas)
         });
         return jsonRes(converted);
       } catch (err) {
@@ -3222,12 +3224,19 @@ export default {
             autoHdQueued = true;
             ctx.waitUntil((async () => {
               try {
+                const existingTrace = await loadTraceByVideo(env, fbCfg, kv, video.videoId).catch(() => null);
+                const savedCourtCalibration = resolveSavedCourtCalibration({
+                  video,
+                  keyframes: saved.keyframes,
+                  traceEntry: existingTrace
+                });
                 const results = await Promise.allSettled(
                   targets.map(item =>
                     deepAnalyzePlayClip(video, {
                       tSec: item.kf.tSec,
                       outcomeSec: item.kf.outcomeSec,
                       playStartSec: item.kf.playStartSec,
+                      savedCourtCalibration,
                       apiKey: env.GEMINI_API_KEY || "",
                       projectId: fbCfg.projectId,
                       model: activeModel
@@ -3235,8 +3244,7 @@ export default {
                   )
                 );
                 let changed = false;
-                const traceStore = {};
-                let existingTraceLoaded = false;
+                const traceStore = existingTrace ? { [video.videoId]: existingTrace } : {};
                 let lastTraceEntry = null;
                 for (const r of results) {
                   if (r.status === "fulfilled" && saved.keyframes[r.value.idx]) {
@@ -3244,11 +3252,6 @@ export default {
                     saved.keyframes[r.value.idx] = mergedPlay;
                     changed = true;
                     if (r.value.upgraded?.courtCalibration || r.value.upgraded?.keyBeatDetections?.length) {
-                      if (!existingTraceLoaded) {
-                        existingTraceLoaded = true;
-                        const existingTrace = await loadTraceByVideo(env, fbCfg, kv, video.videoId);
-                        if (existingTrace) traceStore[video.videoId] = existingTrace;
-                      }
                       const clipKey = mergedPlay.id || `clip-${r.value.idx}-${Math.round(mergedPlay.playStartSec ?? mergedPlay.tSec ?? 0)}`;
                       const traceRec = recordPass2UnifiedTraceData(traceStore, video, r.value.upgraded, {
                         clipKey,
@@ -3391,6 +3394,14 @@ export default {
         ? Number(body.playStartSec)
         : (Number.isFinite(Number(existingKf?.playStartSec)) ? Number(existingKf.playStartSec) : undefined);
 
+      const existingTraceForCal = await loadTraceByVideo(env, fbCfg, kv, video.videoId).catch(() => null);
+      const savedCourtCalibration = resolveSavedCourtCalibration({
+        overrideCal: body.courtCalibration || existingKf?.courtCalibration || null,
+        video,
+        keyframes: tl?.keyframes,
+        traceEntry: existingTraceForCal
+      });
+
       const upgraded = await deepAnalyzePlayClip(video, {
         tSec,
         outcomeSec,
@@ -3398,6 +3409,7 @@ export default {
         startSec: body.startSec,
         endSec: body.endSec,
         fps: body.fps,
+        savedCourtCalibration,
         apiKey: env.GEMINI_API_KEY || "",
         projectId: fbCfg.projectId,
         model: activeModel
@@ -3457,7 +3469,7 @@ export default {
       const tracePromise = (async () => {
         if (!upgraded.courtCalibration && !upgraded.keyBeatDetections?.length) return;
         const traceStore = {};
-        const existingTrace = await loadTraceByVideo(env, fbCfg, kv, video.videoId);
+        const existingTrace = existingTraceForCal || (await loadTraceByVideo(env, fbCfg, kv, video.videoId));
         if (existingTrace) traceStore[video.videoId] = existingTrace;
         const clipKey = savedPlay.id || body.clipKey || (finalIdx >= 0 ? `clip-${finalIdx}-${Math.round(savedPlay.playStartSec ?? savedPlay.tSec ?? 0)}` : undefined);
         const traceRec = recordPass2UnifiedTraceData(traceStore, video, upgraded, {

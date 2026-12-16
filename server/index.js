@@ -43,6 +43,7 @@ import {
   analyzeYouTubeVideoToDrills,
   extractTacticalGameTimeline,
   deepAnalyzePlayClip,
+  resolveSavedCourtCalibration,
   reviewWhiteboardPlayWithGemini,
   buildWhiteboardPlayFromText,
   convertSketchImageToPlay,
@@ -2121,14 +2122,31 @@ export function createAppServer({ dbPath } = {}) {
                 try {
                   let lastTraceEntry = null;
                   const fbCfg = getActiveFirebaseCfg();
+                  let initialTrace = db.data.filmTraceStore?.[video.videoId] || null;
+                  if (!initialTrace && video.videoId) {
+                    initialTrace = await fetchFilmTraceFromFirestore(video.videoId, "", fbCfg).catch(() => null);
+                    if (initialTrace) {
+                      if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+                        db.data.filmTraceStore = {};
+                      }
+                      db.data.filmTraceStore[video.videoId] = initialTrace;
+                    }
+                  }
                   for (let i = 0; i < targets.length; i += 3) {
                     const batch = targets.slice(i, i + 3);
+                    const liveTlForCal = db.data.tacticalTimelines?.[video.videoId];
+                    const savedCourtCalibration = resolveSavedCourtCalibration({
+                      video,
+                      keyframes: liveTlForCal?.keyframes || saved.keyframes,
+                      traceEntry: lastTraceEntry || db.data.filmTraceStore?.[video.videoId] || initialTrace
+                    });
                     const results = await Promise.allSettled(
                       batch.map(item =>
                         deepAnalyzePlayClip(video, {
                           tSec: item.kf.tSec,
                           outcomeSec: item.kf.outcomeSec,
                           playStartSec: item.kf.playStartSec,
+                          savedCourtCalibration,
                           apiKey: activeKey,
                           projectId: activeProjectId,
                           model: activeModel
@@ -2372,6 +2390,18 @@ export function createAppServer({ dbPath } = {}) {
             ? Number(body.playStartSec)
             : (Number.isFinite(Number(existingKf?.playStartSec)) ? Number(existingKf.playStartSec) : undefined);
 
+          const fbCfgForCal = getActiveFirebaseCfg();
+          let existingTraceForCal = db.data.filmTraceStore?.[video.videoId] || null;
+          if (!existingTraceForCal && video.videoId) {
+            existingTraceForCal = await fetchFilmTraceFromFirestore(video.videoId, "", fbCfgForCal).catch(() => null);
+          }
+          const savedCourtCalibration = resolveSavedCourtCalibration({
+            overrideCal: body.courtCalibration || existingKf?.courtCalibration || null,
+            video,
+            keyframes: tl?.keyframes,
+            traceEntry: existingTraceForCal
+          });
+
           const upgraded = await deepAnalyzePlayClip(video, {
             tSec,
             outcomeSec,
@@ -2379,8 +2409,9 @@ export function createAppServer({ dbPath } = {}) {
             startSec: body.startSec,
             endSec: body.endSec,
             fps: body.fps,
+            savedCourtCalibration,
             apiKey: getActiveGeminiKey(body.apiKey),
-            projectId: getActiveFirebaseCfg().projectId,
+            projectId: fbCfgForCal.projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });
           // Update the cached timeline in-place so all future users benefit from the HD pass!

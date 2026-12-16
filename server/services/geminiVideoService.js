@@ -1348,6 +1348,753 @@ Return STRICT COMPACT JSON (no markdown fences):
   }
 }
 
+const CANONICAL_HALF_POOL_DST = [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 100, y: 48 },
+  { x: 0, y: 48 }
+];
+
+function solveLinearSystem(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let maxAbs = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.abs(M[r][col]);
+      if (v > maxAbs) {
+        maxAbs = v;
+        pivotRow = r;
+      }
+    }
+    if (!Number.isFinite(maxAbs) || maxAbs < 1e-10) return null;
+    if (pivotRow !== col) {
+      const tmp = M[col];
+      M[col] = M[pivotRow];
+      M[pivotRow] = tmp;
+    }
+    const pivot = M[col][col];
+    for (let j = col; j <= n; j++) M[col][j] /= pivot;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = M[r][col];
+      if (Math.abs(factor) < 1e-12) continue;
+      for (let j = col; j <= n; j++) {
+        M[r][j] -= factor * M[col][j];
+      }
+    }
+  }
+  const sol = M.map((row) => row[n]);
+  return sol.every(Number.isFinite) ? sol : null;
+}
+
+/**
+ * Solves a planar 4-point projective homography (srcPts -> dstPts) using 8x8 Gaussian
+ * elimination with partial pivoting (centroid-shifted for numerical stability near the horizon).
+ * Returns a 9-element row-major 3x3 matrix H, or null if singular/invalid.
+ */
+export function solveHomographyDLT(srcPts, dstPts) {
+  if (!Array.isArray(srcPts) || !Array.isArray(dstPts) || srcPts.length !== 4 || dstPts.length !== 4) {
+    return null;
+  }
+  const src = [];
+  const dst = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = Number(srcPts[i]?.x ?? srcPts[i]?.u);
+    const sy = Number(srcPts[i]?.y ?? srcPts[i]?.v);
+    const dx = Number(dstPts[i]?.x ?? dstPts[i]?.u);
+    const dy = Number(dstPts[i]?.y ?? dstPts[i]?.v);
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+      return null;
+    }
+    src.push({ x: sx, y: sy });
+    dst.push({ x: dx, y: dy });
+  }
+
+  // Shift source points around their centroid so (0, 0) never falls on the projective horizon
+  const cx = (src[0].x + src[1].x + src[2].x + src[3].x) * 0.25;
+  const cy = (src[0].y + src[1].y + src[2].y + src[3].y) * 0.25;
+
+  const A = [];
+  const b = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = src[i].x - cx;
+    const sy = src[i].y - cy;
+    const dx = dst[i].x;
+    const dy = dst[i].y;
+    A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]);
+    b.push(dx);
+    A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]);
+    b.push(dy);
+  }
+
+  const h = solveLinearSystem(A, b);
+  if (!h) return null;
+
+  // Compose H = Hc * T(-cx, -cy)
+  let H = [
+    h[0],
+    h[1],
+    h[2] - h[0] * cx - h[1] * cy,
+    h[3],
+    h[4],
+    h[5] - h[3] * cx - h[4] * cy,
+    h[6],
+    h[7],
+    1 - h[6] * cx - h[7] * cy
+  ];
+  if (!H.every(Number.isFinite)) return null;
+
+  const det =
+    H[0] * (H[4] * H[8] - H[5] * H[7]) -
+    H[1] * (H[3] * H[8] - H[5] * H[6]) +
+    H[2] * (H[3] * H[7] - H[4] * H[6]);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-10) return null;
+
+  if (Math.abs(H[8]) >= 1e-6) {
+    const inv = 1 / H[8];
+    H = H.map((v) => v * inv);
+  }
+  return H;
+}
+
+/**
+ * Applies a 9-element 3x3 homography matrix H to a 2D point ({ x, y } or { u, v }).
+ * Returns { x, y } or null if |w| < 1e-6 or inputs are invalid.
+ */
+export function applyHomography(H, pt) {
+  if (!Array.isArray(H) || H.length !== 9 || !pt || typeof pt !== "object") return null;
+  const px = Number(pt.x ?? pt.u);
+  const py = Number(pt.y ?? pt.v);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  const w = H[6] * px + H[7] * py + H[8];
+  if (!Number.isFinite(w) || Math.abs(w) < 1e-6) return null;
+  const x = (H[0] * px + H[1] * py + H[2]) / w;
+  const y = (H[3] * px + H[4] * py + H[5]) / w;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
+/**
+ * Validates that a court calibration quad has finite normalized [0..1] corners,
+ * strict convex non-degenerate quad area, and sane edge spans/orientation.
+ */
+export function isValidCourtQuad(cal) {
+  if (!cal || typeof cal !== "object") return false;
+  const readPt = (p) => {
+    if (!p || typeof p !== "object") return null;
+    const u = Number(p.u ?? p.x);
+    const v = Number(p.v ?? p.y);
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+    return { u, v };
+  };
+  const gl = readPt(cal.goalSideLeft);
+  const gr = readPt(cal.goalSideRight);
+  const sr = readPt(cal.sixRight);
+  const sl = readPt(cal.sixLeft);
+  if (!gl || !gr || !sr || !sl) return false;
+
+  const pts = [gl, gr, sr, sl];
+  if (pts.some((p) => p.u < 0 || p.u > 1 || p.v < 0 || p.v > 1)) return false;
+
+  // Strictly convex polygon [goalSideLeft, goalSideRight, sixRight, sixLeft]
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    const d = pts[(i + 2) % 4];
+    const cross = (b.u - a.u) * (d.v - b.v) - (b.v - a.v) * (d.u - b.u);
+    if (Math.abs(cross) < 1e-4) return false;
+    const s = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+
+  const goalSpan = Math.hypot(gr.u - gl.u, gr.v - gl.v);
+  const sixSpan = Math.hypot(sr.u - sl.u, sr.v - sl.v);
+  const leftSpan = Math.hypot(sl.u - gl.u, sl.v - gl.v);
+  const rightSpan = Math.hypot(sr.u - gr.u, sr.v - gr.v);
+  if (goalSpan < 0.08 || sixSpan < 0.08 || leftSpan < 0.05 || rightSpan < 0.05) return false;
+
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    area += a.u * b.v - b.u * a.v;
+  }
+  return Math.abs(area) * 0.5 >= 0.015;
+}
+
+function normalizeProjectedBeatDetections(rawProjected) {
+  const isGoalMouth = (x, y) => y <= 14 && x >= 34 && x <= 66;
+  let bestBall = null;
+  const gkCandidates = [];
+  const offRaw = [];
+  const defRaw = [];
+
+  for (const d of rawProjected) {
+    const rawTeam = String(d?.team || "").toLowerCase();
+    const rawId = String(d?.id || d?.label || "").toUpperCase().trim();
+    if (rawTeam === "ball" || rawId === "BALL") {
+      if (!bestBall || (Number(d.confidence) || 0) > (Number(bestBall.confidence) || 0)) {
+        bestBall = { ...d, id: "BALL", team: "ball", label: "BALL" };
+      }
+      continue;
+    }
+    if (rawTeam === "gk" || rawId === "GK") {
+      gkCandidates.push(d);
+      continue;
+    }
+    if (rawTeam === "defense" || rawId.startsWith("X") || rawId.startsWith("D")) {
+      defRaw.push({ ...d, rawId, team: "defense" });
+    } else {
+      offRaw.push({ ...d, rawId, team: "offense" });
+    }
+  }
+
+  // Pick single GK closest to goal mouth (50, 7)
+  let gk = null;
+  if (gkCandidates.length > 0) {
+    gkCandidates.sort(
+      (a, b) =>
+        Math.hypot(a.poolX - 50, a.poolY - 7) - Math.hypot(b.poolX - 50, b.poolY - 7)
+    );
+    const chosen = gkCandidates[0];
+    gk = { ...chosen, id: "GK", team: "gk", label: "GK" };
+  }
+
+  // If no explicit GK, promote an unlabeled defense detection inside goal mouth to GK
+  const remainingDefRaw = [];
+  for (const d of defRaw) {
+    const explicitDefMatch = /^X([1-6])$/.exec(d.rawId);
+    if (!gk && !explicitDefMatch && isGoalMouth(d.poolX, d.poolY) && d.poolY <= 12) {
+      gk = { ...d, id: "GK", team: "gk", label: "GK" };
+    } else {
+      remainingDefRaw.push(d);
+    }
+  }
+
+  // Normalize Offense IDs: keep unique valid O1..O7, spatially assign missing/duplicated
+  const claimedOff = new Map();
+  const unassignedOff = [];
+  for (const d of offRaw) {
+    const m = /^O([1-7])$/.exec(d.rawId);
+    if (m) {
+      const id = `O${m[1]}`;
+      const existing = claimedOff.get(id);
+      if (!existing) {
+        claimedOff.set(id, { ...d, id, team: "offense", label: id });
+      } else if ((Number(d.confidence) || 0) > (Number(existing.confidence) || 0)) {
+        unassignedOff.push(existing);
+        claimedOff.set(id, { ...d, id, team: "offense", label: id });
+      } else {
+        unassignedOff.push(d);
+      }
+    } else {
+      unassignedOff.push(d);
+    }
+  }
+
+  if (unassignedOff.length > 0) {
+    // Assign O6 near 2m center if unclaimed
+    if (!claimedOff.has("O6")) {
+      let bestCenterIdx = -1;
+      let bestCenterDist = Infinity;
+      unassignedOff.forEach((d, idx) => {
+        if (d.poolY <= 26 && d.poolX >= 30 && d.poolX <= 70) {
+          const dist = Math.hypot(d.poolX - 50, d.poolY - 16);
+          if (dist < bestCenterDist) {
+            bestCenterDist = dist;
+            bestCenterIdx = idx;
+          }
+        }
+      });
+      if (bestCenterIdx >= 0) {
+        const [centerCap] = unassignedOff.splice(bestCenterIdx, 1);
+        claimedOff.set("O6", { ...centerCap, id: "O6", team: "offense", label: "O6" });
+      }
+    }
+
+    // Order remaining perimeter offense caps left-to-right into unclaimed O1..O5 (then O6, O7)
+    unassignedOff.sort((a, b) => a.poolX - b.poolX || a.poolY - b.poolY);
+    const perimeterOrder = ["O1", "O2", "O3", "O4", "O5", "O6", "O7"];
+    for (const d of unassignedOff) {
+      const slot = perimeterOrder.find((id) => !claimedOff.has(id));
+      if (!slot) break;
+      claimedOff.set(slot, { ...d, id: slot, team: "offense", label: slot });
+    }
+  }
+
+  const offenseList = [...claimedOff.values()].sort(
+    (a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))
+  );
+
+  // Normalize Defense IDs: keep unique valid X1..X6, match missing/duplicated to nearest offensive cap
+  const claimedDef = new Map();
+  const unassignedDef = [];
+  for (const d of remainingDefRaw) {
+    const m = /^X([1-6])$/.exec(d.rawId);
+    if (m) {
+      const id = `X${m[1]}`;
+      const existing = claimedDef.get(id);
+      if (!existing) {
+        claimedDef.set(id, { ...d, id, team: "defense", label: id });
+      } else if ((Number(d.confidence) || 0) > (Number(existing.confidence) || 0)) {
+        unassignedDef.push(existing);
+        claimedDef.set(id, { ...d, id, team: "defense", label: id });
+      } else {
+        unassignedDef.push(d);
+      }
+    } else {
+      unassignedDef.push(d);
+    }
+  }
+
+  if (unassignedDef.length > 0) {
+    const pendingDef = [...unassignedDef];
+    // Greedy nearest-offense matching for unclaimed X1..X6 slots
+    while (pendingDef.length > 0 && claimedDef.size < 6) {
+      let bestPair = null;
+      for (let di = 0; di < pendingDef.length; di++) {
+        const d = pendingDef[di];
+        for (const o of offenseList) {
+          const num = Number(o.id.slice(1));
+          if (!Number.isInteger(num) || num < 1 || num > 6) continue;
+          const xId = `X${num}`;
+          if (claimedDef.has(xId)) continue;
+          const dist = Math.hypot(d.poolX - o.poolX, d.poolY - o.poolY);
+          if (!bestPair || dist < bestPair.dist) {
+            bestPair = { di, xId, dist };
+          }
+        }
+      }
+      if (bestPair) {
+        const [d] = pendingDef.splice(bestPair.di, 1);
+        claimedDef.set(bestPair.xId, { ...d, id: bestPair.xId, team: "defense", label: bestPair.xId });
+      } else {
+        const d = pendingDef.shift();
+        const fallbackId = ["X1", "X2", "X3", "X4", "X5", "X6"].find((id) => !claimedDef.has(id));
+        if (!fallbackId) break;
+        claimedDef.set(fallbackId, { ...d, id: fallbackId, team: "defense", label: fallbackId });
+      }
+    }
+  }
+
+  const defenseList = [...claimedDef.values()].sort(
+    (a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))
+  );
+
+  const stripInternal = ({ rawId: _r, ...rest }) => rest;
+  const normalized = [
+    ...offenseList.map(stripInternal),
+    ...defenseList.map(stripInternal),
+    ...(gk ? [stripInternal(gk)] : []),
+    ...(bestBall ? [stripInternal(bestBall)] : [])
+  ];
+  return { normalized, offenseList, defenseList, gk, ball: bestBall };
+}
+
+/**
+ * Projects key-beat UV player/ball detections into canonical half-pool coordinates via
+ * 4-point planar DLT homography, reconstructs real offense/defense starting layouts,
+ * and derives grounded swim/pass/shot actions across consecutive beats.
+ */
+export function projectKeyBeatDetectionsToPool(
+  keyBeatDetections,
+  courtCalibration,
+  { formation = "6-on-6 Half-Court", defenseScheme = "Half-Court Defense", ballHolder = "O3" } = {}
+) {
+  const template = buildVerified2DFromPlayMeta({ formation, defenseScheme, ballHolder });
+  const rawBeats = Array.isArray(keyBeatDetections) ? keyBeatDetections : [];
+
+  if (!isValidCourtQuad(courtCalibration) || rawBeats.length === 0) {
+    return {
+      enrichedBeats: rawBeats,
+      offense: template.offense,
+      defense: template.defense,
+      ballHolder: template.ballHolder,
+      derivedActions: [],
+      projectedCount: 0,
+      usedHomography: false
+    };
+  }
+
+  const readCorner = (p) => ({
+    x: Number(p.u ?? p.x),
+    y: Number(p.v ?? p.y)
+  });
+  let gl = readCorner(courtCalibration.goalSideLeft);
+  let gr = readCorner(courtCalibration.goalSideRight);
+  let sr = readCorner(courtCalibration.sixRight);
+  let sl = readCorner(courtCalibration.sixLeft);
+
+  // Enforce consistent non-mirrored water-plane winding so Left Wing is always x < 30 & Right Wing x > 70
+  const crossOrient = (gr.x - gl.x) * (sl.y - gl.y) - (gr.y - gl.y) * (sl.x - gl.x);
+  if (crossOrient < 0) {
+    [gl, gr] = [gr, gl];
+    [sl, sr] = [sr, sl];
+  }
+
+  const H = solveHomographyDLT([gl, gr, sr, sl], CANONICAL_HALF_POOL_DST);
+  if (!H) {
+    return {
+      enrichedBeats: rawBeats,
+      offense: template.offense,
+      defense: template.defense,
+      ballHolder: template.ballHolder,
+      derivedActions: [],
+      projectedCount: 0,
+      usedHomography: false
+    };
+  }
+
+  const clampPoolX = (v) => Math.round(Math.max(4, Math.min(96, v)) * 10) / 10;
+  const clampPoolY = (v) => Math.round(Math.max(4, Math.min(78, v)) * 10) / 10;
+  const isGoalMouth = (x, y) => y <= 14 && x >= 34 && x <= 66;
+
+  // Sort beats chronologically while preserving relative order on equal timestamps
+  const orderedBeats = rawBeats
+    .map((beat, idx) => ({ beat, idx }))
+    .sort((a, b) => (Number(a.beat?.timestampSec) || 0) - (Number(b.beat?.timestampSec) || 0) || a.idx - b.idx)
+    .map((x) => x.beat);
+
+  const enrichedBeats = [];
+  for (const beat of orderedBeats) {
+    const dets = Array.isArray(beat?.detections) ? beat.detections : [];
+    const projectedRaw = [];
+    for (const d of dets) {
+      const u = Number(d?.u ?? d?.x);
+      const v = Number(d?.v ?? d?.y);
+      if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+      const mapped = applyHomography(H, { x: u, y: v });
+      if (!mapped) continue;
+      projectedRaw.push({
+        ...d,
+        u: Math.round(u * 1000) / 1000,
+        v: Math.round(v * 1000) / 1000,
+        poolX: clampPoolX(mapped.x),
+        poolY: clampPoolY(mapped.y)
+      });
+    }
+
+    const { normalized, offenseList, gk, ball } = normalizeProjectedBeatDetections(projectedRaw);
+
+    // Resolve ballCarrierId for this beat
+    const rawCarrier = String(beat?.ballCarrierId || "").toUpperCase().trim();
+    let resolvedCarrier =
+      /^(O[1-7]|GK|IN_FLIGHT)$/.test(rawCarrier) ? rawCarrier : "";
+    if (!resolvedCarrier && ball) {
+      if (isGoalMouth(ball.poolX, ball.poolY)) {
+        if (gk && Math.hypot(gk.poolX - ball.poolX, gk.poolY - ball.poolY) <= 10) {
+          resolvedCarrier = "GK";
+        } else {
+          resolvedCarrier = "IN_FLIGHT";
+        }
+      } else {
+        let bestCap = null;
+        let bestDist = Infinity;
+        for (const c of [...offenseList, ...(gk ? [gk] : [])]) {
+          const dist = Math.hypot(c.poolX - ball.poolX, c.poolY - ball.poolY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestCap = c;
+          }
+        }
+        resolvedCarrier = bestCap && bestDist <= 14 ? bestCap.id : "IN_FLIGHT";
+      }
+    }
+
+    enrichedBeats.push({
+      ...beat,
+      timestampSec: Number(beat?.timestampSec) || 0,
+      beatLabel: String(beat?.beatLabel || "Beat").slice(0, 32),
+      ...(resolvedCarrier ? { ballCarrierId: resolvedCarrier } : {}),
+      detections: normalized
+    });
+  }
+
+  // Pick first beat with at least one projected player (offense/defense/gk) as setup frame
+  const setupBeat = enrichedBeats.find((b) =>
+    b.detections.some((d) => d.team === "offense" || d.team === "defense" || d.team === "gk")
+  );
+  if (!setupBeat) {
+    return {
+      enrichedBeats,
+      offense: template.offense,
+      defense: template.defense,
+      ballHolder: template.ballHolder,
+      derivedActions: [],
+      projectedCount: 0,
+      usedHomography: false
+    };
+  }
+
+  const setupOffMap = new Map();
+  const setupDefMap = new Map();
+  let setupPlayerCount = 0;
+
+  for (const d of setupBeat.detections) {
+    if (d.team === "offense") {
+      setupPlayerCount += 1;
+      setupOffMap.set(d.id, {
+        id: d.id,
+        num: d.id.replace(/\D/g, "") || d.id,
+        x: d.poolX,
+        y: d.poolY
+      });
+    } else if (d.team === "defense") {
+      setupPlayerCount += 1;
+      setupDefMap.set(d.id, {
+        id: d.id,
+        num: d.id,
+        x: d.poolX,
+        y: d.poolY
+      });
+    } else if (d.team === "gk") {
+      setupPlayerCount += 1;
+    }
+  }
+
+  // Blend missing off-camera caps from template ONLY for IDs absent in Setup frame
+  for (const tOff of template.offense) {
+    if (!setupOffMap.has(tOff.id)) {
+      setupOffMap.set(tOff.id, { ...tOff });
+    }
+  }
+  for (const tDef of template.defense) {
+    if (!setupDefMap.has(tDef.id)) {
+      setupDefMap.set(tDef.id, { ...tDef });
+    }
+  }
+
+  const offense = [...setupOffMap.values()].sort(
+    (a, b) => Number(String(a.id).replace(/\D/g, "")) - Number(String(b.id).replace(/\D/g, ""))
+  );
+  const defense = [...setupDefMap.values()].sort(
+    (a, b) => Number(String(a.id).replace(/\D/g, "")) - Number(String(b.id).replace(/\D/g, ""))
+  );
+
+  // Determine starting ballHolder
+  let resolvedBallHolder = "";
+  if (setupBeat.ballCarrierId && offense.some((p) => p.id === setupBeat.ballCarrierId)) {
+    resolvedBallHolder = setupBeat.ballCarrierId;
+  } else {
+    const reqHolder = String(ballHolder || "").toUpperCase().trim();
+    if (offense.some((p) => p.id === reqHolder)) {
+      resolvedBallHolder = reqHolder;
+    } else {
+      const setupBall = setupBeat.detections.find((d) => d.team === "ball");
+      if (setupBall && offense.length > 0) {
+        let best = offense[0];
+        let bestDist = Infinity;
+        for (const p of offense) {
+          const dist = Math.hypot(p.x - setupBall.poolX, p.y - setupBall.poolY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = p;
+          }
+        }
+        resolvedBallHolder = best.id;
+      } else {
+        resolvedBallHolder = offense[0]?.id || template.ballHolder;
+      }
+    }
+  }
+
+  // Derive grounded swim, pass, and shot actions across consecutive beats
+  const derivedActions = [];
+  const lastKnownPos = new Map();
+  for (const p of [...offense, ...defense]) {
+    lastKnownPos.set(p.id, { x: p.x, y: p.y });
+  }
+  const setupGk = setupBeat.detections.find((d) => d.team === "gk");
+  lastKnownPos.set("GK", setupGk ? { x: setupGk.poolX, y: setupGk.poolY } : { x: 50, y: 9.5 });
+
+  let lastOffenseCarrier = resolvedBallHolder;
+  let nextBeatNum = 1;
+  let actionSeq = 1;
+
+  const isOffenseId = (id) => /^O[1-7]$/.test(String(id || ""));
+
+  for (let i = 1; i < enrichedBeats.length; i++) {
+    const prev = enrichedBeats[i - 1];
+    const curr = enrichedBeats[i];
+    const prevMap = new Map(prev.detections.map((d) => [d.id, d]));
+    const currMap = new Map(curr.detections.map((d) => [d.id, d]));
+
+    let emittedThisStep = false;
+    const stepBeat = nextBeatNum;
+
+    // 1. Swim drives: cap moves >= 6 pool units between consecutive beats
+    for (const [id, currDet] of currMap.entries()) {
+      if (currDet.team === "ball") continue;
+      const prevDet = prevMap.get(id);
+      if (!prevDet) continue;
+      const dist = Math.hypot(currDet.poolX - prevDet.poolX, currDet.poolY - prevDet.poolY);
+      if (dist >= 6) {
+        derivedActions.push({
+          id: `proj-m-${actionSeq++}`,
+          beat: stepBeat,
+          type: "swim",
+          kind: "swim",
+          actorId: id,
+          fromId: id,
+          toX: currDet.poolX,
+          toY: currDet.poolY,
+          passType: "drive",
+          points: [
+            { x: prevDet.poolX, y: prevDet.poolY },
+            { x: currDet.poolX, y: currDet.poolY }
+          ]
+        });
+        emittedThisStep = true;
+      }
+    }
+
+    // 2. Ball pass: ballCarrierId transitions between offense teammates across consecutive beats
+    const prevCarrier = isOffenseId(prev.ballCarrierId) ? prev.ballCarrierId : lastOffenseCarrier;
+    const currCarrier = isOffenseId(curr.ballCarrierId) ? curr.ballCarrierId : "";
+
+    const prevBall = prevMap.get("BALL");
+    const currBall = currMap.get("BALL");
+    const ballInGoalMouth = Boolean(currBall && isGoalMouth(currBall.poolX, currBall.poolY));
+    const wasInGoalMouth = Boolean(prevBall && isGoalMouth(prevBall.poolX, prevBall.poolY));
+
+    if (prevCarrier && currCarrier && prevCarrier !== currCarrier) {
+      const fromDet = prevMap.get(prevCarrier) || currMap.get(prevCarrier);
+      const toDet = currMap.get(currCarrier) || prevMap.get(currCarrier);
+      const fromPt = fromDet
+        ? { x: fromDet.poolX, y: fromDet.poolY }
+        : lastKnownPos.get(prevCarrier) || { x: 50, y: 36 };
+      const toPt = toDet
+        ? { x: toDet.poolX, y: toDet.poolY }
+        : lastKnownPos.get(currCarrier) || { x: 50, y: 24 };
+      const passType =
+        currCarrier === "O6" || (toPt.y <= 20 && toPt.x >= 32 && toPt.x <= 68)
+          ? "wet"
+          : Math.abs(toPt.x - fromPt.x) >= 38
+          ? "skip"
+          : "dry";
+
+      derivedActions.push({
+        id: `proj-p-${actionSeq++}`,
+        beat: stepBeat,
+        type: "pass",
+        kind: "pass",
+        actorId: prevCarrier,
+        fromId: prevCarrier,
+        toId: currCarrier,
+        toX: toPt.x,
+        toY: toPt.y,
+        passType,
+        points: [fromPt, toPt]
+      });
+      lastOffenseCarrier = currCarrier;
+      emittedThisStep = true;
+    } else if (currCarrier) {
+      lastOffenseCarrier = currCarrier;
+    }
+
+    // 3. Shot: ball travels into goal mouth (y <= 14, 34 <= x <= 66)
+    if (ballInGoalMouth && !wasInGoalMouth) {
+      const shooterId = lastOffenseCarrier || resolvedBallHolder || offense[0]?.id || "O3";
+      const shooterDet = currMap.get(shooterId) || prevMap.get(shooterId);
+      const fromPt = shooterDet
+        ? { x: shooterDet.poolX, y: shooterDet.poolY }
+        : lastKnownPos.get(shooterId) || { x: 50, y: 34 };
+      const shotBeat = prevCarrier && currCarrier && prevCarrier !== currCarrier ? stepBeat + 1 : stepBeat;
+      derivedActions.push({
+        id: `proj-s-${actionSeq++}`,
+        beat: shotBeat,
+        type: "shot",
+        kind: "shot",
+        actorId: shooterId,
+        fromId: shooterId,
+        toId: "GOAL",
+        toX: currBall.poolX,
+        toY: currBall.poolY,
+        passType: "shot",
+        points: [fromPt, { x: currBall.poolX, y: currBall.poolY }]
+      });
+      if (shotBeat > stepBeat) nextBeatNum = shotBeat;
+      emittedThisStep = true;
+    }
+
+    // Update lastKnownPos with all caps seen in curr
+    for (const [id, currDet] of currMap.entries()) {
+      if (currDet.team === "ball") continue;
+      lastKnownPos.set(id, { x: currDet.poolX, y: currDet.poolY });
+    }
+
+    if (emittedThisStep) {
+      nextBeatNum += 1;
+    }
+  }
+
+  return {
+    enrichedBeats,
+    offense,
+    defense,
+    ballHolder: resolvedBallHolder,
+    derivedActions,
+    projectedCount: setupPlayerCount,
+    usedHomography: true
+  };
+}
+
+/**
+ * Resolves the highest-priority valid saved court calibration for a video
+ * (explicit override -> manual coach view -> video metadata -> prior Pass-2 keyframe -> non-preset AI trace view/frame).
+ */
+export function resolveSavedCourtCalibration({ overrideCal = null, video = null, keyframes = null, traceEntry = null } = {}) {
+  const trySanitize = (raw, dirHint) => {
+    if (!raw || typeof raw !== "object") return null;
+    const corners = raw.corners && typeof raw.corners === "object" ? raw.corners : raw;
+    return sanitizeCourtCalibration(corners, raw.attackDirection || dirHint);
+  };
+
+  const fromOverride = trySanitize(overrideCal, overrideCal?.attackDirection);
+  if (fromOverride) return fromOverride;
+
+  const views = Array.isArray(traceEntry?.views) ? traceEntry.views : [];
+  const manualViews = views
+    .filter((v) => v && v.source === "manual" && !v.cornersFromPreset && v.corners)
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  for (const v of manualViews) {
+    const cal = trySanitize(v, v.attackDirection);
+    if (cal) return cal;
+  }
+
+  const fromVideo = trySanitize(video?.courtCalibration, video?.courtCalibration?.attackDirection);
+  if (fromVideo) return fromVideo;
+
+  const kfs = Array.isArray(keyframes) ? keyframes : [];
+  for (let i = kfs.length - 1; i >= 0; i--) {
+    const cal = trySanitize(kfs[i]?.courtCalibration, kfs[i]?.courtCalibration?.attackDirection);
+    if (cal) return cal;
+  }
+
+  const aiViews = views
+    .filter((v) => v && !v.cornersFromPreset && v.corners)
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  for (const v of aiViews) {
+    const cal = trySanitize(v, v.attackDirection);
+    if (cal) return cal;
+  }
+
+  const frames = Array.isArray(traceEntry?.frames) ? traceEntry.frames : [];
+  const validFrames = frames
+    .filter((f) => f && !f.cornersFromPreset && f.corners)
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  for (const f of validFrames) {
+    const cal = trySanitize(f, f.attackDirection);
+    if (cal) return cal;
+  }
+
+  return null;
+}
+
 /**
  * Helper to validate & normalize court corners + player/ball detections (shared by Pass-2 unified extractor and Trace frame detector).
  */
@@ -1467,55 +2214,106 @@ function sanitizeDetectedPins(rawList) {
 }
 
 /**
- * Pass-2 Unified High-FPS Possession Extractor -> 2D Whiteboard Play + Court Homography + Beat Bounding Boxes:
- * Inspects a full 36-second lookback window ([anchorSec - 32s, anchorSec + 4s]) at fps: 3.5 (~126 frames)
- * so rapid passes, pump fakes, goalie shifts, court homography corners, and player/ball positions
- * are captured together in ONE Gemini pass.
+ * Pass-2 Visual-First High-FPS Possession Extractor -> Planar Homography Projected 2D Whiteboard Play
+ * + Court Homography + Dense 4-6 Beat Player/Ball Detections.
  */
-export async function deepAnalyzePlayClip(video, { tSec, outcomeSec, playStartSec, startSec: explicitStartSec, endSec: explicitEndSec, fps: requestedFps, apiKey = "", projectId = "", model = DEFAULT_GEMINI_MODEL } = {}) {
+export async function deepAnalyzePlayClip(
+  video,
+  {
+    tSec,
+    outcomeSec,
+    playStartSec,
+    startSec: explicitStartSec,
+    endSec: explicitEndSec,
+    fps: requestedFps,
+    savedCourtCalibration = null,
+    apiKey = "",
+    projectId = "",
+    model = DEFAULT_GEMINI_MODEL
+  } = {}
+) {
   const key = resolveGeminiApiKey(apiKey);
   if (!key) throw new Error("GEMINI_API_KEY is not configured.");
   const { fileUri, mimeType } = resolveVideoPartUri(video);
   if (!fileUri) throw new Error("Video source URI is missing.");
 
-  const hasExplicitBounds = Number.isFinite(Number(explicitStartSec)) && Number.isFinite(Number(explicitEndSec)) && Number(explicitEndSec) > Number(explicitStartSec);
+  const hasExplicitBounds =
+    Number.isFinite(Number(explicitStartSec)) &&
+    Number.isFinite(Number(explicitEndSec)) &&
+    Number(explicitEndSec) > Number(explicitStartSec);
+  const hasPlayWindow =
+    Number.isFinite(Number(playStartSec)) &&
+    Number(playStartSec) >= 0 &&
+    Number.isFinite(Number(outcomeSec)) &&
+    Number(outcomeSec) > Number(playStartSec);
+
   const anchorSec = Number.isFinite(Number(outcomeSec)) && Number(outcomeSec) > 0
     ? Number(outcomeSec)
     : (Number.isFinite(Number(playStartSec)) && Number(playStartSec) >= 0
       ? Number(playStartSec) + 14
       : Math.max(4, Number(tSec) || 10));
+
   const startSec = hasExplicitBounds
     ? Math.max(0, Math.floor(Number(explicitStartSec)))
+    : hasPlayWindow
+    ? Math.max(0, Math.floor(Number(playStartSec) - 2))
     : Math.max(0, Math.floor(anchorSec - 32));
   const endSec = hasExplicitBounds
     ? Math.min(startSec + 45, Math.ceil(Number(explicitEndSec)))
+    : hasPlayWindow
+    ? Math.min(startSec + 26, Math.ceil(Number(outcomeSec) + 3))
     : Math.ceil(anchorSec + 4);
-  const defaultPlayStartExample = Math.max(startSec, Math.round(anchorSec - 14));
-  const defaultOutcomeExample = Math.min(endSec, Math.max(defaultPlayStartExample + 3, Math.round(anchorSec)));
-  const targetFps = Math.min(5, Math.max(1.5, Number(requestedFps) || 2.0));
+
+  const defaultPlayStartExample = hasPlayWindow
+    ? Math.max(startSec, Math.min(endSec - 3, Math.round(Number(playStartSec))))
+    : Math.max(startSec, Math.round(anchorSec - 14));
+  const defaultOutcomeExample = hasPlayWindow
+    ? Math.min(endSec, Math.max(defaultPlayStartExample + 3, Math.round(Number(outcomeSec))))
+    : Math.min(endSec, Math.max(defaultPlayStartExample + 3, Math.round(anchorSec)));
+  const targetFps = Math.min(5, Math.max(1.5, Number(requestedFps) || 3.0));
+
+  const priorCal = sanitizeCourtCalibration(
+    savedCourtCalibration,
+    savedCourtCalibration?.attackDirection
+  );
+  const priorCalBlock = priorCal
+    ? `
+SAVED CAMERA COURT CALIBRATION PRIOR (verify against the frames and refine if the camera panned/zoomed or switched ends):
+${JSON.stringify(priorCal)}
+`
+    : "";
 
   const prompt = `
-You are an Olympic water polo video analyst converting a full high-detail possession window (${startSec}s to ${endSec}s) of "${video.title || "Match Film"}" into:
-1. A CLEAN, ACCURATE 2D tactical whiteboard play ("playSequence"),
-2. Reusable pool camera homography corners ("courtCalibration"), AND
-3. Player/ball positions with bounding boxes at up to 3 key beats ("keyBeatDetections").
+You are an Olympic water polo video vision analyst extracting real visual player tracking and tactical sequences from this high-FPS clip (${startSec}s to ${endSec}s) of "${video.title || "Match Film"}".
 
-VISUAL-FIRST TIMING RULE (CRITICAL):
-- IGNORE broadcast announcer timing — announcers react 2-6 seconds after the shot or whistle.
-- Watch the visual frames from start to finish and ground every pass, pump fake, drive, goalie shift, cap color, and timestamp in what you actually SEE.
+STRICT VISUAL-FIRST EXTRACTION RULE (MANDATORY):
+- DO NOT rely on announcer commentary or audio for player locations, pass order, ball carrier, or formation — extract directly from the VISUAL FRAMES (colored caps in the water, yellow ball, lane line / 2m / 5m / 6m markers, and goal cage).
+- Broadcast announcers react 2-6 seconds late and often omit setup passes or misidentify wings. Trust ONLY what you visibly observe on the water surface.
 - Return BOTH exact absolute timestamps (strictly ${startSec} <= playStartSec < outcomeSec <= ${endSec}):
   * "playStartSec": exact absolute second within [${startSec}, ${endSec}] when the live attacking possession visibly starts.
   * "outcomeSec": exact absolute second within [${startSec}, ${endSec}] when the goal/save/exclusion/penalty whistle visibly occurs.
-
-Watch ALL frames of this high-FPS possession window carefully (do NOT guess):
-1. IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty and label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save").
-2. IMPORTANT FOR 6-ON-5 EXCLUSIONS: Explain HOW it was drawn and show the sequence of beats.
-3. Identify the TRUE quarter ("Q1"|"Q2"|"Q3"|"Q4"|"OT1"|"OT2"|"SHOOTOUT"), TRUE live formation, and TRUE defense scheme.
-4. SPATIAL ORIENTATION RULE: First determine which cage offense is attacking ("left-cage" or "right-cage"). Map Left Wing (O1) / Left Flat (O2) / Point (O3) / Right Flat (O4) / Right Wing (O5) / Center (O6) accurately from offense's perspective facing the cage.
-5. Identify the FULL tactical sequence of passes, drives, goalie shifts, and shots (typically 4 to 10 beats).
-6. ALSO include in normalized 16:9 UV image coordinates (u=0 left, u=1 right, v=0 top, v=1 bottom):
-   - "courtCalibration": the 4 visible half-court corners ("goalSideLeft", "goalSideRight", "sixLeft", "sixRight") for the attacking half.
-   - "keyBeatDetections": 2 to 3 key frame timestamps inside [${startSec}, ${endSec}] (setup, trigger pass, outcome/shot) with cap coordinates (u, v) and optional bbox [ymin, xmin, ymax, xmax] for visible caps + BALL + GK.
+${priorCalBlock}
+VISUAL EXTRACTION REQUIREMENTS (watch ALL frames carefully, do NOT guess):
+1. COURT HOMOGRAPHY ("courtCalibration"):
+   - Determine which cage offense is visibly attacking ("left-cage" or "right-cage").
+   - Return the 4 visible half-court water-surface corners in normalized 16:9 UV coordinates (u=0 left, u=1 right, v=0 top, v=1 bottom) from OFFENSE'S perspective facing the cage:
+     * "goalSideLeft": goal line x offense's LEFT sideline
+     * "goalSideRight": goal line x offense's RIGHT sideline
+     * "sixLeft": 6m line x offense's LEFT sideline
+     * "sixRight": 6m line x offense's RIGHT sideline
+2. DENSE CHRONOLOGICAL KEY-BEAT PLAYER TRACKING ("keyBeatDetections"):
+   - Extract 4 to 6 chronological snapshots across the possession ("Setup", "Action 1", "Action 2", "Trigger Pass", "Shot / Outcome").
+   - For EACH snapshot, provide:
+     * "timestampSec": exact second inside [${startSec}, ${endSec}]
+     * "beatLabel": concise label ("Setup", "Action 1", "Action 2", "Trigger Pass", "Shot / Outcome")
+     * "ballCarrierId": exact visible cap holding the yellow ball ("O1".."O6" | "GK" | "IN_FLIGHT")
+     * "detections": every visible offense cap ("O1".."O6"), defense cap ("X1".."X6"), goalie ("GK"), and the yellow "BALL" with normalized image coordinates (u, v), optional bbox [ymin, xmin, ymax, xmax], and confidence.
+   - Map Left Wing (O1) / Left Flat (O2) / Point (O3) / Right Flat (O4) / Right Wing (O5) / Center (O6) consistently across ALL beats from offense's perspective facing the cage.
+3. GROUNDED TACTICAL SEQUENCE ("playSequence"):
+   - Every pass, drive, and shot in "playSequence" MUST match the actual visual ball-carrier transfers and swimmer movements seen across "keyBeatDetections".
+   - IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty and label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save").
+   - IMPORTANT FOR 6-ON-5 EXCLUSIONS: Show the sequence that drew or executed the man-up.
+   - Identify TRUE quarter ("Q1"|"Q2"|"Q3"|"Q4"|"OT1"|"OT2"|"SHOOTOUT"), TRUE live formation, and TRUE defense scheme from the visual frames/scoreboard.
 
 Return STRICT JSON (no markdown fences):
 {
@@ -1528,7 +2326,7 @@ Return STRICT JSON (no markdown fences):
   "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
-  "verifiedCallout": "1-2 accurate coaching sentences describing what happened.",
+  "verifiedCallout": "1-2 accurate coaching sentences describing what visibly happened.",
   "confidence": "high | medium | low",
   "playSequence": [
     { "beat": 1, "kind": "pass | move | shot", "from": "O1..O6 | X1..X6 | GK", "to": "O1..O6 | GOAL", "toX": 50, "toY": 24, "passType": "dry | wet | skip | lob | shot | drive | swim" }
@@ -1544,8 +2342,10 @@ Return STRICT JSON (no markdown fences):
     {
       "timestampSec": ${defaultPlayStartExample},
       "beatLabel": "Setup",
+      "ballCarrierId": "O3",
       "detections": [
-        { "id": "O1", "team": "offense", "u": 0.24, "v": 0.36, "bbox": [0.33, 0.22, 0.39, 0.26], "confidence": 0.9 }
+        { "id": "O3", "team": "offense", "u": 0.54, "v": 0.48, "bbox": [0.45, 0.52, 0.51, 0.56], "confidence": 0.92 },
+        { "id": "BALL", "team": "ball", "u": 0.55, "v": 0.47, "confidence": 0.9 }
       ]
     }
   ]
@@ -1618,24 +2418,92 @@ Return STRICT JSON (no markdown fences):
   if (!rawText) throw new Error("Gemini returned an empty Pass-2 HD analysis.");
   const parsed = safeParseJson(rawText);
 
-  // Build crisp, geometrically verified whiteboard formation + animated actions from recognized sequence!
-  const geo = buildVerified2DFromPlayMeta({
+  const rawPlayStart = Number(parsed.playStartSec ?? parsed.correctedStartSec);
+  const maxAllowedPlayStart = Math.max(startSec, endSec - 3);
+  const fallbackPlayStart = Math.min(maxAllowedPlayStart, Math.max(startSec, defaultPlayStartExample));
+  const validPlayStart =
+    Number.isFinite(rawPlayStart) && rawPlayStart >= startSec && rawPlayStart <= maxAllowedPlayStart
+      ? Math.round(rawPlayStart)
+      : fallbackPlayStart;
+
+  const rawOutcome = Number(parsed.outcomeSec);
+  const minAllowedOutcome = Math.min(endSec, validPlayStart + 3);
+  const fallbackOutcome = Math.min(endSec, Math.max(minAllowedOutcome, defaultOutcomeExample));
+  const validOutcome =
+    Number.isFinite(rawOutcome) && rawOutcome >= minAllowedOutcome && rawOutcome <= endSec
+      ? Math.round(rawOutcome)
+      : fallbackOutcome;
+
+  const detectedCal = sanitizeCourtCalibration(
+    parsed.courtCalibration,
+    parsed.courtCalibration?.attackDirection || parsed.attackDirection
+  );
+  const courtCalibration =
+    detectedCal ||
+    sanitizeCourtCalibration(
+      savedCourtCalibration,
+      savedCourtCalibration?.attackDirection || parsed.attackDirection
+    );
+
+  const rawKeyBeatDetections = (Array.isArray(parsed.keyBeatDetections) ? parsed.keyBeatDetections : [])
+    .slice(0, 6)
+    .map((b) => {
+      const ts = Math.max(startSec, Math.min(endSec, Math.round(Number(b?.timestampSec ?? validPlayStart))));
+      const detections = sanitizeDetectedPins(b?.detections);
+      if (!detections.length) return null;
+      const rawCarrier = String(b?.ballCarrierId || "").toUpperCase().trim();
+      const ballCarrierId = /^(O[1-7]|GK|IN_FLIGHT)$/.test(rawCarrier) ? rawCarrier : undefined;
+      return {
+        timestampSec: ts,
+        beatLabel: String(b?.beatLabel || "Beat").slice(0, 32),
+        ...(ballCarrierId ? { ballCarrierId } : {}),
+        detections
+      };
+    })
+    .filter(Boolean);
+
+  // Project visual beat detections through planar 4-point DLT homography when valid calibration exists
+  const projection = projectKeyBeatDetectionsToPool(rawKeyBeatDetections, courtCalibration, {
     formation: parsed.verifiedFormation,
     defenseScheme: parsed.verifiedDefenseScheme,
     ballHolder: parsed.ballHolder
   });
 
-  const gkObj = { id: "GK", num: "GK", x: 50, y: 9.5 };
+  const useProjected = Boolean(projection.usedHomography && projection.projectedCount >= 3);
+  const geo = useProjected
+    ? {
+        offense: projection.offense,
+        defense: projection.defense,
+        ballHolder: projection.ballHolder
+      }
+    : buildVerified2DFromPlayMeta({
+        formation: parsed.verifiedFormation,
+        defenseScheme: parsed.verifiedDefenseScheme,
+        ballHolder: parsed.ballHolder
+      });
+
+  const keyBeatDetections = useProjected ? projection.enrichedBeats : rawKeyBeatDetections;
+  const projectionSource = useProjected ? "homography-projected" : "template-fallback";
+
+  const projectedGk = useProjected
+    ? keyBeatDetections
+        .flatMap((b) => b.detections || [])
+        .find((d) => d.team === "gk" && Number.isFinite(d.poolX) && Number.isFinite(d.poolY))
+    : null;
+  const gkObj = projectedGk
+    ? { id: "GK", num: "GK", x: projectedGk.poolX, y: projectedGk.poolY }
+    : { id: "GK", num: "GK", x: 50, y: 9.5 };
   const allCaps = [...geo.offense, ...geo.defense, gkObj];
+
   const parsedActions = (Array.isArray(parsed.playSequence) ? parsed.playSequence : [])
     .map((step, idx) => {
       const fromId = String(step.from || geo.ballHolder || geo.offense[0]?.id || "O1").toUpperCase();
-      const fromP = allCaps.find(p => p.id.toUpperCase() === fromId) || geo.offense[0];
+      const fromP = allCaps.find((p) => p.id.toUpperCase() === fromId) || geo.offense[0];
       if (!fromP) return null;
 
       const rawTo = step.to ? String(step.to).toUpperCase().trim() : "";
       const isGoal = rawTo === "GOAL" || String(step.kind || "").toLowerCase() === "shot";
-      const toCap = !isGoal && rawTo ? allCaps.find(p => p.id.toUpperCase() === rawTo) : null;
+      const toCap = !isGoal && rawTo ? allCaps.find((p) => p.id.toUpperCase() === rawTo) : null;
       const toPt = isGoal
         ? pickShotCornerForShooter(fromP.x, parsed.verifiedCallout)
         : toCap
@@ -1668,51 +2536,44 @@ Return STRICT JSON (no markdown fences):
     })
     .filter(Boolean);
 
-  const actions =
-    parsedActions.length > 0
-      ? parsedActions
-      : synthesizeActionsFromPlayMeta(
-          {
-            outcome: parsed.verifiedOutcome,
-            callout: parsed.verifiedCallout,
-            formation: parsed.verifiedFormation,
-          },
-          geo
-        );
-
-  const rawPlayStart = Number(parsed.playStartSec ?? parsed.correctedStartSec);
-  const maxAllowedPlayStart = Math.max(startSec, endSec - 3);
-  const fallbackPlayStart = Math.min(maxAllowedPlayStart, Math.max(startSec, Math.round(anchorSec - 14)));
-  const validPlayStart =
-    Number.isFinite(rawPlayStart) && rawPlayStart >= startSec && rawPlayStart <= maxAllowedPlayStart
-      ? Math.round(rawPlayStart)
-      : fallbackPlayStart;
-
-  const rawOutcome = Number(parsed.outcomeSec);
-  const minAllowedOutcome = Math.min(endSec, validPlayStart + 3);
-  const fallbackOutcome = Math.min(endSec, Math.max(minAllowedOutcome, Math.round(anchorSec)));
-  const validOutcome =
-    Number.isFinite(rawOutcome) && rawOutcome >= minAllowedOutcome && rawOutcome <= endSec
-      ? Math.round(rawOutcome)
-      : fallbackOutcome;
-
-  const courtCalibration = sanitizeCourtCalibration(
-    parsed.courtCalibration,
-    parsed.courtCalibration?.attackDirection || parsed.attackDirection
-  );
-  const keyBeatDetections = (Array.isArray(parsed.keyBeatDetections) ? parsed.keyBeatDetections : [])
-    .slice(0, 3)
-    .map(b => {
-      const ts = Math.max(startSec, Math.min(endSec, Math.round(Number(b?.timestampSec ?? validPlayStart))));
-      const detections = sanitizeDetectedPins(b?.detections);
-      if (!detections.length) return null;
-      return {
-        timestampSec: ts,
-        beatLabel: String(b?.beatLabel || "Beat").slice(0, 32),
-        detections
-      };
-    })
-    .filter(Boolean);
+  let actions;
+  if (useProjected && projection.derivedActions.length > 0) {
+    const derivedBallCount = projection.derivedActions.filter(
+      (a) => a.type === "pass" || a.type === "shot"
+    ).length;
+    if (parsedActions.length === 0) {
+      actions = projection.derivedActions;
+    } else if (parsedActions.length < derivedBallCount) {
+      const seenKeys = new Set(
+        parsedActions.map((a) => `${a.type}:${a.fromId || ""}:${a.toId || ""}`)
+      );
+      const extras = projection.derivedActions.filter(
+        (a) => !seenKeys.has(`${a.type}:${a.fromId || ""}:${a.toId || ""}`)
+      );
+      const maxBeat = parsedActions.reduce((m, a) => Math.max(m, Number(a.beat) || 1), 0);
+      actions = [
+        ...parsedActions,
+        ...extras.map((a, idx) => ({
+          ...a,
+          beat: maxBeat + idx + 1
+        }))
+      ];
+    } else {
+      actions = parsedActions;
+    }
+  } else {
+    actions =
+      parsedActions.length > 0
+        ? parsedActions
+        : synthesizeActionsFromPlayMeta(
+            {
+              outcome: parsed.verifiedOutcome,
+              callout: parsed.verifiedCallout,
+              formation: parsed.verifiedFormation
+            },
+            geo
+          );
+  }
 
   return {
     ...(parsed.quarter ? { quarter: normalizeQuarterLabel(parsed.quarter, validPlayStart, Number(video.durationSec) || 0, { trustedSegment: true }) } : {}),
@@ -1736,8 +2597,9 @@ Return STRICT JSON (no markdown fences):
     actions,
     ...(courtCalibration ? { courtCalibration } : {}),
     ...(keyBeatDetections.length ? { keyBeatDetections } : {}),
+    projectionSource,
     hdVerified: true,
-    extractionVersion: 2,
+    extractionVersion: 3,
     modelUsed: res.resolvedModel || targetModel
   };
 }
@@ -2116,12 +2978,310 @@ function simulatePlayToBeat(normPlay, targetBeat) {
   return { offense: off, defense: def, ballHolder };
 }
 
+const VALID_SKETCH_SHAPE_HINTS = new Set([
+  "circle-o",
+  "x-mark",
+  "dot",
+  "ball",
+  "line-motion",
+  "curved-motion"
+]);
+
+const WATER_POLO_ZONE_CENTERS = [
+  { num: "1", x: 15, y: 20 },
+  { num: "2", x: 28, y: 39 },
+  { num: "3", x: 50, y: 44 },
+  { num: "4", x: 72, y: 39 },
+  { num: "5", x: 85, y: 20 },
+  { num: "6", x: 50, y: 17 }
+];
+
+function isDefenseStrokeColor(color = "") {
+  const c = String(color || "").toLowerCase();
+  return /ef4444|ff5d5d|e11d2e|dc2626|f87171|f97316|b91c1c|991b1b|red|crimson|coral/.test(c);
+}
+
 function describeStrokeIntent(color = "") {
   const c = String(color || "").toLowerCase();
   if (/facc15|ffd43b|ffc400|f59e0b|yellow|gold/.test(c)) return "ball pass or shot";
-  if (/ef4444|ff5d5d|e11d2e|dc2626|red/.test(c)) return "defensive rotation or block";
+  if (isDefenseStrokeColor(c)) return "defensive rotation or block";
   if (/22d3ee|38bdf8|38d6f5|00d4ff|0077c8|cyan|blue/.test(c)) return "player swim or drive";
   return "tactical movement or read";
+}
+
+function computePolylineMetrics(pts = []) {
+  if (!pts.length) {
+    return {
+      minX: 50, maxX: 50, minY: 34, maxY: 34,
+      bboxW: 0, bboxH: 0, diag: 0, totalLen: 0, straightDist: 0,
+      centroid: { x: 50, y: 34 },
+      startPt: { x: 50, y: 34 },
+      endPt: { x: 50, y: 34 },
+      maxPerpDist: 0
+    };
+  }
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  let sumX = 0, sumY = 0, totalLen = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    sumX += p.x;
+    sumY += p.y;
+    if (i > 0) totalLen += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+  }
+  const bboxW = maxX - minX;
+  const bboxH = maxY - minY;
+  const diag = Math.hypot(bboxW, bboxH);
+  const startPt = pts[0];
+  const endPt = pts[pts.length - 1];
+  const straightDist = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y);
+  const centroid = {
+    x: clampCoordX(sumX / pts.length, startPt.x),
+    y: clampCoordY(sumY / pts.length, startPt.y)
+  };
+
+  let maxPerpDist = 0;
+  if (pts.length >= 3) {
+    const dx = endPt.x - startPt.x;
+    const dy = endPt.y - startPt.y;
+    const segLen = Math.hypot(dx, dy);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i];
+      const d = segLen > 0.001
+        ? Math.abs((p.x - startPt.x) * dy - (p.y - startPt.y) * dx) / segLen
+        : Math.hypot(p.x - startPt.x, p.y - startPt.y);
+      if (d > maxPerpDist) maxPerpDist = d;
+    }
+  }
+
+  return {
+    minX, maxX, minY, maxY, bboxW, bboxH, diag,
+    totalLen, straightDist, centroid, startPt, endPt, maxPerpDist
+  };
+}
+
+function inferSketchShapeHint(pts, metrics = computePolylineMetrics(pts)) {
+  if (pts.length <= 1) return "dot";
+  const { bboxW, bboxH, diag, totalLen, straightDist, startPt, endPt, maxPerpDist } = metrics;
+
+  if (diag < 2.2 && totalLen < 4.5) return "dot";
+
+  // Closed loop / oval detection for hand-drawn offensive "O" markers
+  const maxDim = Math.max(bboxW, bboxH);
+  const minDim = Math.min(bboxW, bboxH);
+  if (
+    pts.length >= 5 &&
+    diag >= 2.0 &&
+    maxDim <= 20 &&
+    minDim >= 1.2 &&
+    minDim / Math.max(maxDim, 0.001) >= 0.35 &&
+    straightDist <= Math.max(3.0, diag * 0.45) &&
+    totalLen >= diag * 1.65
+  ) {
+    // Reject straight out-and-back lines by verifying points curve onto both sides of the diameter
+    let farPt = startPt;
+    let farDist = 0;
+    for (const p of pts) {
+      const d = Math.hypot(p.x - startPt.x, p.y - startPt.y);
+      if (d > farDist) { farDist = d; farPt = p; }
+    }
+    if (farDist >= diag * 0.45) {
+      const ax = farPt.x - startPt.x;
+      const ay = farPt.y - startPt.y;
+      let maxPos = 0, minNeg = 0;
+      for (const p of pts) {
+        const signedPerp = ((p.x - startPt.x) * ay - (p.y - startPt.y) * ax) / farDist;
+        if (signedPerp > maxPos) maxPos = signedPerp;
+        if (signedPerp < minNeg) minNeg = signedPerp;
+      }
+      if (maxPos >= farDist * 0.18 && Math.abs(minNeg) >= farDist * 0.18) {
+        return "circle-o";
+      }
+    }
+  }
+
+  // Curved vs straight motion stroke
+  if (
+    pts.length >= 3 &&
+    (maxPerpDist >= 2.0 ||
+      (straightDist > 1.5 && totalLen / straightDist >= 1.12) ||
+      (straightDist <= 1.5 && totalLen >= 4.0))
+  ) {
+    return "curved-motion";
+  }
+
+  return "line-motion";
+}
+
+function detectIntersectingSlashPair(s1, s2) {
+  if (!s1 || !s2) return null;
+  if (s1.shapeHint !== "line-motion" || s2.shapeHint !== "line-motion") return null;
+
+  const isShortStraightSlash = (s) =>
+    s.metrics.totalLen >= 1.8 &&
+    s.metrics.totalLen <= 15 &&
+    Math.max(s.metrics.bboxW, s.metrics.bboxH) <= 13 &&
+    s.metrics.straightDist / Math.max(s.metrics.totalLen, 0.001) >= 0.78;
+
+  if (!isShortStraightSlash(s1) || !isShortStraightSlash(s2)) return null;
+  if (isDefenseStrokeColor(s1.color) !== isDefenseStrokeColor(s2.color)) return null;
+
+  const A = s1.metrics.startPt;
+  const B = s1.metrics.endPt;
+  const C = s2.metrics.startPt;
+  const D = s2.metrics.endPt;
+  const abx = B.x - A.x, aby = B.y - A.y;
+  const cdx = D.x - C.x, cdy = D.y - C.y;
+  const len1 = Math.hypot(abx, aby);
+  const len2 = Math.hypot(cdx, cdy);
+  if (len1 < 1.5 || len2 < 1.5) return null;
+
+  const denom = abx * cdy - aby * cdx;
+  const sinAngle = Math.abs(denom) / (len1 * len2);
+  if (sinAngle < 0.38) return null;
+
+  const t = ((C.x - A.x) * cdy - (C.y - A.y) * cdx) / denom;
+  const u = ((C.x - A.x) * aby - (C.y - A.y) * abx) / denom;
+
+  if (t >= 0.05 && t <= 0.95 && u >= 0.05 && u <= 0.95) {
+    return {
+      x: clampCoordX(A.x + t * abx, s1.metrics.centroid.x),
+      y: clampCoordY(A.y + t * aby, s1.metrics.centroid.y)
+    };
+  }
+
+  const mid1 = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+  const mid2 = { x: (C.x + D.x) / 2, y: (C.y + D.y) / 2 };
+  if (
+    t >= -0.15 && t <= 1.15 &&
+    u >= -0.15 && u <= 1.15 &&
+    Math.hypot(mid1.x - mid2.x, mid1.y - mid2.y) <= 4.0
+  ) {
+    return {
+      x: clampCoordX((mid1.x + mid2.x) / 2, mid1.x),
+      y: clampCoordY((mid1.y + mid2.y) / 2, mid1.y)
+    };
+  }
+  return null;
+}
+
+/**
+ * Assigns canonical water polo cap numbers (1..6 or GK) by spatial pool zone,
+ * deduplicating against already-used cap numbers and matching defenders to nearby offensive caps.
+ */
+export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O", offenseCaps = [] } = {}) {
+  const cx = clampCoordX(x, 50);
+  const cy = clampCoordY(y, 34);
+
+  if (team === "X") {
+    if (cy <= 12 && cx >= 38 && cx <= 62 && !used.has("GK")) {
+      used.add("GK");
+      return "GK";
+    }
+    let bestMatch = null;
+    let bestDist = 14.0001;
+    for (const oc of offenseCaps) {
+      const ocNum = String(oc.num || String(oc.id || "").replace(/^O/i, "")).trim();
+      if (!ocNum || used.has(ocNum)) continue;
+      const d = Math.hypot(oc.x - cx, oc.y - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestMatch = ocNum;
+      }
+    }
+    if (bestMatch) {
+      used.add(bestMatch);
+      return bestMatch;
+    }
+  }
+
+  let preferred = null;
+  if (cy <= 25 && cx >= 34 && cx <= 66) preferred = "6";
+  else if (cx < 34 && cy <= 32) preferred = "1";
+  else if (cx < 40 && cy > 32) preferred = "2";
+  else if (cx >= 38 && cx <= 62 && cy > 25) preferred = "3";
+  else if (cx > 60 && cy > 32) preferred = "4";
+  else if (cx > 66 && cy <= 32) preferred = "5";
+
+  if (preferred && !used.has(preferred)) {
+    used.add(preferred);
+    return preferred;
+  }
+
+  const ranked = WATER_POLO_ZONE_CENTERS
+    .filter(z => !used.has(z.num))
+    .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+
+  if (ranked.length > 0) {
+    used.add(ranked[0].num);
+    return ranked[0].num;
+  }
+
+  for (let n = 7; n <= 12; n++) {
+    const key = String(n);
+    if (!used.has(key)) {
+      used.add(key);
+      return key;
+    }
+  }
+  return "1";
+}
+
+function isArrowheadTickForMotion(cur, prevMotion, lastInteractionEndedAtMs, prevEndCap, findNearestCapFn) {
+  if (!cur || !prevMotion) return false;
+  if (cur.shapeHint === "circle-o" || cur.shapeHint === "x-mark" || cur.shapeHint === "ball") return false;
+  if (cur.metrics.totalLen > 10) return false;
+  if (cur.hasExplicitColor && isDefenseStrokeColor(cur.color) !== isDefenseStrokeColor(prevMotion.color)) {
+    return false;
+  }
+
+  const prevEnd = prevMotion.metrics.endPt;
+  const startDist = Math.hypot(cur.metrics.startPt.x - prevEnd.x, cur.metrics.startPt.y - prevEnd.y);
+  const endDist = Math.hypot(cur.metrics.endPt.x - prevEnd.x, cur.metrics.endPt.y - prevEnd.y);
+  const minDistToTip = Math.min(startDist, endDist);
+  if (minDistToTip >= 7) return false;
+
+  // Check timing (< 1500ms from preceding motion / arrowhead interaction)
+  const gapFromMotion = cur.startedAtMs !== null && prevMotion.endedAtMs !== null
+    ? Math.max(0, cur.startedAtMs - prevMotion.endedAtMs)
+    : null;
+  const gapFromLast = cur.pauseBeforeMs !== null
+    ? cur.pauseBeforeMs
+    : (cur.startedAtMs !== null && lastInteractionEndedAtMs !== null
+        ? Math.max(0, cur.startedAtMs - lastInteractionEndedAtMs)
+        : null);
+  const effectiveGap = gapFromLast !== null ? gapFromLast : gapFromMotion;
+  if (effectiveGap !== null && effectiveGap >= 1500) return false;
+  if (gapFromMotion !== null && gapFromMotion >= 1800) return false;
+
+  // If timing is absent, only absorb compact tip barbs (never an 8-10u forward drive)
+  const maxDistFromTip = Math.max(startDist, endDist);
+  if (effectiveGap === null && (cur.metrics.totalLen > 6 || maxDistFromTip >= 7)) {
+    return false;
+  }
+
+  // Protect real short forward passes/shots to another cap or goal
+  const endGoal = cur.metrics.endPt.x >= 34 && cur.metrics.endPt.x <= 66 && cur.metrics.endPt.y <= 14;
+  const endCap = endGoal ? null : findNearestCapFn(cur.metrics.endPt, 9);
+  if ((endGoal || (endCap && endCap.id !== prevEndCap?.id)) && endDist >= 7.5) {
+    return false;
+  }
+
+  // Barbs either stay compact near tip or angle sideways/backward relative to parent arrow
+  const pPts = prevMotion.pts;
+  const pFrom = pPts.length >= 2 ? pPts[pPts.length - 2] : prevMotion.metrics.startPt;
+  const pvX = prevEnd.x - pFrom.x;
+  const pvY = prevEnd.y - pFrom.y;
+  const pLen = Math.hypot(pvX, pvY);
+  const cvX = cur.metrics.endPt.x - cur.metrics.startPt.x;
+  const cvY = cur.metrics.endPt.y - cur.metrics.startPt.y;
+  const cLen = Math.hypot(cvX, cvY);
+  const cosAngle = pLen > 0.1 && cLen > 0.1 ? (pvX * cvX + pvY * cvY) / (pLen * cLen) : 0;
+
+  return maxDistFromTip < 7.5 || cur.metrics.totalLen <= 5.5 || cosAngle <= 0.35;
 }
 
 function deriveIssuePinsFromSuggestions(suggestions, offense, defense, actions = []) {
@@ -2214,63 +3374,393 @@ export async function convertSketchImageToPlay({
   title = "Timeout Play",
   players = [],
   offense = [],
-  defense = []
+  defense = [],
+  blankCanvas = false
 }) {
   const key = resolveGeminiApiKey(apiKey);
   const cleanB64 = String(imageBase64 || "").replace(/^data:image\/\w+;base64,/, "").trim();
-  const cleanStrokes = (Array.isArray(strokes) ? strokes : [])
+
+  // 1. Normalize & chronologically sort strokes, preserving sequence telemetry additively
+  const rawNormalized = (Array.isArray(strokes) ? strokes : [])
     .map((st, idx) => {
       const rawPts = Array.isArray(st?.points) ? st.points : Array.isArray(st?.pts) ? st.pts : [];
       const pts = rawPts
         .filter(pt => pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y)))
         .map(pt => ({ x: clampCoordX(pt.x, 50), y: clampCoordY(pt.y, 34) }));
-      if (pts.length < 2) return null;
-      return { idx: idx + 1, color: String(st?.color || "#38D6F5"), pts };
+      if (pts.length === 0) return null;
+
+      const seq = Number.isFinite(Number(st?.seq)) ? Number(st.seq) : idx + 1;
+      let startedAtMs = Number.isFinite(Number(st?.startedAtMs)) ? Number(st.startedAtMs) : null;
+      let endedAtMs = Number.isFinite(Number(st?.endedAtMs)) ? Number(st.endedAtMs) : null;
+      let durationMs = Number.isFinite(Number(st?.durationMs)) ? Math.max(0, Number(st.durationMs)) : null;
+
+      if (durationMs === null && startedAtMs !== null && endedAtMs !== null) {
+        durationMs = Math.max(0, endedAtMs - startedAtMs);
+      } else if (endedAtMs === null && startedAtMs !== null && durationMs !== null) {
+        endedAtMs = startedAtMs + durationMs;
+      } else if (startedAtMs === null && endedAtMs !== null && durationMs !== null) {
+        startedAtMs = endedAtMs - durationMs;
+      }
+
+      const pauseBeforeMs = Number.isFinite(Number(st?.pauseBeforeMs))
+        ? Math.max(0, Number(st.pauseBeforeMs))
+        : null;
+
+      const metrics = computePolylineMetrics(pts);
+      const rawShape = typeof st?.shapeHint === "string" ? st.shapeHint.trim().toLowerCase() : "";
+      const shapeHint = VALID_SKETCH_SHAPE_HINTS.has(rawShape)
+        ? rawShape
+        : inferSketchShapeHint(pts, metrics);
+
+      const hasExplicitColor = Boolean(typeof st?.color === "string" && st.color.trim());
+      return {
+        _origIdx: idx,
+        seq,
+        startedAtMs,
+        endedAtMs,
+        durationMs,
+        pauseBeforeMs,
+        shapeHint,
+        hasExplicitColor,
+        color: String(st?.color || "#38D6F5"),
+        pts,
+        metrics,
+        role: null,
+        arrowheadTicks: []
+      };
     })
     .filter(Boolean);
+
+  rawNormalized.sort((a, b) => {
+    if (a.seq !== b.seq) return a.seq - b.seq;
+    const aStart = a.startedAtMs ?? Number.MAX_SAFE_INTEGER;
+    const bStart = b.startedAtMs ?? Number.MAX_SAFE_INTEGER;
+    if (aStart !== bStart) return aStart - bStart;
+    return a._origIdx - b._origIdx;
+  });
+
+  const cleanStrokes = rawNormalized.map((st, i) => {
+    if (st.pauseBeforeMs === null && i > 0) {
+      const prev = rawNormalized[i - 1];
+      if (st.startedAtMs !== null && prev.endedAtMs !== null) {
+        st.pauseBeforeMs = Math.max(0, st.startedAtMs - prev.endedAtMs);
+      }
+    }
+    return { ...st, idx: i + 1 };
+  });
 
   if (!cleanB64 && cleanStrokes.length === 0) {
     throw new Error("Draw at least one marker stroke on the pool before converting.");
   }
 
-  // Merge provided players/offense/defense, falling back to preset formation caps if blank
+  // 2. Merge provided players/offense/defense & evaluate blank-canvas extraction eligibility
   const normBase = normalizeCoachPlayForAI({ formation, title, players, offense, defense });
   const defaults = defaultCapsForFormation(formation);
-  const baseOffense = normBase.offense.length ? normBase.offense : defaults.offense;
-  const baseDefense = normBase.defense.length ? normBase.defense : defaults.defense;
-  const allCaps = [...baseOffense, ...baseDefense];
+  const hasExplicitPlayers =
+    normBase.offense.length > 0 ||
+    normBase.defense.length > 0 ||
+    (Array.isArray(players) && players.length > 0);
+  const isBlankMode = Boolean(blankCanvas) || !hasExplicitPlayers;
 
-  const findNearestCap = (pt, maxDist = 14) => {
+  const approxCaps = [
+    ...normBase.offense,
+    ...normBase.defense,
+    ...cleanStrokes
+      .filter(s => s.shapeHint === "circle-o" || s.shapeHint === "dot" || s.shapeHint === "x-mark")
+      .map((s, idx) => ({ id: `TMP${idx}`, x: s.metrics.centroid.x, y: s.metrics.centroid.y }))
+  ];
+  const findNearestApproxCap = (pt, maxDist = 14) => {
     let best = null;
     let bestD = maxDist;
-    for (const c of allCaps) {
+    for (const c of approxCaps) {
       const d = Math.hypot(c.x - pt.x, c.y - pt.y);
       if (d < bestD) { bestD = d; best = c; }
     }
     return best;
   };
 
-  const buildDeterministicFromStrokes = () => {
-    const detActions = cleanStrokes.map((st, idx) => {
-      const startPt = st.pts[0];
-      const endPt = st.pts[st.pts.length - 1];
-      const startCap = findNearestCap(startPt, 16) || baseOffense[0] || { id: "O1", x: startPt.x, y: startPt.y };
-      const endGoal = endPt.x >= 34 && endPt.x <= 66 && endPt.y <= 14;
-      const endCap = endGoal ? null : findNearestCap(endPt, 14);
-      const intent = describeStrokeIntent(st.color);
-      const isPassColor = intent.includes("pass");
-      const kind = endGoal && isPassColor ? "shot" : isPassColor ? "pass" : "move";
-      return {
-        id: `sk-${Date.now()}-${idx}`,
-        beat: idx + 1,
-        kind,
-        actorId: startCap.id,
-        toId: kind === "shot" ? "GOAL" : kind === "pass" && endCap && endCap.id !== startCap.id ? endCap.id : null,
-        passType: kind === "shot" ? "shot" : kind === "pass" ? "dry" : null,
-        points: st.pts
-      };
+  // 3. Absorb hand-drawn arrowhead ticks (< 7u from preceding motion end, <= 10u length, < 1500ms)
+  let lastMotionForTip = null;
+  let lastInteractionEndedAtMs = null;
+  let lastMotionEndCap = null;
+  for (let i = 0; i < cleanStrokes.length; i++) {
+    const cur = cleanStrokes[i];
+    if (
+      lastMotionForTip &&
+      !detectIntersectingSlashPair(lastMotionForTip, cur) &&
+      isArrowheadTickForMotion(cur, lastMotionForTip, lastInteractionEndedAtMs, lastMotionEndCap, findNearestApproxCap)
+    ) {
+      cur.role = "arrowhead-tick";
+      cur.absorbedIntoSeq = lastMotionForTip.seq;
+      lastMotionForTip.arrowheadTicks.push(cur);
+      lastInteractionEndedAtMs = cur.endedAtMs ?? lastInteractionEndedAtMs;
+      continue;
+    }
+
+    if (cur.shapeHint === "line-motion" || cur.shapeHint === "curved-motion") {
+      lastMotionForTip = cur;
+      lastInteractionEndedAtMs = cur.endedAtMs;
+      lastMotionEndCap = findNearestApproxCap(cur.metrics.endPt, 9);
+    } else {
+      lastMotionForTip = null;
+      lastInteractionEndedAtMs = cur.endedAtMs;
+      lastMotionEndCap = null;
+    }
+  }
+
+  // 4. Detect intersecting short slash pairs -> x-mark defense caps when extracting players
+  if (isBlankMode) {
+    for (let i = 0; i < cleanStrokes.length; i++) {
+      const s1 = cleanStrokes[i];
+      if (s1.role !== null || s1.shapeHint !== "line-motion") continue;
+      for (let j = i + 1; j < cleanStrokes.length; j++) {
+        const s2 = cleanStrokes[j];
+        if (s2.role !== null || s2.shapeHint !== "line-motion") continue;
+        const hit = detectIntersectingSlashPair(s1, s2);
+        if (hit) {
+          s1.role = "defense-cap";
+          s1.capCenter = hit;
+          s1.pairedSeq = s2.seq;
+          s2.role = "slash-pair-tail";
+          s2.pairedIntoSeq = s1.seq;
+          break;
+        }
+      }
+    }
+  }
+
+  // 5. Partition setup player shapes (O / X) vs motion strokes
+  const firstMotionIdx = cleanStrokes.findIndex(
+    s => s.role === null && (s.shapeHint === "line-motion" || s.shapeHint === "curved-motion")
+  );
+  const rawOffCandidates = [];
+  const rawDefCandidates = [];
+  const motionStrokes = [];
+
+  for (let i = 0; i < cleanStrokes.length; i++) {
+    const st = cleanStrokes[i];
+    if (st.role === "arrowhead-tick" || st.role === "slash-pair-tail") continue;
+    if (st.role === "defense-cap") {
+      rawDefCandidates.push({ stroke: st, center: st.capCenter });
+      continue;
+    }
+    if (st.shapeHint === "x-mark") {
+      if (isBlankMode) {
+        st.role = "defense-cap";
+        st.capCenter = st.metrics.centroid;
+        rawDefCandidates.push({ stroke: st, center: st.metrics.centroid });
+      } else {
+        st.role = "marker";
+      }
+      continue;
+    }
+    if (st.shapeHint === "ball") {
+      st.role = "ball-marker";
+      st.capCenter = st.metrics.centroid;
+      continue;
+    }
+    if (st.shapeHint === "circle-o" || st.shapeHint === "dot") {
+      const offenseEligible = !isDefenseStrokeColor(st.color) || firstMotionIdx === -1 || i < firstMotionIdx;
+      if (isBlankMode && offenseEligible) {
+        st.role = "offense-cap";
+        st.capCenter = st.metrics.centroid;
+        rawOffCandidates.push({ stroke: st, center: st.metrics.centroid });
+      } else {
+        st.role = "marker";
+      }
+      continue;
+    }
+    motionStrokes.push(st);
+  }
+
+  // 6. Spatial water polo cap numbering for extracted O / X shapes
+  const usedOffNums = new Set(
+    normBase.offense.map(p => String(p.num || String(p.id || "").replace(/^O/i, "")).trim()).filter(Boolean)
+  );
+  const usedDefNums = new Set(
+    normBase.defense.map(p => String(p.num || p.id || "").replace(/^X/i, "").trim()).filter(Boolean)
+  );
+
+  const extractedOffense = rawOffCandidates.slice(0, 7).map(({ stroke, center }) => {
+    const num = assignWaterPoloNumberByZone(center.x, center.y, usedOffNums, { team: "O" });
+    const cap = { id: `O${num}`, num: String(num), x: center.x, y: center.y };
+    stroke.extractedCapId = cap.id;
+    return cap;
+  });
+
+  const offensePoolForDefMatch = [...normBase.offense, ...extractedOffense];
+  const extractedDefense = rawDefCandidates.slice(0, 7).map(({ stroke, center }) => {
+    const num = assignWaterPoloNumberByZone(center.x, center.y, usedDefNums, {
+      team: "X",
+      offenseCaps: offensePoolForDefMatch
     });
-    const firstBall = detActions.find(a => a.kind === "pass" || a.kind === "shot")?.actorId || baseOffense[0]?.id || "O1";
+    const cap = num === "GK"
+      ? { id: "GK", num: "GK", x: center.x, y: center.y }
+      : { id: `X${num}`, num: `X${num}`, x: center.x, y: center.y };
+    stroke.extractedCapId = cap.id;
+    return cap;
+  });
+
+  let baseOffense;
+  let baseDefense;
+  if (blankCanvas) {
+    baseOffense = [...normBase.offense, ...extractedOffense];
+    baseDefense = [...normBase.defense, ...extractedDefense];
+  } else if (hasExplicitPlayers) {
+    baseOffense = normBase.offense.length ? normBase.offense : defaults.offense;
+    baseDefense = normBase.defense.length ? normBase.defense : defaults.defense;
+  } else if (extractedOffense.length > 0 || extractedDefense.length > 0) {
+    baseOffense = extractedOffense;
+    baseDefense = extractedDefense;
+  } else {
+    baseOffense = defaults.offense;
+    baseDefense = defaults.defense;
+  }
+
+  // Resolve any starting "ball" marker stroke to the nearest offensive cap
+  let explicitBallHolderId = null;
+  for (const st of cleanStrokes) {
+    if (st.role !== "ball-marker") continue;
+    let bestCap = null;
+    let bestDist = Infinity;
+    for (const oc of baseOffense) {
+      const d = Math.hypot(oc.x - st.capCenter.x, oc.y - st.capCenter.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestCap = oc;
+      }
+    }
+    st.ballHolderCapId = bestCap?.id || null;
+    if (!explicitBallHolderId && st.ballHolderCapId) {
+      explicitBallHolderId = st.ballHolderCapId;
+    }
+  }
+
+  // 7. Chronological Multi-Beat Grouping & Action Resolution against live cap positions
+  const liveCaps = new Map([...baseOffense, ...baseDefense].map(c => [c.id, { ...c }]));
+  const findNearestLiveCap = (pt, maxDist = 14, preferDefense = null) => {
+    const searchPool = (pool) => {
+      let best = null;
+      let bestD = maxDist;
+      for (const c of pool) {
+        const d = Math.hypot(c.x - pt.x, c.y - pt.y);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return best;
+    };
+    const allLive = Array.from(liveCaps.values());
+    if (preferDefense === true) {
+      const defHit = searchPool(allLive.filter(c => /^[XD]|^GK$/i.test(c.id)));
+      if (defHit) return defHit;
+    } else if (preferDefense === false) {
+      const offHit = searchPool(allLive.filter(c => /^O/i.test(c.id)));
+      if (offHit) return offHit;
+    }
+    return searchPool(allLive);
+  };
+
+  let currentBeat = 1;
+  const actorsInBeat = new Set();
+  const receiversInBeat = new Set();
+  let prevMotion = null;
+  const resolvedActions = [];
+
+  for (let mIdx = 0; mIdx < motionStrokes.length; mIdx++) {
+    const st = motionStrokes[mIdx];
+    const startPt = st.metrics.startPt;
+    const endPt = st.metrics.endPt;
+    const defColor = isDefenseStrokeColor(st.color);
+    const startCap = findNearestLiveCap(startPt, 16, defColor);
+    const actorId = startCap?.id || (defColor ? (baseDefense[0]?.id || "X1") : (baseOffense[0]?.id || "O1"));
+    const endGoal = endPt.x >= 34 && endPt.x <= 66 && endPt.y <= 14;
+    const endCap = endGoal ? null : findNearestLiveCap(endPt, 14, null);
+    const intent = describeStrokeIntent(st.color);
+    const isPassColor = intent.includes("pass");
+    const kind = endGoal && isPassColor ? "shot" : isPassColor ? "pass" : "move";
+    const toId = kind === "shot" ? "GOAL" : kind === "pass" && endCap && endCap.id !== actorId ? endCap.id : null;
+    const passType = kind === "shot" ? "shot" : kind === "pass" ? (st.shapeHint === "curved-motion" ? "lob" : "dry") : null;
+
+    let beatTransition = "START";
+    if (mIdx > 0 && prevMotion) {
+      const gapFromPrevMotionEnd =
+        st.startedAtMs !== null && prevMotion.lastInteractionEndedAtMs !== null
+          ? Math.max(0, st.startedAtMs - prevMotion.lastInteractionEndedAtMs)
+          : null;
+      const effectivePauseMs =
+        st.pauseBeforeMs !== null && gapFromPrevMotionEnd !== null
+          ? Math.max(st.pauseBeforeMs, gapFromPrevMotionEnd)
+          : st.pauseBeforeMs !== null
+            ? st.pauseBeforeMs
+            : gapFromPrevMotionEnd;
+      const hasTiming = effectivePauseMs !== null;
+      const prevEndDist = Math.hypot(startPt.x - prevMotion.endPt.x, startPt.y - prevMotion.endPt.y);
+      const isSameActor = Boolean(actorId && actorsInBeat.has(actorId));
+      const isPassReceiver = Boolean(actorId && receiversInBeat.has(actorId));
+      const startsNearPrevEnd =
+        prevEndDist <= 8 || (prevEndDist <= 12 && (isPassReceiver || isSameActor || !startCap));
+
+      const shouldAdvance =
+        !hasTiming ||
+        effectivePauseMs >= 650 ||
+        startsNearPrevEnd ||
+        isSameActor ||
+        isPassReceiver;
+
+      if (shouldAdvance) {
+        currentBeat += 1;
+        actorsInBeat.clear();
+        receiversInBeat.clear();
+        beatTransition = "NEW";
+      } else {
+        beatTransition = "SAME";
+      }
+    }
+
+    st.computedBeat = currentBeat;
+    st.beatTransition = beatTransition;
+    st.computedActorId = actorId;
+    st.computedStartCapId = startCap?.id || null;
+    st.computedEndCapId = endCap?.id || null;
+    st.computedEndGoal = endGoal;
+    st.computedKind = kind;
+    st.computedToId = toId;
+
+    resolvedActions.push({
+      id: `sk-${Date.now()}-${mIdx}`,
+      beat: currentBeat,
+      kind,
+      actorId,
+      toId,
+      passType,
+      points: st.pts
+    });
+
+    actorsInBeat.add(actorId);
+    if (kind === "pass" && toId && toId !== "GOAL") {
+      receiversInBeat.add(toId);
+    }
+    if (kind === "move" && startCap) {
+      liveCaps.set(startCap.id, { ...startCap, x: endPt.x, y: endPt.y });
+    }
+
+    const lastTick = st.arrowheadTicks?.length ? st.arrowheadTicks[st.arrowheadTicks.length - 1] : null;
+    prevMotion = {
+      ...st,
+      actorId,
+      toId,
+      kind,
+      endPt,
+      beat: currentBeat,
+      lastInteractionEndedAtMs: lastTick?.endedAtMs ?? st.endedAtMs
+    };
+  }
+
+  const buildDeterministicFromStrokes = () => {
+    const firstBall =
+      explicitBallHolderId ||
+      resolvedActions.find(a => a.kind === "pass" || a.kind === "shot")?.actorId ||
+      baseOffense[0]?.id ||
+      "O1";
     return {
       aiMode: "stroke-geometry",
       title: sanitizeCoachingText(title || `Timeout Play (${formation})`),
@@ -2281,7 +3771,7 @@ export async function convertSketchImageToPlay({
       initialBallHolder: firstBall,
       offense: baseOffense,
       defense: baseDefense,
-      actions: detActions,
+      actions: resolvedActions,
       coachingNote: "Converted marker paths directly onto the board. Scrub steps to verify timing and pass types.",
       branchingReads: []
     };
@@ -2292,33 +3782,64 @@ export async function convertSketchImageToPlay({
     throw new Error("Tactical AI service is not configured for image-only sketches.");
   }
 
+  const timedStarts = cleanStrokes.map(s => s.startedAtMs).filter(v => v !== null);
+  const t0Ms = timedStarts.length ? Math.min(...timedStarts) : null;
+
   const strokeDescriptions = cleanStrokes.map(st => {
-    const startPt = st.pts[0];
-    const endPt = st.pts[st.pts.length - 1];
-    const startCap = findNearestCap(startPt);
-    const endGoal = endPt.x >= 34 && endPt.x <= 66 && endPt.y <= 14;
-    const endCap = endGoal ? null : findNearestCap(endPt);
+    const tStr = st.startedAtMs !== null && t0Ms !== null
+      ? `t=+${((st.startedAtMs - t0Ms) / 1000).toFixed(1)}s`
+      : `seq=${st.seq}`;
+    const pauseStr = st.pauseBeforeMs !== null ? `, pause=+${(st.pauseBeforeMs / 1000).toFixed(2)}s` : "";
+
+    if (st.role === "offense-cap") {
+      return `Seq ${st.seq} [${tStr}${pauseStr}, shape=${st.shapeHint}, color=${st.color}] -> EXTRACTED OFFENSE CAP ${st.extractedCapId} at (${st.capCenter.x}, ${st.capCenter.y})`;
+    }
+    if (st.role === "defense-cap") {
+      return `Seq ${st.seq} [${tStr}${pauseStr}, shape=x-mark, color=${st.color}] -> EXTRACTED DEFENSE CAP ${st.extractedCapId} at (${st.capCenter.x}, ${st.capCenter.y})`;
+    }
+    if (st.role === "slash-pair-tail") {
+      return `Seq ${st.seq} [${tStr}, shape=x-mark-slash-2, pairedInto=Seq ${st.pairedIntoSeq}]`;
+    }
+    if (st.role === "arrowhead-tick") {
+      return `Seq ${st.seq} [${tStr}, shape=arrowhead-tick, absorbedInto=Seq ${st.absorbedIntoSeq}]`;
+    }
+    if (st.role === "ball-marker") {
+      return `Seq ${st.seq} [${tStr}${pauseStr}, shape=ball, color=${st.color}] -> initialBallHolder near ${st.ballHolderCapId || "O1"} at (${st.capCenter.x}, ${st.capCenter.y})`;
+    }
+    if (st.role === "marker") {
+      return `Seq ${st.seq} [${tStr}${pauseStr}, shape=${st.shapeHint}, color=${st.color}, role=annotation-marker] at (${st.metrics.centroid.x}, ${st.metrics.centroid.y})`;
+    }
+
+    const startPt = st.metrics.startPt;
+    const endPt = st.metrics.endPt;
+    const beatTag = st.beatTransition === "SAME"
+      ? ` -> SAME BEAT ${st.computedBeat}`
+      : ` -> ${st.beatTransition === "NEW" ? "NEW " : ""}BEAT ${st.computedBeat}`;
     const sampleStep = Math.max(1, Math.floor((st.pts.length - 1) / 4));
     const sampled = st.pts.filter((_, i) => i === 0 || i === st.pts.length - 1 || i % sampleStep === 0).slice(0, 6);
-    return `Stroke ${st.idx} (color=${st.color}, likely=${describeStrokeIntent(st.color)}): start (${startPt.x}, ${startPt.y})${startCap ? ` near ${startCap.id}` : ""} -> end (${endPt.x}, ${endPt.y})${endGoal ? " AT GOAL" : endCap ? ` near ${endCap.id}` : ""}; waypoints=${JSON.stringify(sampled)}`;
+    const tickNote = st.arrowheadTicks?.length ? `, arrowheadBarbs=${st.arrowheadTicks.length}` : "";
+    return `Seq ${st.seq} [${tStr}${pauseStr}${beatTag}, shape=${st.shapeHint}, color=${st.color}, likely=${describeStrokeIntent(st.color)}${tickNote}]: start (${startPt.x}, ${startPt.y})${st.computedStartCapId ? ` near ${st.computedStartCapId}` : ""} -> end (${endPt.x}, ${endPt.y})${st.computedEndGoal ? " AT GOAL" : st.computedEndCapId ? ` near ${st.computedEndCapId}` : ""}; waypoints=${JSON.stringify(sampled)}`;
   });
 
   const prompt = `
 You are an Olympic water polo coach & tactical animator.
-Convert this coach's timeout sketch (formation: ${formation}, title: "${title}") into a clean, multi-step animated play on our 2D pool coordinate system (x: 0..100 left-to-right, y: 0..68 top-to-bottom, goal center at x=50, y=6.5, 2m line at y=15.5, 5m line at y=34, 6m line at y=40).
+Convert this coach's timeout sketch (formation: ${formation}, title: "${title}", canvasMode: ${blankCanvas ? "BLANK_CANVAS" : "BOARD"}) into a clean, multi-step animated play on our 2D pool coordinate system (x: 0..100 left-to-right, y: 0..68 top-to-bottom, goal center at x=50, y=6.5, 2m line at y=15.5, 5m line at y=34, 6m line at y=40).
 
 Current caps on board:
 Offense: ${JSON.stringify(baseOffense)}
 Defense: ${JSON.stringify(baseDefense)}
 
-${strokeDescriptions.length ? `Drawn marker polylines in drawing order:\n${strokeDescriptions.join("\n")}\n` : ""}
-Color & stroke rules:
+${strokeDescriptions.length ? `Chronological pen-lift stroke sequence breakdown:\n${strokeDescriptions.join("\n")}\n` : ""}
+Color, pen-lift timing & stroke rules:
 - Cyan/blue strokes = player swim/drive paths ("move")
 - Yellow/gold strokes = ball passes ("pass" with dry/wet/skip/lob) or shots onto goal ("shot", toId="GOAL")
 - Red strokes = defensive shifts/rotations/blocks ("move")
 - White/dark strokes = infer move, pass, or shot from nearest starting cap and ending target/goal.
-- Keep existing cap IDs (O1..O7, X1..X6) consistent between offense/defense and actions.
-- Group simultaneous actions on the same beat (1..N) and sequential actions on subsequent beats.
+- Honor the chronological pen-lift BEAT grouping above: pauses >= 650ms or sequential chains advance to a NEW beat, while rapid strokes (< 650ms) from a different actor stay simultaneous in the SAME beat.
+- Preserve curved-motion paths with smooth intermediate waypoints (do not flatten curved drives/lobs into 2 points).
+- Ignore absorbed arrowhead-tick strokes (they only mark arrow direction).
+- If a shape=ball marker is listed, set initialBallHolder to that nearby offensive cap.
+${isBlankMode ? "- BLANK CANVAS MODE: Honor the hand-drawn O (circle-o/dot) offense markers and X (x-mark / crossing slash pair) defense markers extracted above as the exact starting caps; do NOT invent extra preset formation caps." : "- Keep existing cap IDs (O1..O7, X1..X6, GK) consistent between offense/defense and actions."}
 
 Return STRICT JSON (no markdown fences):
 {
@@ -2405,7 +3926,7 @@ Return STRICT JSON (no markdown fences):
       category: String(parsed?.category || "half-court"),
       formation: String(parsed?.formation || formation),
       shotClock: Math.max(4, Math.min(30, Math.round(Number(parsed?.shotClock) || 18))),
-      initialBallHolder: String(parsed?.initialBallHolder || outOff[0]?.id || "O1"),
+      initialBallHolder: String(parsed?.initialBallHolder || explicitBallHolderId || outOff[0]?.id || "O1"),
       offense: outOff,
       defense: outDef,
       actions,
@@ -3307,38 +4828,6 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
       ? parsed.branchingReads.map(sanitizeCoachingText).filter(Boolean)
       : []
   };
-}
-
-function isValidCourtQuad(c) {
-  if (!c) return false;
-  const pts = [c.goalSideLeft, c.goalSideRight, c.sixRight, c.sixLeft];
-  if (pts.some((p) => !p || !Number.isFinite(p.u) || !Number.isFinite(p.v))) return false;
-  if (pts.some((p) => p.u < 0.02 || p.u > 0.98 || p.v < 0.05 || p.v > 0.92)) return false;
-
-  // Strictly convex polygon [goalSideLeft, goalSideRight, sixRight, sixLeft]
-  let sign = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % 4];
-    const d = pts[(i + 2) % 4];
-    const cross = (b.u - a.u) * (d.v - b.v) - (b.v - a.v) * (d.u - b.u);
-    if (Math.abs(cross) < 1e-4) return false;
-    const s = cross > 0 ? 1 : -1;
-    if (sign === 0) sign = s;
-    else if (s !== sign) return false;
-  }
-
-  const goalSpan = Math.hypot(c.goalSideRight.u - c.goalSideLeft.u, c.goalSideRight.v - c.goalSideLeft.v);
-  const sixSpan = Math.hypot(c.sixRight.u - c.sixLeft.u, c.sixRight.v - c.sixLeft.v);
-  if (goalSpan < 0.14 || sixSpan < 0.18) return false;
-
-  let area = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % 4];
-    area += a.u * b.v - b.u * a.v;
-  }
-  return Math.abs(area) * 0.5 >= 0.06;
 }
 
 function parseFrameDetectionJson(rawText = "") {
