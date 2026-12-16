@@ -74,6 +74,8 @@ import {
   loadVoiceNoteByTarget,
   loadVoiceNotesMap,
   migrateKvToFirestore,
+  normalizeSplitNameFields,
+  persistTeamUpdate,
   pickTargetTeamId,
   recordUserAttempt,
   resetUserProgress,
@@ -1734,7 +1736,7 @@ export default {
     if (p === "/api/auth/onboard" && request.method === "POST") {
       const body = await readJson(request);
       const role = body.role === "coach" ? "coach" : "player";
-      const name = String(body.name || "").trim();
+      const { firstName, lastName, name } = normalizeSplitNameFields(body);
       if (!name) return jsonRes({ error: "Please enter your name." }, 400);
       const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
       const curUser = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
@@ -1751,7 +1753,7 @@ export default {
         if (inviteCode && !VALID_COACH_CODES.has(inviteCode)) {
           return jsonRes({ error: `Invalid Coach Beta Code ("${inviteCode}"). Use GWP-COACH-2026 during beta.` }, 403);
         }
-        const teamName = String(body.teamName || `${name.split(" ")[0]}'s Squad`).trim();
+        const teamName = String(body.teamName || `${(firstName || name.split(" ")[0])}'s Squad`).trim();
         const club = String(body.club || "goWaterPolo Club").trim();
         const level = String(body.ageGroup || body.level || "14U / Club").trim();
         const joinCode = makeJoinCode(teamName);
@@ -1770,29 +1772,34 @@ export default {
         };
         teams.unshift(team);
         const nextTeamIds = Array.from(new Set([...(curUser.teamIds || []), team.id]));
-        await Promise.all([
-          saveTeamToFirestore(team, fbCfg),
+        const coachUpdates = {
+          name,
+          firstName,
+          lastName,
+          role: actor.isAdmin ? "admin" : "coach",
+          club,
+          joinCode,
+          activeTeamId: team.id,
+          teamIds: nextTeamIds
+        };
+        const [, userUpsertRes] = await Promise.all([
+          persistTeamUpdate(env, fbCfg, kv, team, teams),
           upsertUserInFirestore(
             actor.uid,
-            {
-              name,
-              role: actor.isAdmin ? "admin" : "coach",
-              club,
-              joinCode,
-              activeTeamId: team.id,
-              teamIds: nextTeamIds
-            },
+            coachUpdates,
             fbCfg,
             "",
-            { mergeFields: ["name", "role", "club", "joinCode", "activeTeamId", "teamIds"] }
+            { mergeFields: ["name", "firstName", "lastName", "role", "club", "joinCode", "activeTeamId", "teamIds"] }
           )
         ]);
-        invalidateCache("teams:all");
+        if (!userUpsertRes?.synced) {
+          await kvPut(env, `user:${actor.uid}`, { ...curUser, ...coachUpdates, uid: actor.uid });
+        }
         invalidateCache(`user:${actor.uid}`);
         return jsonRes({
           ok: true,
           role: "coach",
-          profile: { name, role: "coach", club, teamId: team.id, teamName: team.name, joinCode },
+          profile: { name, firstName, lastName, role: "coach", club, teamId: team.id, teamName: team.name, joinCode },
           team,
           shareUrl: `https://iq.gowaterpolo.com/?join=${encodeURIComponent(joinCode)}`
         }, 201);
@@ -1811,6 +1818,8 @@ export default {
           id: `pl-${Date.now()}`,
           uid: actor.uid,
           name,
+          firstName,
+          lastName,
           capNum,
           cap: capNum,
           position,
@@ -1825,26 +1834,31 @@ export default {
           if (!Array.isArray(team.players)) team.players = [];
           team.players = [...team.players.filter(p => p.uid !== actor.uid), playerObj];
           team.memberUids = Array.from(new Set([...(Array.isArray(team.memberUids) ? team.memberUids : []), actor.uid]));
-          await saveTeamToFirestore(team, fbCfg);
-          invalidateCache("teams:all");
+          await persistTeamUpdate(env, fbCfg, kv, team, teams);
         }
         const nextTeamIds = team ? Array.from(new Set([...(curUser.teamIds || []), team.id])) : (curUser.teamIds || []);
-        await upsertUserInFirestore(
+        const playerUpdates = {
+          name,
+          firstName,
+          lastName,
+          role: actor.isAdmin ? "admin" : "player",
+          capNum,
+          cap: capNum,
+          position,
+          handedness,
+          activeTeamId: team?.id || null,
+          teamIds: nextTeamIds
+        };
+        const userUpsertRes = await upsertUserInFirestore(
           actor.uid,
-          {
-            name,
-            role: actor.isAdmin ? "admin" : "player",
-            capNum,
-            cap: capNum,
-            position,
-            handedness,
-            activeTeamId: team?.id || null,
-            teamIds: nextTeamIds
-          },
+          playerUpdates,
           fbCfg,
           "",
-          { mergeFields: ["name", "role", "capNum", "cap", "position", "handedness", "activeTeamId", "teamIds"] }
+          { mergeFields: ["name", "firstName", "lastName", "role", "capNum", "cap", "position", "handedness", "activeTeamId", "teamIds"] }
         );
+        if (!userUpsertRes?.synced) {
+          await kvPut(env, `user:${actor.uid}`, { ...curUser, ...playerUpdates, uid: actor.uid });
+        }
         invalidateCache(`user:${actor.uid}`);
         return jsonRes({
           ok: true,
@@ -1883,11 +1897,13 @@ export default {
       };
       teams.push(team);
       const nextTeamIds = Array.from(new Set([...(curUser.teamIds || []), team.id]));
-      await Promise.all([
-        saveTeamToFirestore(team, fbCfg),
+      const [, userUpsertRes] = await Promise.all([
+        persistTeamUpdate(env, fbCfg, kv, team, teams),
         upsertUserInFirestore(actor.uid, { activeTeamId: team.id, teamIds: nextTeamIds }, fbCfg, "", { mergeFields: ["activeTeamId", "teamIds"] })
       ]);
-      invalidateCache("teams:all");
+      if (!userUpsertRes?.synced) {
+        await kvPut(env, `user:${actor.uid}`, { ...curUser, activeTeamId: team.id, teamIds: nextTeamIds, uid: actor.uid });
+      }
       invalidateCache(`user:${actor.uid}`);
       return jsonRes({ ok: true, team }, 201);
     }
@@ -1902,8 +1918,7 @@ export default {
       if (!isActorTeamCoach(team, actor)) return jsonRes({ error: "Coach access required for this team." }, 403);
       if (typeof body.name === "string" && body.name.trim()) team.name = body.name.trim();
       if (typeof body.level === "string" && body.level.trim()) team.level = body.level.trim();
-      await saveTeamToFirestore(team, fbCfg);
-      invalidateCache("teams:all");
+      await persistTeamUpdate(env, fbCfg, kv, team, teams);
       return jsonRes({ ok: true, team });
     }
 
@@ -1911,7 +1926,7 @@ export default {
     if (teamPlayersAddMatch && request.method === "POST") {
       const teamId = decodeURIComponent(teamPlayersAddMatch[1]);
       const body = await readJson(request);
-      const name = String(body.name || "").trim();
+      const { firstName, lastName, name } = normalizeSplitNameFields(body);
       if (!name) return jsonRes({ error: "Player name is required." }, 400);
       const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
       const team = teams.find(t => t.id === teamId);
@@ -1921,6 +1936,8 @@ export default {
       const player = {
         id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         name,
+        firstName,
+        lastName,
         capNum,
         cap: capNum,
         position: String(body.position || "Driver").trim(),
@@ -1932,8 +1949,7 @@ export default {
       };
       if (!Array.isArray(team.players)) team.players = [];
       team.players.push(player);
-      await saveTeamToFirestore(team, fbCfg);
-      invalidateCache("teams:all");
+      await persistTeamUpdate(env, fbCfg, kv, team, teams);
       return jsonRes({ ok: true, player, team }, 201);
     }
 
@@ -1950,22 +1966,25 @@ export default {
         const body = await readJson(request);
         const pl = (team.players || []).find(x => x.id === playerId);
         if (!pl) return jsonRes({ error: "Player not found." }, 404);
-        if (typeof body.name === "string" && body.name.trim()) pl.name = body.name.trim();
+        if (body.firstName !== undefined || body.lastName !== undefined || body.name !== undefined) {
+          const resolvedNames = normalizeSplitNameFields(body, pl);
+          pl.name = resolvedNames.name;
+          pl.firstName = resolvedNames.firstName;
+          pl.lastName = resolvedNames.lastName;
+        }
         if (body.capNum !== undefined || body.cap !== undefined) {
           const c = String(body.capNum ?? body.cap ?? "").trim();
           if (c) { pl.capNum = c; pl.cap = c; }
         }
         if (typeof body.position === "string" && body.position.trim()) pl.position = body.position.trim();
         if (body.handedness === "left" || body.handedness === "right") pl.handedness = body.handedness;
-        await saveTeamToFirestore(team, fbCfg);
-        invalidateCache("teams:all");
+        await persistTeamUpdate(env, fbCfg, kv, team, teams);
         return jsonRes({ ok: true, player: pl, team });
       }
 
       if (request.method === "DELETE") {
         team.players = (team.players || []).filter(x => x.id !== playerId);
-        await saveTeamToFirestore(team, fbCfg);
-        invalidateCache("teams:all");
+        await persistTeamUpdate(env, fbCfg, kv, team, teams);
         return jsonRes({ ok: true, team });
       }
     }

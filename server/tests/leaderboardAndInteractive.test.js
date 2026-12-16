@@ -485,8 +485,9 @@ test("Single-doc leaderboards/global: 1-doc reads/writes, 60s cache, KV fallback
     assert.equal(storedLb.entries.length, 200);
     assert.equal(JSON.stringify(storedLb).includes("fs@secret-email.com"), false);
     assert.equal(JSON.stringify(storedLb).includes("uid-fs-user"), false);
+    assert.equal(JSON.stringify(storedLb).includes("FS Athlete"), false);
     const myOpaque = getOpaqueLeaderboardId("uid-fs-user");
-    assert.ok(storedLb.entries.some((e) => e.id === myOpaque && e.name === "FS Athlete"));
+    assert.ok(storedLb.entries.some((e) => e.id === myOpaque && e.name === "FS A."));
 
     // 60-second in-memory cache test: first read after cache clear hits Firestore once, second hits 0 times
     invalidateCache("leaderboard:global");
@@ -596,21 +597,21 @@ test("GET /api/leaderboard supports scope=team vs scope=global, real per-categor
   assert.equal(globalAll.category, "all");
   assert.equal(globalAll.totalParticipants, 2);
   assert.equal(globalAll.optedOut, false);
-  assert.equal(globalAll.byXp[0].name, "Alice Driver");
+  assert.equal(globalAll.byXp[0].name, "Alice D.");
   assert.equal(globalAll.byXp[0].xp, 450);
-  assert.equal(globalAll.byXp[1].name, "Bob Center");
+  assert.equal(globalAll.byXp[1].name, "Bob C.");
   assert.equal(globalAll.byXp[1].xp, 300);
-  assert.equal(globalAll.bySpeed[0].name, "Alice Driver");
+  assert.equal(globalAll.bySpeed[0].name, "Alice D.");
   assert.equal(globalAll.myEntry.isCurrentUser, true);
   assert.equal(globalAll.myRank.byXp, 2);
   assert.equal(globalAll.myRank.percentileXp, 100);
   // Tied on 3 correct, Alice has 950ms vs Bob avg (1400+1400+1100)/3=1300 -> Alice #1, Bob #2
   assert.equal(globalAll.myRank.byCorrect, 2);
 
-  // Zero email/uid leakage anywhere in response or KV leaderboard:global
+  // Zero email/uid/full-last-name leakage anywhere in response or KV leaderboard:global
   const rawPayload = JSON.stringify(globalAll);
   const rawKvGlobal = backing.get("leaderboard:global") || "";
-  for (const sensitive of ["alice.private@club.org", "bob.private@club.org", "uid-alice-001", "uid-bob-002"]) {
+  for (const sensitive of ["alice.private@club.org", "bob.private@club.org", "uid-alice-001", "uid-bob-002", "Alice Driver", "Bob Center"]) {
     assert.equal(rawPayload.includes(sensitive), false, `Leaked ${sensitive} in /api/leaderboard`);
     assert.equal(rawKvGlobal.includes(sensitive), false, `Leaked ${sensitive} in leaderboard:global`);
   }
@@ -622,9 +623,9 @@ test("GET /api/leaderboard supports scope=team vs scope=global, real per-categor
   );
   const globalDef = await globalDefRes.json();
   assert.equal(globalDef.category, "defense");
-  assert.equal(globalDef.byCorrect[0].name, "Bob Center");
+  assert.equal(globalDef.byCorrect[0].name, "Bob C.");
   assert.equal(globalDef.byCorrect[0].correctCount, 2);
-  assert.equal(globalDef.byCorrect[1].name, "Alice Driver");
+  assert.equal(globalDef.byCorrect[1].name, "Alice D.");
   assert.equal(globalDef.byCorrect[1].correctCount, 0);
   assert.equal(globalDef.myRank.byCorrect, 1);
   assert.equal(globalDef.myRank.percentileCorrect, 50);
@@ -650,8 +651,8 @@ test("GET /api/leaderboard supports scope=team vs scope=global, real per-categor
   const aliceView = await aliceViewRes.json();
   assert.equal(aliceView.totalParticipants, 1);
   assert.equal(aliceView.byCorrect.length, 1);
-  assert.equal(aliceView.byCorrect[0].name, "Alice Driver");
-  assert.equal(aliceView.byCorrect.some((e) => e.name === "Bob Center"), false);
+  assert.equal(aliceView.byCorrect[0].name, "Alice D.");
+  assert.equal(aliceView.byCorrect.some((e) => e.name === "Bob C." || e.name === "Bob Center"), false);
 
   // Bob's own global request still returns optedOut: true, private myEntry + myRank, without adding Bob to public rankings
   const bobSelfRes = await workerApp.fetch(
@@ -661,8 +662,8 @@ test("GET /api/leaderboard supports scope=team vs scope=global, real per-categor
   const bobSelf = await bobSelfRes.json();
   assert.equal(bobSelf.optedOut, true);
   assert.equal(bobSelf.totalParticipants, 1);
-  assert.equal(bobSelf.byCorrect.some((e) => e.name === "Bob Center"), false);
-  assert.equal(bobSelf.myEntry.name, "Bob Center");
+  assert.equal(bobSelf.byCorrect.some((e) => e.name === "Bob C." || e.name === "Bob Center"), false);
+  assert.equal(bobSelf.myEntry.name, "Bob C.");
   assert.equal(bobSelf.myEntry.isCurrentUser, true);
   assert.equal(bobSelf.myRank.byXp, 2);
   assert.equal(bobSelf.myRank.percentileXp, 100);

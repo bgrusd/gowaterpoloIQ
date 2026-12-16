@@ -68,6 +68,11 @@ import {
   saveFilmTraceToFirestore,
   fetchFilmTraceFromFirestore
 } from "./services/firebaseService.js";
+import {
+  composeFullName,
+  formatPrivacyDisplayName,
+  normalizeSplitNameFields
+} from "./services/workerDataService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
@@ -618,11 +623,14 @@ export function createAppServer({ dbPath } = {}) {
         }
 
         const role = body.role === "admin" || isAdminEmail(email) ? "admin" : "athlete";
+        const signupNames = normalizeSplitNameFields(body, {}, email.split("@")[0]);
         const newUser = {
           uid,
           email,
           passwordHash: db.hashPassword(password),
-          name: String(body.name || email.split("@")[0]).trim(),
+          name: signupNames.name || email.split("@")[0],
+          firstName: signupNames.firstName,
+          lastName: signupNames.lastName,
           role,
           position: String(body.position || "Driver / Perimeter"),
           level: String(body.level || "High School / Club"),
@@ -704,7 +712,12 @@ export function createAppServer({ dbPath } = {}) {
         const sess = requireAuth(req, res);
         if (!sess) return;
         const body = await readJsonBody(req);
-        if (body.name) sess.user.name = String(body.name).trim();
+        if (body.firstName !== undefined || body.lastName !== undefined || body.name !== undefined) {
+          const resolvedNames = normalizeSplitNameFields(body, sess.user);
+          sess.user.name = resolvedNames.name || sess.user.name;
+          sess.user.firstName = resolvedNames.firstName;
+          sess.user.lastName = resolvedNames.lastName;
+        }
         if (body.position) sess.user.position = String(body.position);
         if (body.level) sess.user.level = String(body.level);
         if (typeof body.team === "string") sess.user.team = body.team.trim();
@@ -874,7 +887,7 @@ export function createAppServer({ dbPath } = {}) {
       if (req.method === "POST" && p === "/api/auth/onboard") {
         const body = await readJsonBody(req);
         const role = body.role === "coach" ? "coach" : "player";
-        const name = String(body.name || "").trim();
+        const { firstName, lastName, name } = normalizeSplitNameFields(body);
         if (!name) return sendJson(res, 400, { error: "Please enter your name." });
         if (!Array.isArray(db.data.teams)) db.data.teams = [];
 
@@ -883,7 +896,7 @@ export function createAppServer({ dbPath } = {}) {
           if (inviteCode && !VALID_COACH_INVITE_CODES.has(inviteCode)) {
             return sendJson(res, 403, { error: `Invalid Coach Beta Code ("${inviteCode}"). Use GWP-COACH-2026 during beta.` });
           }
-          const teamName = String(body.teamName || `${name.split(" ")[0]}'s Squad`).trim();
+          const teamName = String(body.teamName || `${(firstName || name.split(" ")[0])}'s Squad`).trim();
           const club = String(body.club || "goWaterPolo Club").trim();
           const level = String(body.ageGroup || body.level || "14U / Club").trim();
           const joinCode = makeJoinCode(teamName);
@@ -902,7 +915,7 @@ export function createAppServer({ dbPath } = {}) {
           return sendJson(res, 201, {
             ok: true,
             role: "coach",
-            profile: { name, role: "coach", club, teamId: team.id, teamName: team.name, joinCode },
+            profile: { name, firstName, lastName, role: "coach", club, teamId: team.id, teamName: team.name, joinCode },
             team,
             shareUrl: `https://iq.gowaterpolo.com/?join=${encodeURIComponent(joinCode)}`
           });
@@ -921,6 +934,8 @@ export function createAppServer({ dbPath } = {}) {
           const playerObj = {
             id: `pl-${Date.now()}`,
             name,
+            firstName,
+            lastName,
             capNum,
             cap: capNum,
             position,
@@ -981,9 +996,16 @@ export function createAppServer({ dbPath } = {}) {
               const weakest = Object.entries(byCat).sort((a, b) => (a[1].ok / a[1].n) - (b[1].ok / b[1].n))[0];
               if (weakest) focusArea = weakest[0];
             }
+            const liveNames = normalizeSplitNameFields({}, {
+              name: liveUser.name || pl.name,
+              firstName: liveUser.firstName ?? pl.firstName,
+              lastName: liveUser.lastName ?? pl.lastName
+            });
             return {
               ...pl,
-              name: liveUser.name || pl.name,
+              name: liveNames.name || pl.name,
+              firstName: liveNames.firstName,
+              lastName: liveNames.lastName,
               position: liveUser.position || pl.position,
               iqRating: liveUser.iqRating || pl.iqRating || 1240,
               totalAttempts: atts.length,
@@ -1023,11 +1045,13 @@ export function createAppServer({ dbPath } = {}) {
         const team = (db.data.teams || []).find(t => t.id === teamId);
         if (!team) return sendJson(res, 404, { error: "Team not found." });
         const body = await readJsonBody(req);
-        const name = String(body.name || "").trim();
+        const { firstName, lastName, name } = normalizeSplitNameFields(body);
         if (!name) return sendJson(res, 400, { error: "Player name is required." });
         const player = {
           id: `pl-${Date.now()}`,
           name,
+          firstName,
+          lastName,
           capNum: String(body.capNum || "").trim() || String((team.players?.length || 0) + 2),
           position: String(body.position || "Driver / Perimeter").trim(),
           iqRating: 1240,
@@ -1064,7 +1088,12 @@ export function createAppServer({ dbPath } = {}) {
         const pl = (team.players || []).find(x => x.id === playerId);
         if (!pl) return sendJson(res, 404, { error: "Player not found." });
         const body = await readJsonBody(req);
-        if (body.name !== undefined && String(body.name).trim()) pl.name = String(body.name).trim();
+        if (body.firstName !== undefined || body.lastName !== undefined || body.name !== undefined) {
+          const resolvedNames = normalizeSplitNameFields(body, pl);
+          pl.name = resolvedNames.name || pl.name;
+          pl.firstName = resolvedNames.firstName;
+          pl.lastName = resolvedNames.lastName;
+        }
         if (body.capNum !== undefined) pl.capNum = String(body.capNum).trim() || pl.capNum;
         if (body.position !== undefined) pl.position = String(body.position).trim() || pl.position;
         if (body.handedness === "left" || body.handedness === "right") pl.handedness = body.handedness;
@@ -1085,6 +1114,7 @@ export function createAppServer({ dbPath } = {}) {
       // ---------- LIVE TEAM LEADERBOARD (MOST CORRECT, FASTEST OVERALL, FASTEST PER CATEGORY) ----------
       if (req.method === "GET" && p === "/api/leaderboard") {
         const category = url.searchParams.get("category") || "all";
+        const scope = String(url.searchParams.get("scope") || "team").trim().toLowerCase() === "global" ? "global" : "team";
         const entries = [];
         const seenNames = new Set();
 
@@ -1094,11 +1124,18 @@ export function createAppServer({ dbPath } = {}) {
           const correctCount = atts.filter(a => a.correct).length;
           const avgRtMs = atts.length ? Math.round(atts.reduce((s, a) => s + (a.reactionMs || 1800), 0) / atts.length) : 0;
           const acc = atts.length ? Math.round((correctCount / atts.length) * 100) : 0;
-          const name = u.profile?.name || "Player";
-          seenNames.add(name.toLowerCase());
+          const rawProfile = {
+            ...(u.profile || {}),
+            name: u.profile?.name || u.name || "Player",
+            firstName: u.profile?.firstName ?? u.firstName,
+            lastName: u.profile?.lastName ?? u.lastName
+          };
+          const fullName = composeFullName(rawProfile.firstName, rawProfile.lastName, rawProfile.name) || "Player";
+          seenNames.add(fullName.toLowerCase());
+          const displayName = scope === "global" ? (formatPrivacyDisplayName(rawProfile) || "Player") : fullName;
           entries.push({
             id: u.uid,
-            name,
+            name: displayName,
             capNum: u.profile?.capNum || "7",
             position: u.profile?.position || "Driver",
             team: u.profile?.team || "Varsity Squad",
@@ -1114,17 +1151,19 @@ export function createAppServer({ dbPath } = {}) {
         // Include team roster athletes so the leaderboard is lively and competitive right away
         for (const team of (db.data.teams || [])) {
           for (const pl of (team.players || [])) {
-            if (seenNames.has((pl.name || "").toLowerCase())) continue;
-            seenNames.add((pl.name || "").toLowerCase());
+            const fullName = composeFullName(pl.firstName, pl.lastName, pl.name);
+            if (seenNames.has(fullName.toLowerCase())) continue;
+            seenNames.add(fullName.toLowerCase());
             const total = Number(pl.totalAttempts || 12);
             const acc = Number(pl.accuracy || 78);
-            const catFactor = category === "all" ? 1 : (0.35 + ((pl.name.length % 4) * 0.12));
+            const catFactor = category === "all" ? 1 : (0.35 + ((fullName.length % 4) * 0.12));
             const cTotal = Math.max(2, Math.round(total * catFactor));
             const cCorrect = Math.max(1, Math.round((cTotal * acc) / 100));
-            const rtOffset = category === "all" ? 0 : (((pl.name.charCodeAt(0) % 5) - 2) * 85);
+            const rtOffset = category === "all" ? 0 : (((fullName.charCodeAt(0) % 5) - 2) * 85);
+            const displayName = scope === "global" ? (formatPrivacyDisplayName(pl) || "Player") : fullName;
             entries.push({
               id: pl.id,
-              name: pl.name,
+              name: displayName,
               capNum: pl.capNum || "—",
               position: pl.position || "Driver",
               team: team.name,
@@ -1166,7 +1205,7 @@ export function createAppServer({ dbPath } = {}) {
 
       // ---------- PLAYER SELF-SERVICE PROFILE (SYNCS PHOTO & INFO TO COACH ROSTER!) ----------
       if (req.method === "GET" && p === "/api/profile") {
-        const profile = db.data.activeProfile || {
+        const rawProfile = db.data.activeProfile || {
           id: "player-me",
           name: "Player",
           capNum: "7",
@@ -1174,16 +1213,29 @@ export function createAppServer({ dbPath } = {}) {
           handedness: "right",
           avatarUrl: ""
         };
-        return sendJson(res, 200, { profile });
+        const { firstName, lastName, name } = normalizeSplitNameFields({}, rawProfile, "Player");
+        return sendJson(res, 200, { profile: { ...rawProfile, name: name || "Player", firstName, lastName } });
       }
 
       if (req.method === "PATCH" && p === "/api/profile") {
         const body = await readJsonBody(req);
         const cur = db.data.activeProfile || { id: "player-me", name: "Player", capNum: "7", position: "Driver", handedness: "right", avatarUrl: "" };
-        const prevName = cur.name;
+        const prevNames = new Set(
+          [cur.name, composeFullName(cur.firstName, cur.lastName)]
+            .map(v => String(v || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const resolvedNames = normalizeSplitNameFields(body, cur, "Player");
+        const nextNames = new Set(
+          [resolvedNames.name, composeFullName(resolvedNames.firstName, resolvedNames.lastName)]
+            .map(v => String(v || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
         const next = {
           ...cur,
-          ...(body.name !== undefined && String(body.name).trim() ? { name: String(body.name).trim() } : {}),
+          name: resolvedNames.name || cur.name || "Player",
+          firstName: resolvedNames.firstName,
+          lastName: resolvedNames.lastName,
           ...(body.capNum !== undefined ? { capNum: String(body.capNum).trim() || cur.capNum } : {}),
           ...(body.position !== undefined ? { position: String(body.position).trim() || cur.position } : {}),
           ...(body.handedness === "left" || body.handedness === "right" ? { handedness: body.handedness } : {}),
@@ -1192,13 +1244,16 @@ export function createAppServer({ dbPath } = {}) {
         db.data.activeProfile = next;
         // Propagate player profile & photo directly onto matching Coach Team Roster entry!
         for (const team of (db.data.teams || [])) {
-          const match = (team.players || []).find(pl =>
-            pl.id === next.id ||
-            (prevName && pl.name && pl.name.toLowerCase() === prevName.toLowerCase()) ||
-            (next.name && pl.name && pl.name.toLowerCase() === next.name.toLowerCase())
-          );
+          const match = (team.players || []).find(pl => {
+            const plNames = [pl.name, composeFullName(pl.firstName, pl.lastName)]
+              .map(v => String(v || "").trim().toLowerCase())
+              .filter(Boolean);
+            return pl.id === next.id || plNames.some(n => prevNames.has(n) || nextNames.has(n));
+          });
           if (match) {
             match.name = next.name;
+            match.firstName = next.firstName;
+            match.lastName = next.lastName;
             match.capNum = next.capNum;
             match.position = next.position;
             match.handedness = next.handedness;

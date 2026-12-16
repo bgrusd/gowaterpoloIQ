@@ -57,6 +57,117 @@ const GLOBAL_LB_TTL_MS = 60_000;
 const MAX_GLOBAL_LB_ENTRIES = 200;
 let globalLbCache = { data: null, fetchedAt: 0 };
 
+function collapseSpaces(val) {
+  return String(val ?? "").trim().replace(/\s+/g, " ");
+}
+
+export function splitFullName(fullName = "") {
+  const cleaned = collapseSpaces(fullName);
+  if (!cleaned) return { firstName: "", lastName: "" };
+  const spaceIdx = cleaned.indexOf(" ");
+  if (spaceIdx === -1) return { firstName: cleaned, lastName: "" };
+  return {
+    firstName: cleaned.slice(0, spaceIdx),
+    lastName: cleaned.slice(spaceIdx + 1)
+  };
+}
+
+export function composeFullName(firstName = "", lastName = "", fallback = "") {
+  const parts = [collapseSpaces(firstName), collapseSpaces(lastName)].filter(Boolean);
+  if (parts.length > 0) return parts.join(" ");
+  return String(fallback ?? "").trim();
+}
+
+export function formatPrivacyDisplayName(profileOrName) {
+  let firstName = "";
+  let lastName = "";
+  if (profileOrName && typeof profileOrName === "object") {
+    const rawFirst = profileOrName.firstName !== undefined ? collapseSpaces(profileOrName.firstName) : "";
+    const rawLast = profileOrName.lastName !== undefined ? collapseSpaces(profileOrName.lastName) : "";
+    if (rawFirst || rawLast) {
+      firstName = rawFirst;
+      lastName = rawLast;
+    } else {
+      const split = splitFullName(profileOrName.name || "");
+      firstName = split.firstName;
+      lastName = split.lastName;
+    }
+  } else {
+    const split = splitFullName(profileOrName || "");
+    firstName = split.firstName;
+    lastName = split.lastName;
+  }
+  if (!firstName && !lastName) return "";
+  return `${firstName}${lastName ? ` ${lastName.charAt(0).toUpperCase()}.` : ""}`.trim();
+}
+
+export function normalizeSplitNameFields(body = {}, existing = {}, defaultFallback = "") {
+  const existingName = collapseSpaces(existing?.name || defaultFallback);
+  const existingSplit = splitFullName(existingName);
+  const existingHasSplit = (existing?.firstName !== undefined || existing?.lastName !== undefined) &&
+    (Boolean(collapseSpaces(existing?.firstName)) || Boolean(collapseSpaces(existing?.lastName)) || !existingName);
+  const curFirst = existingHasSplit ? collapseSpaces(existing?.firstName) : existingSplit.firstName;
+  const curLast = existingHasSplit ? collapseSpaces(existing?.lastName) : existingSplit.lastName;
+  const curName = composeFullName(curFirst, curLast, existingName);
+
+  const hasFirstInput = body?.firstName !== undefined;
+  const hasLastInput = body?.lastName !== undefined;
+  const hasNameInput = body?.name !== undefined;
+
+  if (hasFirstInput || hasLastInput) {
+    const rawFirst = hasFirstInput ? collapseSpaces(body.firstName) : curFirst;
+    const rawLast = hasLastInput ? collapseSpaces(body.lastName) : curLast;
+    if (rawFirst || rawLast) {
+      return {
+        firstName: rawFirst,
+        lastName: rawLast,
+        name: composeFullName(rawFirst, rawLast, curName)
+      };
+    }
+    const cleanBodyName = hasNameInput ? collapseSpaces(body.name) : "";
+    if (cleanBodyName) {
+      const split = splitFullName(cleanBodyName);
+      return {
+        firstName: split.firstName,
+        lastName: split.lastName,
+        name: composeFullName(split.firstName, split.lastName, cleanBodyName)
+      };
+    }
+    return {
+      firstName: curFirst,
+      lastName: curLast,
+      name: curName
+    };
+  }
+
+  if (hasNameInput) {
+    const cleanName = collapseSpaces(body.name);
+    if (cleanName) {
+      const split = splitFullName(cleanName);
+      return {
+        firstName: split.firstName,
+        lastName: split.lastName,
+        name: composeFullName(split.firstName, split.lastName, cleanName)
+      };
+    }
+  }
+
+  return {
+    firstName: curFirst,
+    lastName: curLast,
+    name: curName
+  };
+}
+
+export async function persistTeamUpdate(env, fbCfg, kv, team, teams = null) {
+  const saveRes = await saveTeamToFirestore(team, fbCfg);
+  if (!saveRes?.synced && kv?.kvPut && Array.isArray(teams)) {
+    await kv.kvPut(env, "teams", teams);
+  }
+  invalidateCache("teams:all");
+  return saveRes;
+}
+
 export const LEADERBOARD_CATEGORIES = ["all", "6-on-5", "6-on-6", "counter", "defense"];
 export const GAME_MODES = ["read", "position", "draw-cut", "sequence", "pass-craft"];
 
@@ -596,12 +707,15 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   });
   if (!fsUser && uid === DEFAULT_ADMIN_UID) {
     const kvProf = await kv.kvGet(env, "activeProfile", seedProfile);
+    const adminNames = normalizeSplitNameFields({}, kvProf, "Player");
     fsUser = {
       uid: DEFAULT_ADMIN_UID,
       id: kvProf.id || "player-me",
       email: actor?.email || "app-device",
       role: "admin",
-      name: kvProf.name || "Player",
+      name: adminNames.name || "Player",
+      firstName: adminNames.firstName,
+      lastName: adminNames.lastName,
       capNum: String(kvProf.capNum || "7"),
       position: kvProf.position || "Driver",
       handedness: kvProf.handedness === "left" ? "left" : "right",
@@ -627,12 +741,15 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     const fallbackName = actor?.email && actor.email !== "app-device"
       ? actor.email.split("@")[0]
       : "Player";
+    const fallbackSplit = splitFullName(fallbackName);
     fsUser = {
       uid,
       id: uid,
       email: actor?.email || "",
       role: actor?.role || "player",
       name: fallbackName,
+      firstName: fallbackSplit.firstName,
+      lastName: fallbackSplit.lastName,
       capNum: "7",
       position: "Driver",
       handedness: "right",
@@ -694,12 +811,15 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     : [];
   const showOnGlobalLeaderboard = fsUser.showOnGlobalLeaderboard !== false;
   const levelInfo = computeLevelProgress(xp);
+  const { firstName, lastName, name } = normalizeSplitNameFields({}, fsUser, "Player");
   return {
     id: fsUser.id || uid,
     uid,
     email: fsUser.email || actor?.email || "",
     role: fsUser.role || actor?.role || "player",
-    name: fsUser.name || "Player",
+    name: name || "Player",
+    firstName,
+    lastName,
     capNum: String(fsUser.capNum || fsUser.cap || "7"),
     position: fsUser.position || "Driver",
     handedness: fsUser.handedness === "left" ? "left" : "right",
@@ -759,17 +879,24 @@ export async function loadGlobalLeaderboardDoc(env, fbCfg, kv, { bypassCache = f
   return doc;
 }
 
-export function buildCompactLeaderboardEntry(profile, teamName = "Independent", { isCurrentUser = false } = {}) {
+export function buildCompactLeaderboardEntry(
+  profile,
+  teamName = "Independent",
+  { isCurrentUser = false, privacySafe = true } = {}
+) {
   const catStats = normalizeCategoryStats(profile?.categoryStats, {
     totalAttempts: Number(profile?.totalAttempts || 0),
     correctCount: Number(profile?.correctAttempts || 0),
     avgReactionMs: Number(profile?.avgRtMs || 0),
     fastestMs: profile?.fastestReadMs ?? null
   });
+  const displayName = privacySafe
+    ? (formatPrivacyDisplayName(profile) || "Player")
+    : (composeFullName(profile?.firstName, profile?.lastName, profile?.name || "Player") || "Player");
   return sanitizeLeaderboardEntry(
     {
       id: getOpaqueLeaderboardId(profile?.uid || profile?.id || DEFAULT_ADMIN_UID),
-      name: profile?.name || "Player",
+      name: displayName,
       capNumber: profile?.capNum || profile?.cap || "7",
       position: profile?.position || "Driver",
       team: teamName || profile?.teamName || "Independent",
@@ -848,8 +975,11 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
   const showOnGlobalLeaderboard = body.showOnGlobalLeaderboard !== undefined
     ? Boolean(body.showOnGlobalLeaderboard)
     : (cur.showOnGlobalLeaderboard !== false);
+  const resolvedNames = normalizeSplitNameFields(body, cur, "Player");
   const next = {
-    name: body.name !== undefined && String(body.name).trim() ? String(body.name).trim() : cur.name,
+    name: resolvedNames.name || cur.name || "Player",
+    firstName: resolvedNames.firstName,
+    lastName: resolvedNames.lastName,
     capNum: body.capNum !== undefined ? String(body.capNum).trim() || cur.capNum : cur.capNum,
     cap: body.capNum !== undefined ? String(body.capNum).trim() || cur.capNum : cur.capNum,
     position: body.position !== undefined ? String(body.position).trim() || cur.position : cur.position,
@@ -861,6 +991,8 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
   const upsertRes = await upsertUserInFirestore(uid, next, fbCfg, "", {
     mergeFields: [
       "name",
+      "firstName",
+      "lastName",
       "capNum",
       "cap",
       "position",
@@ -877,18 +1009,32 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
 
   // Sync summary fields onto any team roster entry linked to this uid or previous name
   const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
+  const prevNames = new Set(
+    [cur.name, composeFullName(cur.firstName, cur.lastName)]
+      .map((v) => collapseSpaces(v).toLowerCase())
+      .filter(Boolean)
+  );
+  const nextNames = new Set(
+    [next.name, composeFullName(next.firstName, next.lastName)]
+      .map((v) => collapseSpaces(v).toLowerCase())
+      .filter(Boolean)
+  );
   let anyTeamChanged = false;
+  let allTeamsSynced = true;
   for (const team of teams) {
     let changed = false;
-    const match = (team.players || []).find(
-      (pl) =>
-        (pl.uid && pl.uid === uid) ||
-        pl.id === cur.id ||
-        (cur.name && pl.name && pl.name.toLowerCase() === cur.name.toLowerCase()) ||
-        (next.name && pl.name && pl.name.toLowerCase() === next.name.toLowerCase())
-    );
+    const match = (team.players || []).find((pl) => {
+      if (!pl) return false;
+      if ((pl.uid && pl.uid === uid) || pl.id === cur.id) return true;
+      const plNames = [pl.name, composeFullName(pl.firstName, pl.lastName)]
+        .map((v) => collapseSpaces(v).toLowerCase())
+        .filter(Boolean);
+      return plNames.some((n) => prevNames.has(n) || nextNames.has(n));
+    });
     if (match) {
       match.name = next.name;
+      match.firstName = next.firstName;
+      match.lastName = next.lastName;
       match.capNum = next.capNum;
       match.cap = next.capNum;
       match.position = next.position;
@@ -899,10 +1045,16 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     }
     if (changed) {
       anyTeamChanged = true;
-      await saveTeamToFirestore(team, fbCfg);
+      const teamRes = await saveTeamToFirestore(team, fbCfg);
+      if (!teamRes?.synced) allTeamsSynced = false;
     }
   }
-  if (anyTeamChanged) invalidateCache("teams:all");
+  if (anyTeamChanged) {
+    if (!allTeamsSynced && kv?.kvPut) {
+      await kv.kvPut(env, "teams", teams);
+    }
+    invalidateCache("teams:all");
+  }
   const updatedProfile = { ...cur, ...next };
   await syncUserToGlobalLeaderboard(env, fbCfg, kv, updatedProfile, teams);
   return updatedProfile;
@@ -1104,6 +1256,8 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   let teams = [];
   if (cur.activeTeamId || cur.teamIds.length) {
     teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
+    let anyTeamStatsChanged = false;
+    let allTeamStatsSynced = true;
     for (const team of teams) {
       if (!cur.teamIds.includes(team.id) && cur.activeTeamId !== team.id) continue;
       const pl = (team.players || []).find(
@@ -1114,9 +1268,16 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
         pl.accuracy = accuracy;
         pl.avgRtMs = avgRtMs;
         pl.totalAttempts = totalAttempts;
-        await saveTeamToFirestore(team, fbCfg);
-        invalidateCache("teams:all");
+        const teamRes = await saveTeamToFirestore(team, fbCfg);
+        if (!teamRes?.synced) allTeamStatsSynced = false;
+        anyTeamStatsChanged = true;
       }
+    }
+    if (anyTeamStatsChanged) {
+      if (!allTeamStatsSynced && kv?.kvPut) {
+        await kv.kvPut(env, "teams", teams);
+      }
+      invalidateCache("teams:all");
     }
   }
 
@@ -1295,7 +1456,7 @@ export async function getLeaderboardData(env, fbCfg, kv, actor, opts = {}, seedT
   const teamName = resolveUserTeamName(curUser, allTeams);
   const myOpaqueId = getOpaqueLeaderboardId(curUser.uid || actor?.uid || DEFAULT_ADMIN_UID);
   const myEntry = projectEntryForCategory(
-    buildCompactLeaderboardEntry(curUser, teamName, { isCurrentUser: true }),
+    buildCompactLeaderboardEntry(curUser, teamName, { isCurrentUser: true, privacySafe: scope === "global" }),
     category
   );
   const optedOut = curUser.showOnGlobalLeaderboard === false;
@@ -1330,26 +1491,32 @@ export async function getLeaderboardData(env, fbCfg, kv, actor, opts = {}, seedT
 
     for (const team of accessibleTeams) {
       for (const pl of (team.players || [])) {
+        const plFullName = composeFullName(pl.firstName, pl.lastName, pl.name);
+        const curFullName = composeFullName(curUser.firstName, curUser.lastName, curUser.name);
         const matchesMe = (pl.uid && pl.uid === curUser.uid) ||
           pl.id === curUser.id ||
-          (curUser.name && pl.name && pl.name.toLowerCase() === curUser.name.toLowerCase());
+          (curFullName && plFullName && plFullName.toLowerCase() === curFullName.toLowerCase());
         if (matchesMe) {
           if (!includedMe) {
             rawEntries.push(myEntry);
             seenIds.add(myOpaqueId);
-            seenNames.add(String(curUser.name || "").toLowerCase());
+            seenNames.add(String(curFullName || "").toLowerCase());
             includedMe = true;
           }
           continue;
         }
-        const nameKey = String(pl.name || "").toLowerCase();
+        const nameKey = String(plFullName || "").toLowerCase();
         if (nameKey && seenNames.has(nameKey)) continue;
         if (nameKey) seenNames.add(nameKey);
 
         const plOpaqueId = pl.uid ? getOpaqueLeaderboardId(pl.uid) : null;
         const globalMatch = plOpaqueId ? globalById.get(plOpaqueId) : null;
         if (globalMatch) {
-          const merged = sanitizeLeaderboardEntry({ ...globalMatch, team: team.name || globalMatch.team });
+          const merged = sanitizeLeaderboardEntry({
+            ...globalMatch,
+            name: plFullName || globalMatch.name,
+            team: team.name || globalMatch.team
+          });
           if (!seenIds.has(merged.id)) {
             seenIds.add(merged.id);
             rawEntries.push(projectEntryForCategory(merged, category));
@@ -1364,7 +1531,7 @@ export async function getLeaderboardData(env, fbCfg, kv, actor, opts = {}, seedT
         const estXp = Number.isFinite(Number(pl.xp)) ? Number(pl.xp) : total * 40;
         const entry = sanitizeLeaderboardEntry({
           id: pl.id || `pl-${nameKey}`,
-          name: pl.name || "Teammate",
+          name: plFullName || "Teammate",
           capNumber: pl.capNum || pl.cap || "—",
           position: pl.position || "Driver",
           team: team.name || "Squad",
@@ -1901,12 +2068,15 @@ export async function migrateKvToFirestore(env, fbCfg, kv, actor, seedTeams, see
   // 2. Active owner profile + attempts
   const totalAtt = Array.isArray(kvAttempts) ? kvAttempts.length : 0;
   const correctAtt = (Array.isArray(kvAttempts) ? kvAttempts : []).filter((a) => a?.correct).length;
+  const migratedNames = normalizeSplitNameFields({}, kvProfile || {}, "Player");
   stage("users", "users", ownerUid, {
     uid: ownerUid,
     id: kvProfile?.id || "player-me",
     email: actor?.email || "app-device",
     role: "admin",
-    name: kvProfile?.name || "Player",
+    name: migratedNames.name || "Player",
+    firstName: migratedNames.firstName,
+    lastName: migratedNames.lastName,
     capNum: String(kvProfile?.capNum || "7"),
     position: kvProfile?.position || "Driver",
     handedness: kvProfile?.handedness === "left" ? "left" : "right",
