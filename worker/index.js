@@ -44,12 +44,14 @@ import {
 } from "../server/services/filmLibraryService.js";
 import {
   DEFAULT_ADMIN_UID,
+  attachSignedVoiceNotes,
   buildActorTraceResponse,
   buildFbCfg,
   createKvHelpers,
   deleteCoachDraftFromFirestore,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
+  deleteVoiceNoteRecord,
   fsGetDoc,
   getAvatarFromFirestore,
   getCached,
@@ -68,11 +70,16 @@ import {
   loadTimelineByVideo,
   loadTraceByVideo,
   loadUserProfile,
+  loadVoiceNoteById,
+  loadVoiceNoteByTarget,
+  loadVoiceNotesMap,
   migrateKvToFirestore,
   pickTargetTeamId,
   recordUserAttempt,
   resetUserProgress,
   resolveActor,
+  sanitizeVoiceNoteForApi,
+  sanitizeVoiceTargetId,
   saveAvatarToFirestore,
   saveCoachDraftToFirestore,
   saveCustomDrillToFirestore,
@@ -84,7 +91,10 @@ import {
   saveTimelineByVideo,
   saveTraceByVideo,
   saveUserPlayNoteToFirestore,
-  saveUserProfile
+  saveUserProfile,
+  saveVoiceNoteRecord,
+  voiceNoteAudioKvKey,
+  voiceNoteIdKvKey
 } from "../server/services/workerDataService.js";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -371,7 +381,7 @@ function createUserFilmKeyframe(body) {
   };
 }
 
-const { kvGet, kvGetOptional, kvPut } = createKvHelpers(memStore);
+const { kvGet, kvGetOptional, kvPut, kvDelete } = createKvHelpers(memStore);
 
 function seedTeams() {
   return [
@@ -588,6 +598,106 @@ async function buildSignedMediaPath(videoId, expSec = 21600, secret = "", kind =
   }
   const qs = qp.toString();
   return `/api/film/media/${encodeURIComponent(videoId)}${qs ? `?${qs}` : ""}`;
+}
+
+const MAX_VOICE_NOTE_BYTES = 5 * 1024 * 1024;
+const VOICE_NOTE_MIME_TO_EXT = {
+  "audio/webm": "webm",
+  "audio/mp4": "m4a",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/aac": "aac",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav"
+};
+
+function parseVoiceNoteMime(rawMime = "") {
+  const full = String(rawMime || "").trim();
+  if (!full) return null;
+  const baseMime = full.split(";")[0].trim().toLowerCase();
+  const ext = VOICE_NOTE_MIME_TO_EXT[baseMime];
+  if (!ext) return null;
+  return { baseMime, storedMimeType: full, ext };
+}
+
+async function buildSignedVoiceAudioUrl(noteId, expSec = 21600, secret = "") {
+  const expMs = Date.now() + expSec * 1000;
+  const sig = secret ? await signMediaToken(noteId, "voice", expMs, secret) : "";
+  const qp = new URLSearchParams();
+  if (sig) {
+    qp.set("exp", String(expMs));
+    qp.set("sig", sig);
+  }
+  const qs = qp.toString();
+  return `/api/voice-notes/${encodeURIComponent(noteId)}/audio${qs ? `?${qs}` : ""}`;
+}
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function hydratePlaysWithVoiceNotes(env, fbCfg, kv, plays, secret) {
+  if (!Array.isArray(plays) || plays.length === 0) return plays;
+  const targetIds = plays.map((pl) => pl?.id).filter(Boolean);
+  const notesMap = await loadVoiceNotesMap(env, fbCfg, kv, "play", targetIds);
+  if (!notesMap.size) return plays;
+  return attachSignedVoiceNotes(plays, "play", notesMap, (noteId) => buildSignedVoiceAudioUrl(noteId, 21600, secret));
+}
+
+async function hydratePlayWithVoiceNote(env, fbCfg, kv, play, secret) {
+  if (!play || typeof play !== "object") return play;
+  const [hydrated] = await hydratePlaysWithVoiceNotes(env, fbCfg, kv, [play], secret);
+  return hydrated || play;
+}
+
+async function hydrateTimelineWithVoiceNotes(env, fbCfg, kv, timeline, secret) {
+  if (!timeline || typeof timeline !== "object" || !Array.isArray(timeline.keyframes) || timeline.keyframes.length === 0) {
+    return timeline;
+  }
+  const targetIds = timeline.keyframes.map((kf) => kf?.id).filter(Boolean);
+  const notesMap = await loadVoiceNotesMap(env, fbCfg, kv, "clip", targetIds);
+  if (!notesMap.size) return timeline;
+  const keyframes = await attachSignedVoiceNotes(
+    timeline.keyframes,
+    "clip",
+    notesMap,
+    (noteId) => buildSignedVoiceAudioUrl(noteId, 21600, secret)
+  );
+  return { ...timeline, keyframes };
+}
+
+async function hydrateClipAndKeyframesWithVoiceNotes(env, fbCfg, kv, play, keyframes, secret) {
+  const ids = [
+    ...(play?.id ? [play.id] : []),
+    ...(Array.isArray(keyframes) ? keyframes.map((k) => k?.id).filter(Boolean) : [])
+  ];
+  const notesMap = await loadVoiceNotesMap(env, fbCfg, kv, "clip", ids);
+  if (!notesMap.size) return { play, keyframes };
+  const signFn = (noteId) => buildSignedVoiceAudioUrl(noteId, 21600, secret);
+  const [hydratedPlays, hydratedKeyframes] = await Promise.all([
+    play ? attachSignedVoiceNotes([play], "clip", notesMap, signFn) : Promise.resolve([play]),
+    Array.isArray(keyframes) ? attachSignedVoiceNotes(keyframes, "clip", notesMap, signFn) : Promise.resolve(keyframes)
+  ]);
+  return {
+    play: hydratedPlays[0] || play,
+    keyframes: hydratedKeyframes
+  };
 }
 
 function parseByteRangeHeader(rangeHeader, totalSize) {
@@ -1044,8 +1154,15 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
     const fbCfg = buildFbCfg(env);
-    const kv = { kvGet, kvGetOptional, kvPut };
+    const kv = { kvGet, kvGetOptional, kvPut, kvDelete };
     const activeModel = env.DEFAULT_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+    const isLocalTestEnv = Boolean(
+      !env.ASSETS &&
+        (env.ALLOW_KV_AUDIO_FALLBACK === "1" ||
+          url.hostname === "127.0.0.1" ||
+          url.hostname === "localhost" ||
+          (typeof process !== "undefined" && Boolean(process.env?.NODE_TEST_CONTEXT || process.env?.NODE_ENV === "test")))
+    );
     const requiredKey = String(env.APP_ACCESS_KEY || "").trim();
     const providedKey = String(request.headers.get("X-GWP-App-Key") || "").trim();
     const signingSecret = String(env.SESSION_SIGNING_SECRET || env.APP_ACCESS_KEY || "").trim();
@@ -1268,6 +1385,105 @@ export default {
       }
     }
 
+    // Signed Coach Voice Note audio streaming handler (allows <audio src> / expo-audio with HMAC token)
+    const voiceAudioMatch = p.match(/^\/api\/voice-notes\/([^/]+)\/audio$/);
+    const serveVoiceNoteAudio = async (noteId, preloadedNote = null) => {
+      const note = preloadedNote || (await loadVoiceNoteById(env, fbCfg, kv, noteId));
+      if (!note) {
+        return new Response("Voice note not found", { status: 404, headers: CORS_HEADERS });
+      }
+      const rangeHeader = request.headers.get("Range") || "";
+
+      if (env.FILM_MEDIA) {
+        const key = String(note.r2Key || "");
+        if (!key) {
+          return new Response("Voice note audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+        const headObj = await env.FILM_MEDIA.head(key);
+        if (!headObj) {
+          return new Response("Voice note audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+        const totalSize = Number(headObj.size) || 0;
+        const byteRange = parseByteRangeHeader(rangeHeader, totalSize);
+        const contentType = headObj.httpMetadata?.contentType || note.mimeType || "audio/webm";
+
+        if (request.method === "HEAD") {
+          return new Response(null, {
+            status: byteRange ? 206 : 200,
+            headers: {
+              ...CORS_HEADERS,
+              "Content-Type": contentType,
+              "Accept-Ranges": "bytes",
+              "Content-Length": String(byteRange ? byteRange.length : totalSize),
+              "Cache-Control": "private, max-age=3600",
+              ...(byteRange ? { "Content-Range": `bytes ${byteRange.start}-${byteRange.end}/${totalSize}` } : {})
+            }
+          });
+        }
+
+        const obj = byteRange
+          ? await env.FILM_MEDIA.get(key, { range: { offset: byteRange.offset, length: byteRange.length } })
+          : await env.FILM_MEDIA.get(key);
+        if (!obj) {
+          return new Response("Voice note audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+
+        const headers = {
+          ...CORS_HEADERS,
+          "Content-Type": obj.httpMetadata?.contentType || contentType,
+          "Accept-Ranges": "bytes",
+          "Content-Length": String(byteRange ? byteRange.length : totalSize),
+          "Cache-Control": "private, max-age=3600"
+        };
+        if (byteRange) {
+          headers["Content-Range"] = `bytes ${byteRange.start}-${byteRange.end}/${totalSize}`;
+        }
+        return new Response(obj.body, { status: byteRange ? 206 : 200, headers });
+      }
+
+      if (isLocalTestEnv) {
+        const kvAudio = await kvGetOptional(env, voiceNoteAudioKvKey(note.id));
+        if (!kvAudio?.base64) {
+          return new Response("Voice note audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+        const allBytes = base64ToBytes(kvAudio.base64);
+        const totalSize = allBytes.byteLength;
+        const byteRange = parseByteRangeHeader(rangeHeader, totalSize);
+        const slice = byteRange
+          ? allBytes.subarray(byteRange.start, byteRange.end + 1)
+          : allBytes;
+        const headers = {
+          ...CORS_HEADERS,
+          "Content-Type": kvAudio.mimeType || note.mimeType || "audio/webm",
+          "Accept-Ranges": "bytes",
+          "Content-Length": String(slice.byteLength),
+          "Cache-Control": "private, max-age=3600"
+        };
+        if (byteRange) {
+          headers["Content-Range"] = `bytes ${byteRange.start}-${byteRange.end}/${totalSize}`;
+        }
+        return new Response(request.method === "HEAD" ? null : slice, {
+          status: byteRange ? 206 : 200,
+          headers
+        });
+      }
+
+      return jsonRes({ error: "R2 storage binding (FILM_MEDIA) is not configured." }, 500);
+    };
+
+    if (voiceAudioMatch && (request.method === "GET" || request.method === "HEAD")) {
+      const noteId = decodeURIComponent(voiceAudioMatch[1] || "").trim();
+      const expParam = url.searchParams.get("exp");
+      const sigParam = url.searchParams.get("sig");
+      if (sigParam !== null || expParam !== null) {
+        const sigOk = await verifyMediaToken(noteId, "voice", expParam, sigParam, signingSecret);
+        if (!sigOk) {
+          return jsonRes({ error: "Invalid or expired voice note signature." }, 403, { "Cache-Control": "no-store" });
+        }
+        return serveVoiceNoteAudio(noteId);
+      }
+    }
+
     // Verify signed session cookie (if no native X-GWP-App-Key header)
     let session = null;
     if (!hasAppKey) {
@@ -1342,6 +1558,24 @@ export default {
         return jsonRes({ error: "Access denied for this film." }, 403);
       }
       return serveSignedR2Media(targetVid, meta);
+    }
+
+    if (voiceAudioMatch && (request.method === "GET" || request.method === "HEAD")) {
+      const noteId = decodeURIComponent(voiceAudioMatch[1] || "").trim();
+      const note = await loadVoiceNoteById(env, fbCfg, kv, noteId);
+      if (!note) {
+        return new Response("Voice note not found", { status: 404, headers: CORS_HEADERS });
+      }
+      if (note.targetType === "clip" && note.videoId) {
+        const [meta, { teamIds }] = await Promise.all([
+          loadFilmCatalogEntryById(env, fbCfg, kv, note.videoId),
+          loadActorTeamContext(env, fbCfg, kv, actor)
+        ]);
+        if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
+          return jsonRes({ error: "Access denied for this voice note." }, 403);
+        }
+      }
+      return serveVoiceNoteAudio(noteId, note);
     }
 
     // ---------- AUTH SESSION & ADMIN ALLOWLIST ----------
@@ -1778,6 +2012,243 @@ export default {
       });
     }
 
+    // ---------- CLOUD-SAVED SHAREABLE COACH VOICE NOTES (R2 + FIRESTORE + KV) ----------
+    if (p === "/api/voice-notes" && request.method === "POST") {
+      const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
+      let targetType = "";
+      let targetId = "";
+      let videoId = "";
+      let rawMime = "";
+      let rawDuration = 0;
+      let bytes = null;
+
+      if (ct.includes("multipart/form-data")) {
+        let form;
+        try {
+          form = await request.formData();
+        } catch {
+          return jsonRes({ error: "Invalid multipart/form-data payload." }, 400);
+        }
+        const file = form.get("file");
+        targetType = String(form.get("targetType") || "").trim().toLowerCase();
+        targetId = String(form.get("targetId") || "").trim();
+        videoId = String(form.get("videoId") || "").trim();
+        rawDuration = form.get("durationSec");
+        if (!file || typeof file.arrayBuffer !== "function") {
+          return jsonRes({ error: "Audio file is required." }, 400);
+        }
+        rawMime = String(
+          form.get("mimeType") ||
+            (file.type && file.type !== "application/octet-stream" ? file.type : "") ||
+            file.type ||
+            ""
+        ).trim();
+        if (Number(file.size) > MAX_VOICE_NOTE_BYTES) {
+          return jsonRes({ error: "Voice note exceeds 5 MB limit." }, 413);
+        }
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } else {
+        const body = await readJson(request);
+        targetType = String(body.targetType || "").trim().toLowerCase();
+        targetId = String(body.targetId || "").trim();
+        videoId = String(body.videoId || "").trim();
+        rawDuration = body.durationSec;
+        let rawB64 = typeof body.audioBase64 === "string" ? body.audioBase64.trim() : "";
+        let dataUrlMime = "";
+        if (rawB64.startsWith("data:")) {
+          const commaIdx = rawB64.indexOf(",");
+          if (commaIdx > 0) {
+            dataUrlMime = rawB64.slice(5, commaIdx).replace(/;base64$/i, "").trim();
+            rawB64 = rawB64.slice(commaIdx + 1).trim();
+          }
+        }
+        rawMime = String(body.mimeType || dataUrlMime || "").trim();
+        rawB64 = rawB64.replace(/\s+/g, "");
+        if (!rawB64) {
+          return jsonRes({ error: "audioBase64 or file is required." }, 400);
+        }
+        const estimatedBytes = Math.floor((rawB64.length * 3) / 4);
+        if (estimatedBytes > MAX_VOICE_NOTE_BYTES + 4) {
+          return jsonRes({ error: "Voice note exceeds 5 MB limit." }, 413);
+        }
+        try {
+          bytes = base64ToBytes(rawB64);
+        } catch {
+          return jsonRes({ error: "Invalid base64 audio payload." }, 400);
+        }
+      }
+
+      if (targetType !== "play" && targetType !== "clip") {
+        return jsonRes({ error: 'targetType must be "play" or "clip".' }, 400);
+      }
+      if (!targetId) {
+        return jsonRes({ error: "targetId is required." }, 400);
+      }
+
+      const parsedMime = parseVoiceNoteMime(rawMime);
+      if (!parsedMime) {
+        return jsonRes({ error: "Unsupported audio MIME type." }, 400);
+      }
+      if (!bytes || bytes.byteLength === 0) {
+        return jsonRes({ error: "Audio payload cannot be empty." }, 400);
+      }
+      if (bytes.byteLength > MAX_VOICE_NOTE_BYTES) {
+        return jsonRes({ error: "Voice note exceeds 5 MB limit." }, 413);
+      }
+      if (!env.FILM_MEDIA && !isLocalTestEnv) {
+        return jsonRes({ error: "R2 storage binding (FILM_MEDIA) is not configured." }, 500);
+      }
+
+      const { teamIds, userProf, teams } = await loadActorTeamContext(env, fbCfg, kv, actor);
+      const isCoachOrAdmin = Boolean(
+        actor.isAdmin ||
+          actor.role === "admin" ||
+          actor.role === "coach" ||
+          userProf?.role === "coach" ||
+          userProf?.role === "admin" ||
+          teams.some((t) => isActorTeamCoach(t, actor))
+      );
+
+      if (targetType === "clip" && videoId) {
+        const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
+        if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
+          return jsonRes({ error: "Access denied for this film." }, 403);
+        }
+        if (!isCoachOrAdmin) {
+          const tl = await loadTimelineByVideo(env, fbCfg, kv, videoId);
+          const clipMatch = Array.isArray(tl?.keyframes)
+            ? tl.keyframes.find((k) => k && k.id === targetId)
+            : null;
+          const ownsClip = Boolean(clipMatch?.authorUid && clipMatch.authorUid === actor.uid);
+          const managesFilm = Boolean(meta && canActorManageFilm(actor, meta));
+          if (!ownsClip && !managesFilm) {
+            return jsonRes({ error: "Coach or clip author access required to save voice notes." }, 403);
+          }
+        }
+      } else if (!isCoachOrAdmin) {
+        if (targetType === "play") {
+          const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
+          const playMatch = (pb?.plays || []).find((pl) => pl && pl.id === targetId);
+          const ownsPrivatePlay = Boolean(
+            playMatch && playMatch.visibility === "private" && playMatch.coachUid === actor.uid
+          );
+          if (!ownsPrivatePlay) {
+            return jsonRes({ error: "Coach access required to save voice notes on team plays." }, 403);
+          }
+        } else {
+          return jsonRes({ error: "Coach access required to save voice notes." }, 403);
+        }
+      }
+
+      const prev = await loadVoiceNoteByTarget(env, fbCfg, kv, targetType, targetId);
+      const noteId = `vn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const safeTargetId = sanitizeVoiceTargetId(targetId);
+      const r2Key = `voice-notes/${targetType}/${safeTargetId}/${noteId}.${parsedMime.ext}`;
+
+      if (prev) {
+        const cleanups = [];
+        if (env.FILM_MEDIA && prev.r2Key) {
+          cleanups.push(env.FILM_MEDIA.delete(prev.r2Key));
+        }
+        if (prev.id && prev.id !== noteId) {
+          cleanups.push(kvDelete(env, voiceNoteIdKvKey(prev.id)));
+          cleanups.push(kvDelete(env, voiceNoteAudioKvKey(prev.id)));
+        }
+        await Promise.allSettled(cleanups);
+      }
+
+      if (env.FILM_MEDIA) {
+        await env.FILM_MEDIA.put(r2Key, bytes, {
+          httpMetadata: { contentType: parsedMime.storedMimeType }
+        });
+      } else {
+        await kvPut(env, voiceNoteAudioKvKey(noteId), {
+          mimeType: parsedMime.storedMimeType,
+          base64: bytesToBase64(bytes)
+        });
+      }
+
+      const parsedDur = Number(rawDuration);
+      const durationSec = Number.isFinite(parsedDur) && parsedDur >= 0 ? Math.round(parsedDur * 100) / 100 : 0;
+      const authorName = String(
+        userProf?.name ||
+          (actor.email && actor.email !== "app-device" ? actor.email : "") ||
+          (isCoachOrAdmin ? "Coach" : "Player")
+      ).trim();
+
+      const record = {
+        id: noteId,
+        targetType,
+        targetId,
+        ...(videoId ? { videoId } : {}),
+        mimeType: parsedMime.storedMimeType,
+        durationSec,
+        sizeBytes: bytes.byteLength,
+        authorName,
+        authorUid: actor.uid,
+        r2Key,
+        updatedAt: Date.now()
+      };
+      await saveVoiceNoteRecord(env, fbCfg, kv, record);
+      const audioUrl = await buildSignedVoiceAudioUrl(noteId, 21600, signingSecret);
+      return jsonRes({ voiceNote: sanitizeVoiceNoteForApi(record, audioUrl) }, 200);
+    }
+
+    if (p === "/api/voice-notes" && request.method === "GET") {
+      const targetType = String(url.searchParams.get("targetType") || "").trim().toLowerCase();
+      const targetId = String(url.searchParams.get("targetId") || "").trim();
+      if (targetType !== "play" && targetType !== "clip") {
+        return jsonRes({ error: 'targetType must be "play" or "clip".' }, 400);
+      }
+      if (!targetId) {
+        return jsonRes({ error: "targetId is required." }, 400);
+      }
+      const note = await loadVoiceNoteByTarget(env, fbCfg, kv, targetType, targetId);
+      if (!note) {
+        return jsonRes({ voiceNote: null });
+      }
+      if (note.targetType === "clip" && note.videoId) {
+        const [meta, { teamIds }] = await Promise.all([
+          loadFilmCatalogEntryById(env, fbCfg, kv, note.videoId),
+          loadActorTeamContext(env, fbCfg, kv, actor)
+        ]);
+        if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
+          return jsonRes({ error: "Access denied for this voice note." }, 403);
+        }
+      }
+      const audioUrl = await buildSignedVoiceAudioUrl(note.id, 21600, signingSecret);
+      return jsonRes({ voiceNote: sanitizeVoiceNoteForApi(note, audioUrl) });
+    }
+
+    const voiceDeleteMatch = p.match(/^\/api\/voice-notes\/([^/]+)$/);
+    if (voiceDeleteMatch && request.method === "DELETE") {
+      const noteId = decodeURIComponent(voiceDeleteMatch[1] || "").trim();
+      if (!noteId) {
+        return jsonRes({ error: "Voice note id is required." }, 400);
+      }
+      const note = await loadVoiceNoteById(env, fbCfg, kv, noteId);
+      if (!note) {
+        return jsonRes({ error: "Voice note not found." }, 404);
+      }
+      const { userProf, teams } = await loadActorTeamContext(env, fbCfg, kv, actor);
+      const isCoachOrAdmin = Boolean(
+        actor.isAdmin ||
+          actor.role === "admin" ||
+          actor.role === "coach" ||
+          userProf?.role === "coach" ||
+          userProf?.role === "admin" ||
+          teams.some((t) => isActorTeamCoach(t, actor))
+      );
+      if (note.authorUid !== actor.uid && !isCoachOrAdmin) {
+        return jsonRes({ error: "Only the author, a coach, or an admin can delete this voice note." }, 403);
+      }
+      if (env.FILM_MEDIA && note.r2Key) {
+        await Promise.allSettled([env.FILM_MEDIA.delete(note.r2Key)]);
+      }
+      await deleteVoiceNoteRecord(env, fbCfg, kv, note);
+      return jsonRes({ ok: true, id: noteId });
+    }
+
     if (p === "/api/profile" && request.method === "GET") {
       const profile = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
       return jsonRes({ profile });
@@ -1834,9 +2305,10 @@ export default {
     if (p === "/api/playbook" && request.method === "GET") {
       const teamIdParam = url.searchParams.get("teamId") || "";
       const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, teamIdParam, seedTeams, seedProfile);
+      const plays = await hydratePlaysWithVoiceNotes(env, fbCfg, kv, pb.plays, signingSecret);
       return jsonRes({
         teamId: pb.teamId,
-        plays: pb.plays,
+        plays,
         techniques: WATER_POLO_TECHNIQUES,
         situations: TACTICAL_SITUATIONS,
         glossary: pb.glossary,
@@ -1881,7 +2353,8 @@ export default {
       };
       await savePlaybookPlayToFirestore(newPlay, fbCfg);
       invalidateCache("playbook:");
-      return jsonRes({ ok: true, play: newPlay }, 201);
+      const play = await hydratePlayWithVoiceNote(env, fbCfg, kv, newPlay, signingSecret);
+      return jsonRes({ ok: true, play }, 201);
     }
 
     if (p === "/api/playbook/strategies" && request.method === "POST") {
@@ -2063,7 +2536,8 @@ export default {
         fbCfg
       );
       invalidateCache(`playbook:${targetTeamId}:`);
-      return jsonRes({ ok: true, play: { ...targetPlay, filmLink } });
+      const play = await hydratePlayWithVoiceNote(env, fbCfg, kv, { ...targetPlay, filmLink }, signingSecret);
+      return jsonRes({ ok: true, play });
     }
 
     const pbPatchMatch = p.match(/^\/api\/playbook\/([^/]+)$/);
@@ -2093,14 +2567,18 @@ export default {
         );
       }
       invalidateCache(`playbook:${targetTeamId}:`);
-      return jsonRes({
-        ok: true,
-        play: {
+      const play = await hydratePlayWithVoiceNote(
+        env,
+        fbCfg,
+        kv,
+        {
           ...targetPlay,
           ...(typeof body.teamCallName === "string" ? { teamCallName: body.teamCallName.trim() } : {}),
           ...(typeof body.playerNotes === "string" ? { playerNotes: body.playerNotes } : {})
-        }
-      });
+        },
+        signingSecret
+      );
+      return jsonRes({ ok: true, play });
     }
 
     // ---------- COACH AI & SLICE PLAY ----------
@@ -2688,7 +3166,8 @@ export default {
           const meta = upsertFilmMetaOnAnalyze(filmMeta, video, body, actorWithProfile);
           await saveFilmCatalogEntry(env, fbCfg, kv, meta);
         }
-        return jsonRes({ ...existingTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
+        const hydratedTl = await hydrateTimelineWithVoiceNotes(env, fbCfg, kv, existingTl, signingSecret);
+        return jsonRes({ ...hydratedTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
       }
       const existingProtectedKeyframes = Array.isArray(existingTl?.keyframes)
         ? existingTl.keyframes.filter(
@@ -2792,12 +3271,15 @@ export default {
             })());
           }
         }
-        return jsonRes({ ...saved, cached: false, autoHdQueued });
+        const hydratedSaved = await hydrateTimelineWithVoiceNotes(env, fbCfg, kv, saved, signingSecret);
+        return jsonRes({ ...hydratedSaved, cached: false, autoHdQueued });
       }
       if (existingProtectedKeyframes.length > 0 && existingTl) {
-        return jsonRes({ ...existingTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
+        const hydratedTl = await hydrateTimelineWithVoiceNotes(env, fbCfg, kv, existingTl, signingSecret);
+        return jsonRes({ ...hydratedTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
       }
-      return jsonRes({ ...timeline, publishedAt: timeline.publishedAt || video.publishedAt || "", cached: false });
+      const hydratedTimeline = await hydrateTimelineWithVoiceNotes(env, fbCfg, kv, timeline, signingSecret);
+      return jsonRes({ ...hydratedTimeline, publishedAt: timeline.publishedAt || video.publishedAt || "", cached: false });
     }
 
     if ((p === "/api/ai/deep-analyze-play" || p === "/api/ai/extract-clip") && request.method === "POST") {
@@ -2832,14 +3314,22 @@ export default {
           minOverlapRatio: 0.5
         });
         if (overlapHit.matched) {
+          const hydrated = await hydrateClipAndKeyframesWithVoiceNotes(
+            env,
+            fbCfg,
+            kv,
+            overlapHit.play,
+            tl.keyframes || [],
+            signingSecret
+          );
           return jsonRes({
             ok: true,
             reused: true,
             overlapRatio: overlapHit.overlapRatio,
             overlapSec: overlapHit.overlapSec,
             keyframeIdx: overlapHit.index,
-            play: overlapHit.play,
-            keyframes: tl.keyframes || []
+            play: hydrated.play,
+            keyframes: hydrated.keyframes || []
           });
         }
       }
@@ -2981,12 +3471,20 @@ export default {
         tracePromise
       ]);
 
+      const hydrated = await hydrateClipAndKeyframesWithVoiceNotes(
+        env,
+        fbCfg,
+        kv,
+        savedPlay,
+        tl.keyframes,
+        signingSecret
+      );
       return jsonRes({
         ok: true,
         reused: false,
         keyframeIdx: finalIdx,
-        play: savedPlay,
-        keyframes: tl.keyframes,
+        play: hydrated.play,
+        keyframes: hydrated.keyframes,
         savedTraceCount
       });
     }
@@ -3207,7 +3705,15 @@ export default {
       tl.keyframes.sort((a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0));
       const keyframeIdx = tl.keyframes.indexOf(created);
       await saveTimelineByVideo(env, fbCfg, kv, tl);
-      return jsonRes({ ok: true, keyframeIdx, play: created, keyframes: tl.keyframes }, 201);
+      const hydrated = await hydrateClipAndKeyframesWithVoiceNotes(
+        env,
+        fbCfg,
+        kv,
+        created,
+        tl.keyframes,
+        signingSecret
+      );
+      return jsonRes({ ok: true, keyframeIdx, play: hydrated.play, keyframes: hydrated.keyframes }, 201);
     }
 
     if (p === "/api/ai/film-play" && request.method === "PATCH") {
@@ -3245,7 +3751,8 @@ export default {
       if (body.action === "delete" || body.delete === true) {
         tl.keyframes.splice(idx, 1);
         await saveTimelineByVideo(env, fbCfg, kv, tl);
-        return jsonRes({ ok: true, deleted: true, total: tl.keyframes.length, keyframes: tl.keyframes });
+        const hydratedDel = await hydrateClipAndKeyframesWithVoiceNotes(env, fbCfg, kv, null, tl.keyframes, signingSecret);
+        return jsonRes({ ok: true, deleted: true, total: tl.keyframes.length, keyframes: hydratedDel.keyframes });
       }
       const next = applyFilmKeyframePatch(
         tl.keyframes[idx],
@@ -3262,7 +3769,8 @@ export default {
       tl.keyframes.sort((a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0));
       const nextIdx = tl.keyframes.indexOf(next);
       await saveTimelineByVideo(env, fbCfg, kv, tl);
-      return jsonRes({ ok: true, keyframeIdx: nextIdx, play: next, keyframes: tl.keyframes });
+      const hydratedPatch = await hydrateClipAndKeyframesWithVoiceNotes(env, fbCfg, kv, next, tl.keyframes, signingSecret);
+      return jsonRes({ ok: true, keyframeIdx: nextIdx, play: hydratedPatch.play, keyframes: hydratedPatch.keyframes });
     }
 
     if (p === "/api/ai/youtube-to-drills" && request.method === "POST") {

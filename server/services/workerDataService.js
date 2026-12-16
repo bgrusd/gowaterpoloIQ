@@ -20,7 +20,9 @@ import {
   fetchFilmTraceFromFirestore,
   fetchTacticalTimelineFromFirestore,
   fsBatchSetDocs,
+  fsDeleteDoc,
   fsGetDoc,
+  fsListDocs,
   fsSetDoc,
   getAvatarFromFirestore,
   getSystemConfigFromFirestore,
@@ -370,7 +372,14 @@ export function createKvHelpers(memStore) {
     }
   }
 
-  return { kvGet, kvGetOptional, kvPut };
+  async function kvDelete(env, key) {
+    memStore.delete(key);
+    if (env.APP_STORE && typeof env.APP_STORE.delete === "function") {
+      await env.APP_STORE.delete(key);
+    }
+  }
+
+  return { kvGet, kvGetOptional, kvPut, kvDelete };
 }
 
 export function fallbackUidFromEmail(email = "") {
@@ -1460,12 +1469,197 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
   });
 }
 
+// =====================================================================
+// Cloud-Saved Coach Voice Notes (Firestore + KV Mirror)
+// =====================================================================
+
+export function sanitizeVoiceTargetId(rawId = "") {
+  return (
+    String(rawId || "")
+      .trim()
+      .replace(/\.\./g, "_")
+      .replace(/[^a-zA-Z0-9._-]/g, "_")
+      .slice(0, 100) || "target"
+  );
+}
+
+export function voiceNoteDocId(targetType, targetId) {
+  return `${String(targetType || "").trim()}_${sanitizeVoiceTargetId(targetId)}`;
+}
+
+export function voiceNoteTargetKvKey(targetType, targetId) {
+  return `voice-note:${String(targetType || "").trim()}:${String(targetId || "").trim()}`;
+}
+
+export function voiceNoteIdKvKey(id) {
+  return `voice-note:id:${String(id || "").trim()}`;
+}
+
+export function voiceNoteAudioKvKey(id) {
+  return `voice-note:audio:${String(id || "").trim()}`;
+}
+
+export function sanitizeVoiceNoteForApi(note, audioUrl = "") {
+  if (!note || typeof note !== "object") return null;
+  return {
+    id: String(note.id || ""),
+    targetType: note.targetType === "clip" ? "clip" : "play",
+    targetId: String(note.targetId || ""),
+    ...(note.videoId ? { videoId: String(note.videoId) } : {}),
+    mimeType: String(note.mimeType || "audio/webm"),
+    durationSec: Number.isFinite(Number(note.durationSec)) ? Number(note.durationSec) : 0,
+    sizeBytes: Number.isFinite(Number(note.sizeBytes)) ? Number(note.sizeBytes) : 0,
+    authorName: String(note.authorName || ""),
+    authorUid: String(note.authorUid || ""),
+    updatedAt: Number(note.updatedAt) || 0,
+    audioUrl: String(audioUrl || note.audioUrl || "")
+  };
+}
+
+export async function loadVoiceNoteByTarget(env, fbCfg, kv, targetType, targetId) {
+  const cleanType = targetType === "clip" ? "clip" : targetType === "play" ? "play" : "";
+  const cleanId = String(targetId || "").trim();
+  if (!cleanType || !cleanId) return null;
+
+  const fsDoc = await fsGetDoc("voiceNotes", voiceNoteDocId(cleanType, cleanId), fbCfg);
+  if (fsDoc) {
+    if (fsDoc.deleted || !fsDoc.id) return null;
+    return fsDoc;
+  }
+
+  const kvDoc = await kv.kvGetOptional(env, voiceNoteTargetKvKey(cleanType, cleanId));
+  if (kvDoc && !kvDoc.deleted && kvDoc.id) {
+    return kvDoc;
+  }
+  return null;
+}
+
+export async function loadVoiceNotesMap(env, fbCfg, kv, targetType = "", targetIds = []) {
+  const out = new Map();
+  const cleanType = targetType === "clip" ? "clip" : targetType === "play" ? "play" : "";
+
+  const fsRows = await getCached("voiceNotes:all", 60_000, async () => {
+    const rows = await fsListDocs("voiceNotes", { pageSize: 300 }, fbCfg);
+    return Array.isArray(rows) ? rows : null;
+  });
+
+  if (Array.isArray(fsRows)) {
+    for (const r of fsRows) {
+      if (!r || r.deleted || !r.id || !r.targetType || !r.targetId) continue;
+      if (cleanType && r.targetType !== cleanType) continue;
+      out.set(`${r.targetType}:${r.targetId}`, r);
+    }
+    return out;
+  }
+
+  if (env.APP_STORE && typeof env.APP_STORE.list === "function") {
+    try {
+      const prefix = cleanType ? `voice-note:${cleanType}:` : "voice-note:";
+      const listed = await env.APP_STORE.list({ prefix, limit: 500 });
+      const keys = (listed?.keys || [])
+        .map((k) => k?.name)
+        .filter((k) => k && !k.startsWith("voice-note:id:") && !k.startsWith("voice-note:audio:"));
+      const docs = await Promise.all(keys.map((k) => kv.kvGetOptional(env, k)));
+      for (const d of docs) {
+        if (!d || d.deleted || !d.id || !d.targetType || !d.targetId) continue;
+        if (cleanType && d.targetType !== cleanType) continue;
+        out.set(`${d.targetType}:${d.targetId}`, d);
+      }
+      return out;
+    } catch {
+      // fall through to explicit targetIds lookup
+    }
+  }
+
+  if (cleanType && Array.isArray(targetIds) && targetIds.length > 0) {
+    const uniqueIds = Array.from(new Set(targetIds.map((id) => String(id || "").trim()).filter(Boolean)));
+    const docs = await Promise.all(
+      uniqueIds.map((id) => kv.kvGetOptional(env, voiceNoteTargetKvKey(cleanType, id)))
+    );
+    for (const d of docs) {
+      if (!d || d.deleted || !d.id || !d.targetId) continue;
+      out.set(`${cleanType}:${d.targetId}`, d);
+    }
+  }
+  return out;
+}
+
+export async function loadVoiceNoteById(env, fbCfg, kv, noteId) {
+  const cleanId = String(noteId || "").trim();
+  if (!cleanId) return null;
+  const kvHit = await kv.kvGetOptional(env, voiceNoteIdKvKey(cleanId));
+  if (kvHit && !kvHit.deleted && kvHit.id) {
+    return kvHit;
+  }
+  const map = await loadVoiceNotesMap(env, fbCfg, kv);
+  for (const record of map.values()) {
+    if (record?.id === cleanId && !record.deleted) {
+      await kv.kvPut(env, voiceNoteIdKvKey(cleanId), record);
+      return record;
+    }
+  }
+  return null;
+}
+
+export async function saveVoiceNoteRecord(env, fbCfg, kv, record) {
+  if (!record?.id || !record?.targetType || !record?.targetId) return;
+  await Promise.all([
+    fsSetDoc("voiceNotes", voiceNoteDocId(record.targetType, record.targetId), record, fbCfg),
+    kv.kvPut(env, voiceNoteTargetKvKey(record.targetType, record.targetId), record),
+    kv.kvPut(env, voiceNoteIdKvKey(record.id), record)
+  ]);
+  invalidateCache("voiceNotes:");
+  if (record.targetType === "play") {
+    invalidateCache("playbook:");
+  }
+}
+
+export async function deleteVoiceNoteRecord(env, fbCfg, kv, record) {
+  if (!record?.id || !record?.targetType || !record?.targetId) return;
+  const deletes = [
+    fsDeleteDoc("voiceNotes", voiceNoteDocId(record.targetType, record.targetId), fbCfg)
+  ];
+  if (typeof kv.kvDelete === "function") {
+    deletes.push(
+      kv.kvDelete(env, voiceNoteTargetKvKey(record.targetType, record.targetId)),
+      kv.kvDelete(env, voiceNoteIdKvKey(record.id)),
+      kv.kvDelete(env, voiceNoteAudioKvKey(record.id))
+    );
+  }
+  await Promise.allSettled(deletes);
+  invalidateCache("voiceNotes:");
+  if (record.targetType === "play") {
+    invalidateCache("playbook:");
+  }
+}
+
+export async function attachSignedVoiceNotes(items = [], targetType, notesMap, signUrlFn) {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  return Promise.all(
+    items.map(async (item) => {
+      if (!item || typeof item !== "object") return item;
+      const targetId = String(item.id || "").trim();
+      const record = targetId ? notesMap.get(`${targetType}:${targetId}`) : null;
+      if (record) {
+        const audioUrl = await signUrlFn(record.id);
+        return {
+          ...item,
+          voiceNote: sanitizeVoiceNoteForApi(record, audioUrl)
+        };
+      }
+      return item;
+    })
+  );
+}
+
 export {
   DEFAULT_ADMIN_UID,
   deleteCoachDraftFromFirestore,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
+  fsDeleteDoc,
   fsGetDoc,
+  fsSetDoc,
   getAvatarFromFirestore,
   getSystemConfigFromFirestore,
   listCoachDraftsFromFirestore,
