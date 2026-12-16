@@ -20,6 +20,8 @@ import {
   upsertFilmMetaOnAnalyze
 } from "../services/filmLibraryService.js";
 import { GEMINI_MODEL_TIERS } from "../services/geminiVideoService.js";
+import workerApp from "../../worker/index.js";
+import { invalidateCache } from "../services/workerDataService.js";
 
 test("findOverlappingExtractedPlay reuses HD plays with >=50% overlap or +-4s timestamp hit", () => {
   const timeline = {
@@ -676,4 +678,244 @@ test("mergeAiUpgradePreservingUserWork protects user-built plays and coach revis
   const snap = buildAiSnapshotFromPlay({ outcome: "Goal", tSec: 10 });
   assert.equal("playCall" in snap, false);
   assert.equal(snap.label, "Goal");
+});
+
+function createFilmTestKv() {
+  const backing = new Map();
+  return {
+    backing,
+    appStore: {
+      async get(key, type) {
+        const val = backing.get(key);
+        if (val === undefined) return null;
+        return type === "json" ? JSON.parse(val) : val;
+      },
+      async put(key, val) {
+        backing.set(key, typeof val === "string" ? val : JSON.stringify(val));
+      },
+      async delete(key) {
+        backing.delete(key);
+      }
+    }
+  };
+}
+
+async function signFilmTestToken({ email, uid, role = "coach", secret }) {
+  const payload = { email, uid, role, exp: Date.now() + 3600_000 };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = Buffer.from(new Uint8Array(sigBuf))
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payloadB64}.${sigB64}`;
+}
+
+test("PATCH /api/ai/film-play supports deleteRevisionId with author/coach permissions and aiOriginal fallback", async () => {
+  const { backing, appStore } = createFilmTestKv();
+  const env = {
+    APP_ACCESS_KEY: "test-access-key",
+    SESSION_SIGNING_SECRET: "film-rev-delete-secret",
+    APP_STORE: appStore
+  };
+  invalidateCache();
+
+  const coachToken = await signFilmTestToken({
+    email: "coach.b@club.org",
+    uid: "uid-coach-b",
+    role: "coach",
+    secret: env.SESSION_SIGNING_SECRET
+  });
+  const player1Token = await signFilmTestToken({
+    email: "player1@club.org",
+    uid: "uid-player-1",
+    role: "player",
+    secret: env.SESSION_SIGNING_SECRET
+  });
+  const player2Token = await signFilmTestToken({
+    email: "player2@club.org",
+    uid: "uid-player-2",
+    role: "player",
+    secret: env.SESSION_SIGNING_SECRET
+  });
+
+  // Seed an AI-base clip with 0 revisions initially
+  const videoId = "yt_rev_test_1";
+  backing.set(
+    `timeline:${videoId}`,
+    JSON.stringify({
+      videoId,
+      youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      title: "Revision Delete Test",
+      keyframes: [
+        {
+          id: "kf-ai-1",
+          tSec: 30,
+          playStartSec: 30,
+          endSec: 48,
+          outcomeSec: 48,
+          outcome: "AI 6-on-5 Goal",
+          label: "AI 6-on-5 Goal",
+          callout: "AI detected weakside skip",
+          tactical2D: { formation: "6v5 4-2", players: [{ id: "O1", x: 20, y: 30 }], actions: [] }
+        }
+      ]
+    })
+  );
+
+  // Coach adds a revision on kf-ai-1
+  const addCoachRevRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${coachToken}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        patch: {
+          label: "Coach 4-2 Adjustment",
+          playCall: "California 4-2",
+          description: "Hold 4-spot longer",
+          authorName: "Coach Brandon",
+          authorRole: "coach",
+          saveMode: "new-version"
+        }
+      })
+    }),
+    env
+  );
+  assert.equal(addCoachRevRes.status, 200);
+  const afterCoachJson = await addCoachRevRes.json();
+  const coachRevId = afterCoachJson.play.revisions[0].id;
+  assert.equal(afterCoachJson.play.revisions.length, 1);
+
+  // Player 1 adds their own revision on kf-ai-1
+  const addPlayerRevRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${player1Token}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        patch: {
+          label: "Player 1 Read",
+          description: "Defender dropped early",
+          authorName: "Maya",
+          authorRole: "player",
+          saveMode: "new-version"
+        }
+      })
+    }),
+    env
+  );
+  assert.equal(addPlayerRevRes.status, 200);
+  const afterPlayerJson = await addPlayerRevRes.json();
+  assert.equal(afterPlayerJson.play.revisions.length, 2);
+  const playerRevId = afterPlayerJson.play.revisions[1].id;
+
+  // Player 2 cannot delete Coach's or Player 1's revision (403)
+  const forbiddenRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${player2Token}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        deleteRevisionId: playerRevId
+      })
+    }),
+    env
+  );
+  assert.equal(forbiddenRes.status, 403);
+
+  // Player 1 CAN delete their own revision; Coach revision remains intact
+  const playerSelfDelRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${player1Token}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        deleteRevisionId: playerRevId
+      })
+    }),
+    env
+  );
+  assert.equal(playerSelfDelRes.status, 200);
+  const afterSelfDel = await playerSelfDelRes.json();
+  assert.equal(afterSelfDel.deletedRevisionId, playerRevId);
+  assert.equal(afterSelfDel.play.revisions.length, 1);
+  assert.equal(afterSelfDel.play.revisions[0].id, coachRevId);
+  assert.equal(afterSelfDel.play.label, "Coach 4-2 Adjustment");
+
+  // Unknown revision id returns 404
+  const missingRevRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${coachToken}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        deleteRevisionId: "rev-does-not-exist"
+      })
+    }),
+    env
+  );
+  assert.equal(missingRevRes.status, 404);
+
+  // Coach deletes the remaining Coach revision -> base AI clip remains & restores aiOriginal
+  const coachDelRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/ai/film-play", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${coachToken}`
+      },
+      body: JSON.stringify({
+        videoId,
+        keyframeIdx: 0,
+        id: "kf-ai-1",
+        deleteRevisionId: coachRevId
+      })
+    }),
+    env
+  );
+  assert.equal(coachDelRes.status, 200);
+  const afterCoachDel = await coachDelRes.json();
+  assert.equal(afterCoachDel.play.revisions.length, 0);
+  assert.equal(afterCoachDel.play.label, "AI 6-on-5 Goal");
+  assert.equal(afterCoachDel.play.callout, "AI detected weakside skip");
+  assert.equal(afterCoachDel.play.coachVerified, false);
+  assert.equal(afterCoachDel.keyframes.length, 1);
 });

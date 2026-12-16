@@ -58,17 +58,44 @@ const MAX_GLOBAL_LB_ENTRIES = 200;
 let globalLbCache = { data: null, fetchedAt: 0 };
 
 export const LEADERBOARD_CATEGORIES = ["all", "6-on-5", "6-on-6", "counter", "defense"];
+export const GAME_MODES = ["read", "position", "draw-cut", "sequence", "pass-craft"];
+
+function getTotalCorrectCount(s = {}) {
+  return Math.max(
+    Number(s.totalCorrect || 0),
+    Number(s.correctCount || 0),
+    Number(s.correctAttempts || 0),
+    Number(s.categoryStats?.all?.correctCount || 0)
+  );
+}
 
 export const ACHIEVEMENT_DEFINITIONS = [
-  { id: "first-read", check: (s) => s.correctCount >= 1 },
-  { id: "hot-hand", check: (s) => s.bestStreak >= 5 },
-  { id: "speed-demon", check: (s) => s.fastestReadMs != null && s.fastestReadMs < 2500 },
+  { id: "first-read", check: (s) => getTotalCorrectCount(s) >= 1 },
+  { id: "hot-hand", check: (s) => Number(s.bestStreak || 0) >= 5 },
+  { id: "speed-demon", check: (s) => s.fastestReadMs != null && Number(s.fastestReadMs) < 2500 },
+  { id: "counter-jet", check: (s) => (s.categoryStats?.counter?.correctCount || 0) >= 5 },
   { id: "lockdown", check: (s) => (s.categoryStats?.defense?.correctCount || 0) >= 5 },
   { id: "six-on-five", check: (s) => (s.categoryStats?.["6-on-5"]?.correctCount || 0) >= 5 },
-  { id: "playmaker", check: (s) => s.playmakerClears >= 5 },
-  { id: "olympic-brain", check: (s) => s.olympicClears >= 3 },
-  { id: "film-room", check: (s) => (s.categoryStats?.all?.correctCount || 0) >= 25 }
+  { id: "balance-master", check: (s) => (s.gameModeStats?.position?.correctCount || 0) >= 5 },
+  { id: "lane-cutter", check: (s) => (s.gameModeStats?.["draw-cut"]?.correctCount || 0) >= 5 },
+  { id: "pass-artisan", check: (s) => (s.gameModeStats?.["pass-craft"]?.correctCount || 0) >= 5 },
+  { id: "playmaker", check: (s) => (s.gameModeStats?.sequence?.correctCount || 0) >= 5 || Number(s.playmakerClears || 0) >= 5 },
+  { id: "buzzer-beater", check: (s) => Number(s.blitzClears || 0) >= 5 },
+  { id: "olympic-brain", check: (s) => Number(s.olympicClears || 0) >= 3 },
+  { id: "film-room", check: (s) => getTotalCorrectCount(s) >= 25 }
 ];
+
+export const ACHIEVEMENT_IDS = ACHIEVEMENT_DEFINITIONS.map((d) => d.id);
+
+export function normalizeGameMode(rawGameMode = "read") {
+  const raw = String(rawGameMode || "").trim().toLowerCase();
+  if (!raw || raw === "read" || raw === "standard" || raw === "classic") return "read";
+  if (raw === "position" || raw === "drag-position") return "position";
+  if (raw === "draw-cut" || raw === "draw_cut" || raw === "draw-path" || raw === "drawcut") return "draw-cut";
+  if (raw === "sequence" || raw === "chain") return "sequence";
+  if (raw === "pass-craft" || raw === "pass_craft" || raw === "pass-type" || raw === "passcraft") return "pass-craft";
+  return "read";
+}
 
 export function normalizeCategory(rawCategory = "all", side = "") {
   const raw = String(rawCategory || "").trim().toLowerCase();
@@ -189,6 +216,83 @@ function applyAttemptToCategoryStat(prevStat, correct, reactionMs) {
     accuracyPct: Math.round((nextCorrect / nextTotal) * 100),
     avgReactionMs: nextAvg,
     fastestMs: nextFastest
+  };
+}
+
+export function normalizeGameModeStats(rawStats) {
+  const out = {};
+  const src = rawStats && typeof rawStats === "object" && !Array.isArray(rawStats) ? rawStats : {};
+  for (const [rawKey, cur] of Object.entries(src)) {
+    if (!cur || typeof cur !== "object") continue;
+    const mode = GAME_MODES.includes(rawKey) ? rawKey : normalizeGameMode(rawKey);
+    const totalAttempts = Math.max(0, Math.round(Number(cur.totalAttempts || 0)));
+    const correctCount = Math.max(0, Math.min(totalAttempts, Math.round(Number(cur.correctCount || 0))));
+    const curFastest = cur.fastestMs != null && Number.isFinite(Number(cur.fastestMs)) && Number(cur.fastestMs) > 0
+      ? Math.round(Number(cur.fastestMs))
+      : null;
+    const prev = out[mode];
+    if (!prev) {
+      out[mode] = {
+        correctCount,
+        totalAttempts,
+        fastestMs: curFastest
+      };
+    } else {
+      out[mode] = {
+        correctCount: prev.correctCount + correctCount,
+        totalAttempts: prev.totalAttempts + totalAttempts,
+        fastestMs: prev.fastestMs != null && curFastest != null
+          ? Math.min(prev.fastestMs, curFastest)
+          : (prev.fastestMs ?? curFastest)
+      };
+    }
+  }
+  return out;
+}
+
+function applyAttemptToGameModeStat(prevStat, correct, reactionMs) {
+  const prevTotal = Math.max(0, Math.round(Number(prevStat?.totalAttempts || 0)));
+  const prevCorrect = Math.max(0, Math.min(prevTotal, Math.round(Number(prevStat?.correctCount || 0))));
+  const prevFastest = prevStat?.fastestMs != null && Number.isFinite(Number(prevStat.fastestMs)) && Number(prevStat.fastestMs) > 0
+    ? Math.round(Number(prevStat.fastestMs))
+    : null;
+  const nextTotal = prevTotal + 1;
+  const nextCorrect = prevCorrect + (correct ? 1 : 0);
+  const validRt = Number.isFinite(Number(reactionMs)) && Number(reactionMs) > 0 ? Math.round(Number(reactionMs)) : 0;
+  const nextFastest = correct && validRt > 0
+    ? (prevFastest != null ? Math.min(prevFastest, validRt) : validRt)
+    : prevFastest;
+  return {
+    correctCount: nextCorrect,
+    totalAttempts: nextTotal,
+    fastestMs: nextFastest
+  };
+}
+
+export function normalizePersonalRecords(rawRecords = {}, fallbacks = {}) {
+  const src = rawRecords && typeof rawRecords === "object" && !Array.isArray(rawRecords) ? rawRecords : {};
+  const fb = fallbacks && typeof fallbacks === "object" && !Array.isArray(fallbacks) ? fallbacks : {};
+  const rawFastest = src.fastestReadMs ?? fb.fastestReadMs ?? null;
+  const fastestReadMs = rawFastest != null && Number.isFinite(Number(rawFastest)) && Number(rawFastest) > 0
+    ? Math.round(Number(rawFastest))
+    : null;
+  const bestStreak = Math.max(0, Math.round(Number(src.bestStreak ?? fb.bestStreak ?? 0)));
+  const olympicClears = Math.max(0, Math.round(Number(src.olympicClears ?? fb.olympicClears ?? 0)));
+  const playmakerClears = Math.max(0, Math.round(Number(src.playmakerClears ?? fb.playmakerClears ?? 0)));
+  const blitzClears = Math.max(0, Math.round(Number(src.blitzClears ?? fb.blitzClears ?? 0)));
+  const categoryStats = normalizeCategoryStats(src.categoryStats ?? fb.categoryStats, fb.fallbackAll ?? null);
+  const rawModeStats = src.gameModeStats && Object.keys(src.gameModeStats).length > 0
+    ? src.gameModeStats
+    : (fb.gameModeStats ?? src.gameModeStats);
+  const gameModeStats = normalizeGameModeStats(rawModeStats);
+  return {
+    fastestReadMs,
+    bestStreak,
+    olympicClears,
+    playmakerClears,
+    blitzClears,
+    categoryStats,
+    gameModeStats
   };
 }
 
@@ -549,7 +653,11 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   if (actor) actor.teamIds = teamIds;
   const xp = Number(fsUser.xp || 0);
   const streak = Number(fsUser.streak || 0);
-  const bestStreak = Math.max(streak, Number(fsUser.bestStreak || 0));
+  const bestStreak = Math.max(
+    streak,
+    Number(fsUser.bestStreak || 0),
+    Number(fsUser.personalRecords?.bestStreak || 0)
+  );
   const completedDrills = fsUser.completedDrills && typeof fsUser.completedDrills === "object" && !Array.isArray(fsUser.completedDrills)
     ? fsUser.completedDrills
     : {};
@@ -557,24 +665,30 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
   const correctAttempts = Number.isFinite(Number(fsUser.correctAttempts))
     ? Number(fsUser.correctAttempts)
     : (totalAttempts > 0 ? Math.round((totalAttempts * Number(fsUser.accuracy || 0)) / 100) : 0);
-  const fastestReadMs = fsUser.fastestReadMs != null && Number.isFinite(Number(fsUser.fastestReadMs)) && Number(fsUser.fastestReadMs) > 0
-    ? Math.round(Number(fsUser.fastestReadMs))
-    : null;
-  const olympicClears = Math.max(0, Math.round(Number(fsUser.olympicClears || 0)));
-  const playmakerClears = Math.max(0, Math.round(Number(fsUser.playmakerClears || 0)));
-  const categoryStats = normalizeCategoryStats(fsUser.categoryStats, {
-    totalAttempts,
-    correctCount: correctAttempts,
-    avgReactionMs: Number(fsUser.avgRtMs || 0),
-    fastestMs: fastestReadMs
-  });
-  const personalRecords = {
-    fastestReadMs,
+  const personalRecords = normalizePersonalRecords(fsUser.personalRecords, {
+    fastestReadMs: fsUser.fastestReadMs,
     bestStreak,
+    olympicClears: fsUser.olympicClears,
+    playmakerClears: fsUser.playmakerClears,
+    blitzClears: fsUser.blitzClears,
+    categoryStats: fsUser.categoryStats,
+    gameModeStats: fsUser.gameModeStats,
+    fallbackAll: {
+      totalAttempts,
+      correctCount: correctAttempts,
+      avgReactionMs: Number(fsUser.avgRtMs || 0),
+      fastestMs: fsUser.fastestReadMs ?? fsUser.personalRecords?.fastestReadMs ?? null
+    }
+  });
+  personalRecords.bestStreak = Math.max(bestStreak, personalRecords.bestStreak);
+  const {
+    fastestReadMs,
     olympicClears,
     playmakerClears,
-    categoryStats
-  };
+    blitzClears,
+    categoryStats,
+    gameModeStats
+  } = personalRecords;
   const achievements = Array.isArray(fsUser.achievements)
     ? fsUser.achievements.filter((x) => typeof x === "string")
     : [];
@@ -605,7 +719,9 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     fastestReadMs,
     olympicClears,
     playmakerClears,
+    blitzClears,
     categoryStats,
+    gameModeStats,
     personalRecords,
     achievements,
     showOnGlobalLeaderboard,
@@ -798,6 +914,8 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
   const normalizedCategory = normalizeCategory(body.category, body.side);
   const difficulty = String(body.difficulty || "").trim().toLowerCase();
   const rawGameMode = String(body.gameMode || body.mode || "").trim().toLowerCase();
+  const gameMode = normalizeGameMode(rawGameMode);
+  const countdownMode = Boolean(body.countdownMode);
   const isMultiStep = Boolean(
     body.multiStep ||
     body.isMultiStep ||
@@ -813,7 +931,8 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     drillId: String(body.drillId || body.clipId || ""),
     category: normalizedCategory,
     ...(difficulty ? { difficulty } : {}),
-    ...(rawGameMode ? { gameMode: rawGameMode } : {}),
+    gameMode,
+    ...(body.countdownMode !== undefined ? { countdownMode } : {}),
     correct: Boolean(body.correct),
     reactionMs,
     selectedTargetId: body.selectedTargetId ? String(body.selectedTargetId) : undefined,
@@ -862,6 +981,9 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     );
   }
 
+  const gameModeStats = normalizeGameModeStats(cur.gameModeStats ?? cur.personalRecords?.gameModeStats);
+  gameModeStats[gameMode] = applyAttemptToGameModeStat(gameModeStats[gameMode], attempt.correct, attempt.reactionMs);
+
   const prevFastest = cur.fastestReadMs != null && Number.isFinite(Number(cur.fastestReadMs)) && Number(cur.fastestReadMs) > 0
     ? Number(cur.fastestReadMs)
     : null;
@@ -870,25 +992,31 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     : prevFastest;
 
   const olympicClears = Number(cur.olympicClears || 0) + (attempt.correct && difficulty === "olympic" ? 1 : 0);
-  const isPlaymakerAttempt = (Boolean(rawGameMode) && rawGameMode !== "read") || isMultiStep;
+  const isPlaymakerAttempt = gameMode === "sequence" || rawGameMode === "playmaker" || isMultiStep;
   const playmakerClears = Number(cur.playmakerClears || 0) + (attempt.correct && isPlaymakerAttempt ? 1 : 0);
+  const blitzClears = Number(cur.blitzClears ?? cur.personalRecords?.blitzClears ?? 0) + (attempt.correct && countdownMode ? 1 : 0);
 
-  const personalRecords = {
+  const personalRecords = normalizePersonalRecords({
     fastestReadMs,
     bestStreak,
     olympicClears,
     playmakerClears,
-    categoryStats
-  };
+    blitzClears,
+    categoryStats,
+    gameModeStats
+  });
 
   const { achievements, newlyUnlockedAchievements } = evaluateAchievements(
     {
       correctCount: correctAttempts,
+      totalCorrect: correctAttempts,
       bestStreak,
       fastestReadMs,
       olympicClears,
       playmakerClears,
-      categoryStats
+      blitzClears,
+      categoryStats,
+      gameModeStats
     },
     cur.achievements
   );
@@ -929,7 +1057,9 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     fastestReadMs,
     olympicClears,
     playmakerClears,
+    blitzClears,
     categoryStats,
+    gameModeStats,
     personalRecords,
     achievements
   };
@@ -956,7 +1086,9 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
           "fastestReadMs",
           "olympicClears",
           "playmakerClears",
+          "blitzClears",
           "categoryStats",
+          "gameModeStats",
           "personalRecords",
           "achievements"
         ]
@@ -1001,6 +1133,8 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     newlyUnlockedAchievements,
     achievements,
     fastestReadMs,
+    blitzClears,
+    gameModeStats,
     personalRecords,
     categoryStats,
     stats: {
@@ -1016,10 +1150,12 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
       fastestReadMs,
       olympicClears,
       playmakerClears,
+      blitzClears,
       achievements,
       newlyUnlockedAchievements,
       personalRecords,
-      categoryStats
+      categoryStats,
+      gameModeStats
     }
   };
 }
@@ -1043,13 +1179,17 @@ export async function resetUserProgress(env, fbCfg, kv, actor, seedTeams = () =>
     fastestReadMs: null,
     olympicClears: 0,
     playmakerClears: 0,
+    blitzClears: 0,
     categoryStats: emptyStats,
+    gameModeStats: {},
     personalRecords: {
       fastestReadMs: null,
       bestStreak: 0,
       olympicClears: 0,
       playmakerClears: 0,
-      categoryStats: emptyStats
+      blitzClears: 0,
+      categoryStats: emptyStats,
+      gameModeStats: {}
     },
     achievements: []
   };
@@ -1073,7 +1213,9 @@ export async function resetUserProgress(env, fbCfg, kv, actor, seedTeams = () =>
         "fastestReadMs",
         "olympicClears",
         "playmakerClears",
+        "blitzClears",
         "categoryStats",
+        "gameModeStats",
         "personalRecords",
         "achievements"
       ]

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { generate250TacticalDrills } from "../playbooks/tacticalLibrary250.js";
 import {
   ACHIEVEMENT_DEFINITIONS,
+  ACHIEVEMENT_IDS,
   LEADERBOARD_CATEGORIES,
   buildFbCfg,
   createKvHelpers,
@@ -15,6 +16,7 @@ import {
   loadGlobalLeaderboardDoc,
   loadUserProfile,
   normalizeCategory,
+  normalizeGameMode,
   recordUserAttempt,
   resetUserProgress,
   saveUserProfile
@@ -80,7 +82,7 @@ test("normalizeCategory maps aliases cleanly to the 5 canonical categories", () 
   assert.equal(normalizeCategory("Counterattack"), "counter");
 });
 
-test("recordUserAttempt accumulates per-category stats, personal records, and unlocks all 8 achievements", async () => {
+test("recordUserAttempt accumulates per-category stats, gameModeStats, blitzClears, personal records, and unlocks all 13 achievements", async () => {
   const memStore = new Map();
   const kv = createKvHelpers(memStore);
   const env = {};
@@ -90,6 +92,9 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   const seedTeams = () => [];
 
   invalidateCache();
+
+  assert.equal(ACHIEVEMENT_DEFINITIONS.length, 13);
+  assert.equal(ACHIEVEMENT_IDS.length, 13);
 
   // 1) First correct read (slow >= 2500ms so speed-demon doesn't unlock yet) in 6-on-5 (varsity) -> first-read
   const r1 = await recordUserAttempt(
@@ -110,6 +115,12 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.equal(r1.categoryStats.all.correctCount, 1);
   assert.equal(r1.personalRecords.olympicClears, 0);
   assert.equal(r1.personalRecords.playmakerClears, 0);
+  assert.equal(r1.personalRecords.blitzClears, 0);
+  assert.deepEqual(r1.personalRecords.gameModeStats.read, {
+    correctCount: 1,
+    totalAttempts: 1,
+    fastestMs: 3100
+  });
 
   // 2-5) 4 more fast 6-on-5 correct reads (< 2500ms) -> streak=5 unlocks hot-hand, speed-demon, six-on-five
   let lastRes;
@@ -127,6 +138,9 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.equal(lastRes.stats.bestStreak, 5);
   assert.equal(lastRes.fastestReadMs, 1100);
   assert.equal(lastRes.categoryStats["6-on-5"].correctCount, 5);
+  assert.equal(lastRes.gameModeStats.read.correctCount, 5);
+  assert.equal(lastRes.gameModeStats.read.totalAttempts, 5);
+  assert.equal(lastRes.gameModeStats.read.fastestMs, 1100);
   assert.ok(lastRes.achievements.includes("first-read"));
   assert.ok(lastRes.achievements.includes("hot-hand"));
   assert.ok(lastRes.achievements.includes("speed-demon"));
@@ -134,7 +148,7 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.ok(lastRes.newlyUnlockedAchievements.includes("hot-hand"));
   assert.ok(lastRes.newlyUnlockedAchievements.includes("six-on-five"));
 
-  // 6-10) 5 defense (5-on-6) correct reads in playmaker/multi-step mode -> unlocks lockdown + playmaker
+  // 6-10) 5 defense (5-on-6) correct reads in playmaker/multi-step mode -> unlocks lockdown + playmaker + olympic-brain
   for (let i = 0; i < 5; i++) {
     lastRes = await recordUserAttempt(
       env,
@@ -162,13 +176,13 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.ok(lastRes.achievements.includes("playmaker"));
   assert.ok(lastRes.achievements.includes("olympic-brain"));
 
-  // Wrong attempt updates totalAttempts & accuracyPct without inflating correctCount or fastestReadMs
+  // Wrong attempt updates totalAttempts & accuracyPct without inflating correctCount, fastestReadMs, or blitzClears
   const miss = await recordUserAttempt(
     env,
     fbCfg,
     kv,
     actor,
-    { drillId: "d-miss", category: "counter", correct: false, reactionMs: 950 },
+    { drillId: "d-miss", category: "counter", gameMode: "position", countdownMode: true, correct: false, reactionMs: 950 },
     seedTeams,
     seedProfile
   );
@@ -176,30 +190,115 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.equal(miss.categoryStats.counter.correctCount, 0);
   assert.equal(miss.categoryStats.counter.accuracyPct, 0);
   assert.equal(miss.categoryStats.counter.fastestMs, null);
+  assert.equal(miss.personalRecords.gameModeStats.position.totalAttempts, 1);
+  assert.equal(miss.personalRecords.gameModeStats.position.correctCount, 0);
+  assert.equal(miss.personalRecords.gameModeStats.position.fastestMs, null);
+  assert.equal(miss.personalRecords.blitzClears, 0);
   assert.equal(miss.fastestReadMs, 1100);
   assert.equal(miss.stats.streak, 0);
   assert.equal(miss.stats.bestStreak, 10);
   assert.deepEqual(miss.newlyUnlockedAchievements, []);
 
-  // Reach 25 correct total reads (currently at 10) -> film-room
-  for (let i = 0; i < 15; i++) {
+  // 11-15) 5 counter clears in "position" mode with countdownMode: true -> counter-jet, balance-master, buzzer-beater
+  for (let i = 0; i < 5; i++) {
     lastRes = await recordUserAttempt(
       env,
       fbCfg,
       kv,
       actor,
-      { drillId: `d-hc-${i}`, category: "6-on-6", correct: true, reactionMs: 1500 },
+      {
+        drillId: `d-pos-${i}`,
+        category: "counter",
+        gameMode: "position",
+        countdownMode: true,
+        correct: true,
+        reactionMs: 1600 - i * 100
+      },
       seedTeams,
       seedProfile
     );
   }
+  assert.equal(lastRes.categoryStats.counter.correctCount, 5);
+  assert.equal(lastRes.personalRecords.blitzClears, 5);
+  assert.deepEqual(lastRes.personalRecords.gameModeStats.position, {
+    correctCount: 5,
+    totalAttempts: 6,
+    fastestMs: 1200
+  });
+  assert.ok(lastRes.achievements.includes("counter-jet"));
+  assert.ok(lastRes.achievements.includes("balance-master"));
+  assert.ok(lastRes.achievements.includes("buzzer-beater"));
+
+  // 16-20) 5 "draw-cut" clears -> lane-cutter
+  for (let i = 0; i < 5; i++) {
+    lastRes = await recordUserAttempt(
+      env,
+      fbCfg,
+      kv,
+      actor,
+      {
+        drillId: `d-dc-${i}`,
+        category: "6-on-6",
+        gameMode: "draw-cut",
+        correct: true,
+        reactionMs: 1900 - i * 50
+      },
+      seedTeams,
+      seedProfile
+    );
+  }
+  assert.deepEqual(lastRes.personalRecords.gameModeStats["draw-cut"], {
+    correctCount: 5,
+    totalAttempts: 5,
+    fastestMs: 1700
+  });
+  assert.ok(lastRes.achievements.includes("lane-cutter"));
+
+  // 21-25) 5 "pass-craft" clears -> pass-artisan + film-room (25 total correct)
+  for (let i = 0; i < 5; i++) {
+    lastRes = await recordUserAttempt(
+      env,
+      fbCfg,
+      kv,
+      actor,
+      {
+        drillId: `d-pc-${i}`,
+        category: "6-on-6",
+        gameMode: "pass-craft",
+        correct: true,
+        reactionMs: 1500
+      },
+      seedTeams,
+      seedProfile
+    );
+  }
+  assert.deepEqual(lastRes.personalRecords.gameModeStats["pass-craft"], {
+    correctCount: 5,
+    totalAttempts: 5,
+    fastestMs: 1500
+  });
   assert.equal(lastRes.categoryStats.all.correctCount, 25);
-  assert.equal(lastRes.categoryStats["6-on-6"].correctCount, 15);
+  assert.equal(lastRes.categoryStats["6-on-6"].correctCount, 10);
+  assert.ok(lastRes.achievements.includes("pass-artisan"));
   assert.ok(lastRes.achievements.includes("film-room"));
   assert.equal(lastRes.achievements.length, ACHIEVEMENT_DEFINITIONS.length);
   assert.deepEqual(
     [...lastRes.achievements].sort(),
-    ["film-room", "first-read", "hot-hand", "lockdown", "olympic-brain", "playmaker", "six-on-five", "speed-demon"]
+    [
+      "balance-master",
+      "buzzer-beater",
+      "counter-jet",
+      "film-room",
+      "first-read",
+      "hot-hand",
+      "lane-cutter",
+      "lockdown",
+      "olympic-brain",
+      "pass-artisan",
+      "playmaker",
+      "six-on-five",
+      "speed-demon"
+    ]
   );
 
   // Persists cleanly on reload
@@ -208,8 +307,91 @@ test("recordUserAttempt accumulates per-category stats, personal records, and un
   assert.equal(reloaded.fastestReadMs, 1100);
   assert.equal(reloaded.olympicClears, 3);
   assert.equal(reloaded.playmakerClears, 5);
+  assert.equal(reloaded.blitzClears, 5);
+  assert.equal(reloaded.personalRecords.blitzClears, 5);
+  assert.equal(reloaded.personalRecords.gameModeStats.position.correctCount, 5);
+  assert.equal(reloaded.personalRecords.gameModeStats["draw-cut"].correctCount, 5);
+  assert.equal(reloaded.personalRecords.gameModeStats["pass-craft"].correctCount, 5);
   assert.equal(reloaded.categoryStats.all.correctCount, 25);
-  assert.equal(reloaded.achievements.length, 8);
+  assert.equal(reloaded.achievements.length, 13);
+});
+
+test("POST /api/attempts forwards countdownMode & sequence gameMode stats and unlocks playmaker via sequence", async () => {
+  const { appStore } = createMockKv();
+  const env = {
+    APP_ACCESS_KEY: "worker-mode-secret",
+    SESSION_SIGNING_SECRET: "worker-mode-secret",
+    APP_STORE: appStore
+  };
+  invalidateCache();
+
+  assert.equal(normalizeGameMode("read"), "read");
+  assert.equal(normalizeGameMode("position"), "position");
+  assert.equal(normalizeGameMode("draw-cut"), "draw-cut");
+  assert.equal(normalizeGameMode("sequence"), "sequence");
+  assert.equal(normalizeGameMode("pass-craft"), "pass-craft");
+
+  const token = await signBearerToken({
+    email: "seq@club.org",
+    uid: "uid-seq-001",
+    role: "player",
+    secret: env.SESSION_SIGNING_SECRET
+  });
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+
+  let lastJson;
+  for (let i = 0; i < 5; i++) {
+    const res = await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/attempts", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          drillId: `seq-${i}`,
+          category: "6-on-6",
+          gameMode: "sequence",
+          countdownMode: i < 2,
+          correct: true,
+          reactionMs: 2600 - i * 100
+        })
+      }),
+      env
+    );
+    assert.equal(res.status, 200);
+    lastJson = await res.json();
+  }
+
+  assert.equal(lastJson.blitzClears, 2);
+  assert.equal(lastJson.personalRecords.blitzClears, 2);
+  assert.deepEqual(lastJson.personalRecords.gameModeStats.sequence, {
+    correctCount: 5,
+    totalAttempts: 5,
+    fastestMs: 2200
+  });
+  assert.ok(lastJson.achievements.includes("playmaker"));
+  assert.equal(lastJson.achievements.includes("buzzer-beater"), false);
+
+  const profRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/profile", { headers }),
+    env
+  );
+  const profJson = await profRes.json();
+  assert.equal(profJson.profile.personalRecords.blitzClears, 2);
+  assert.equal(profJson.profile.personalRecords.gameModeStats.sequence.correctCount, 5);
+
+  const resetRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/progress/reset", { method: "POST", headers }),
+    env
+  );
+  assert.equal(resetRes.status, 200);
+
+  const afterResetRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/profile", { headers }),
+    env
+  );
+  const afterResetJson = await afterResetRes.json();
+  assert.equal(afterResetJson.profile.personalRecords.blitzClears, 0);
+  assert.deepEqual(afterResetJson.profile.personalRecords.gameModeStats, {});
+  assert.deepEqual(afterResetJson.profile.achievements, []);
 });
 
 test("Single-doc leaderboards/global: 1-doc reads/writes, 60s cache, KV fallback, and 200-entry cap", async () => {

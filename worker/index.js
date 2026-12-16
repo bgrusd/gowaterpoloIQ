@@ -1690,8 +1690,13 @@ export default {
     }
 
     if (p === "/api/attempts" && request.method === "POST") {
-      const body = await readJson(request);
-      const res = await recordUserAttempt(env, fbCfg, kv, actor, body, seedTeams, seedProfile);
+      const rawBody = await readJson(request);
+      const body = rawBody && typeof rawBody === "object" ? rawBody : {};
+      const payload = {
+        ...body,
+        ...(body.countdownMode !== undefined ? { countdownMode: Boolean(body.countdownMode) } : {})
+      };
+      const res = await recordUserAttempt(env, fbCfg, kv, actor, payload, seedTeams, seedProfile);
       return jsonRes(res);
     }
 
@@ -3753,6 +3758,104 @@ export default {
         await saveTimelineByVideo(env, fbCfg, kv, tl);
         const hydratedDel = await hydrateClipAndKeyframesWithVoiceNotes(env, fbCfg, kv, null, tl.keyframes, signingSecret);
         return jsonRes({ ok: true, deleted: true, total: tl.keyframes.length, keyframes: hydratedDel.keyframes });
+      }
+      const deleteRevisionId = String(body.deleteRevisionId || body.patch?.deleteRevisionId || "").trim();
+      if (deleteRevisionId) {
+        const cur = tl.keyframes[idx];
+        const existingRevs = Array.isArray(cur.revisions) ? cur.revisions : [];
+        const revIdx = existingRevs.findIndex((r) => r && r.id === deleteRevisionId);
+        if (revIdx < 0) {
+          return jsonRes({ error: "Film play version not found." }, 404);
+        }
+        const targetRev = existingRevs[revIdx];
+        const isCoachOrAdmin =
+          actor.isAdmin ||
+          actor.role === "admin" ||
+          actor.role === "coach" ||
+          Boolean(existingMeta && canActorManageFilm(actor, existingMeta));
+        const isAuthor =
+          (targetRev.authorUid && actor.uid && targetRev.authorUid === actor.uid) ||
+          (targetRev.authorEmail &&
+            actor.email &&
+            targetRev.authorEmail.toLowerCase() === actor.email.toLowerCase());
+        if (!isCoachOrAdmin && !isAuthor) {
+          return jsonRes(
+            { error: "Only the version author, coach, or admin can delete this play version." },
+            403
+          );
+        }
+        const remainingRevs = existingRevs.filter((r) => r && r.id !== deleteRevisionId);
+        if (remainingRevs.length === 0 && cur.origin === "user" && !cur.aiOriginal) {
+          tl.keyframes.splice(idx, 1);
+          await saveTimelineByVideo(env, fbCfg, kv, tl);
+          const hydratedDel = await hydrateClipAndKeyframesWithVoiceNotes(
+            env,
+            fbCfg,
+            kv,
+            null,
+            tl.keyframes,
+            signingSecret
+          );
+          return jsonRes({
+            ok: true,
+            deleted: true,
+            deletedRevisionId: deleteRevisionId,
+            total: tl.keyframes.length,
+            keyframes: hydratedDel.keyframes
+          });
+        }
+        let updatedPlay;
+        if (remainingRevs.length > 0) {
+          const latestRev = remainingRevs[remainingRevs.length - 1];
+          updatedPlay = {
+            ...cur,
+            revisions: remainingRevs,
+            outcome: latestRev.label || cur.outcome || cur.label,
+            label: latestRev.label || cur.label || cur.outcome,
+            ...(latestRev.playCall ? { playCall: latestRev.playCall } : {}),
+            ...(latestRev.formation ? { formation: latestRev.formation } : {}),
+            ...(latestRev.description !== undefined ? { callout: latestRev.description } : {}),
+            ...(latestRev.tactical2D ? { tactical2D: latestRev.tactical2D } : {}),
+            ...(latestRev.matchedPlayId ? { matchedPlayId: latestRev.matchedPlayId } : {}),
+            ...(latestRev.endSec !== undefined
+              ? { endSec: latestRev.endSec, outcomeSec: latestRev.endSec }
+              : {}),
+            coachVerified: remainingRevs.some((r) => r.authorRole === "coach")
+          };
+          if (!latestRev.playCall) delete updatedPlay.playCall;
+          if (!latestRev.matchedPlayId) delete updatedPlay.matchedPlayId;
+        } else {
+          const aiOrig = cur.aiOriginal || {};
+          updatedPlay = {
+            ...cur,
+            revisions: [],
+            coachVerified: false,
+            ...(aiOrig.label ? { outcome: aiOrig.label, label: aiOrig.label } : {}),
+            ...(aiOrig.description !== undefined ? { callout: aiOrig.description } : {}),
+            ...(aiOrig.formation ? { formation: aiOrig.formation } : {}),
+            ...(aiOrig.tactical2D ? { tactical2D: aiOrig.tactical2D } : {}),
+            ...(aiOrig.endSec !== undefined ? { endSec: aiOrig.endSec, outcomeSec: aiOrig.endSec } : {})
+          };
+          delete updatedPlay.playCall;
+          delete updatedPlay.matchedPlayId;
+        }
+        tl.keyframes[idx] = updatedPlay;
+        await saveTimelineByVideo(env, fbCfg, kv, tl);
+        const hydratedRevDel = await hydrateClipAndKeyframesWithVoiceNotes(
+          env,
+          fbCfg,
+          kv,
+          updatedPlay,
+          tl.keyframes,
+          signingSecret
+        );
+        return jsonRes({
+          ok: true,
+          deletedRevisionId: deleteRevisionId,
+          keyframeIdx: idx,
+          play: hydratedRevDel.play,
+          keyframes: hydratedRevDel.keyframes
+        });
       }
       const next = applyFilmKeyframePatch(
         tl.keyframes[idx],
