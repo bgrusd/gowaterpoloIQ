@@ -9,6 +9,9 @@ import {
   fetchYouTubePlaylistVideos
 } from "./youtubeService.js";
 
+const VALID_FILM_VISIBILITIES = new Set(["private", "team", "shared", "system"]);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function cleanStringList(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set();
@@ -21,6 +24,96 @@ export function cleanStringList(list) {
     }
   }
   return out;
+}
+
+export function cleanEmailList(val, max = 50) {
+  const rawItems = Array.isArray(val)
+    ? val
+    : typeof val === "string"
+    ? val.split(/[\s,;]+/)
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawItems) {
+    const clean = String(item || "").trim().toLowerCase();
+    if (!clean || !EMAIL_RE.test(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function cleanUidList(val, max = 50) {
+  const rawItems = Array.isArray(val)
+    ? val
+    : typeof val === "string"
+    ? val.split(/[\s,;]+/)
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawItems) {
+    const clean = String(item || "").trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function normalizeFilmVisibility(vis, sourceType = "youtube", { isAdmin = false, fallback } = {}) {
+  const src = sourceType === "upload" ? "upload" : "youtube";
+  const defaultFallback = src === "upload" ? "private" : "system";
+  const rawFallback = typeof fallback === "string" ? fallback.trim().toLowerCase() : "";
+  const validFallback = VALID_FILM_VISIBILITIES.has(rawFallback) ? rawFallback : defaultFallback;
+  const raw = typeof vis === "string" ? vis.trim().toLowerCase() : "";
+
+  if (!VALID_FILM_VISIBILITIES.has(raw)) {
+    return validFallback;
+  }
+  if (raw === "system" && !isAdmin) {
+    return validFallback === "system" ? "private" : validFallback;
+  }
+  return raw;
+}
+
+export function canActorAccessFilm(actor, meta, actorTeamIds = null) {
+  if (!actor) return false;
+  if (actor.isAdmin) return true;
+  const vid = String(meta?.videoId || "");
+  const isUpload = meta?.sourceType === "upload" || vid.startsWith("upl_");
+  const sourceType = isUpload ? "upload" : "youtube";
+  const vis = normalizeFilmVisibility(meta?.visibility, sourceType, { isAdmin: true });
+  if (vis === "system") return true;
+
+  const uid = String(actor.uid || "").trim();
+  if (uid && (meta?.ownerUid === uid || meta?.uploaderUid === uid)) return true;
+
+  const resolvedTeamIds = Array.isArray(actorTeamIds)
+    ? actorTeamIds
+    : (Array.isArray(actor.teamIds) ? actor.teamIds : []);
+  if (vis === "team" || vis === "shared") {
+    const teamSet = new Set(cleanStringList(resolvedTeamIds));
+    const assigned = cleanStringList(meta?.assignedTeamIds);
+    if (assigned.some((tid) => teamSet.has(tid))) return true;
+  }
+
+  if (vis === "shared") {
+    if (uid && cleanUidList(meta?.sharedWithUids).includes(uid)) return true;
+    const email = String(actor.email || "").trim().toLowerCase();
+    if (email && cleanEmailList(meta?.sharedWithEmails).includes(email)) return true;
+  }
+
+  return false;
+}
+
+export function canActorManageFilm(actor, meta) {
+  if (!actor) return false;
+  if (actor.isAdmin) return true;
+  const uid = String(actor.uid || "").trim();
+  if (!uid) return false;
+  return Boolean(meta && (meta.ownerUid === uid || meta.uploaderUid === uid));
 }
 
 export function normalizeDateString(input) {
@@ -39,15 +132,24 @@ export function deriveFilmStorageMeta(meta = {}, videoId = "") {
   const sourceType = isUpload ? "upload" : "youtube";
   const assignedTeamIds = cleanStringList(meta?.assignedTeamIds);
   const ownerRole = normalizeOwnerRole(meta?.ownerRole);
-  const storageLabel = !isUpload
-    ? "YouTube"
-    : assignedTeamIds.length > 0 || ownerRole === "coach"
-    ? "Team Film"
-    : "My Upload";
+  const rawVis = typeof meta?.visibility === "string" ? meta.visibility.trim().toLowerCase() : "";
+
+  let storageLabel = "YouTube";
+  if (isUpload) {
+    if (rawVis === "private") {
+      storageLabel = "Private Film";
+    } else if (rawVis === "shared") {
+      storageLabel = "Shared Film";
+    } else if (rawVis === "team" || assignedTeamIds.length > 0 || ownerRole === "coach") {
+      storageLabel = "Team Film";
+    } else {
+      storageLabel = "My Upload";
+    }
+  }
   return { sourceType, storageLabel };
 }
 
-export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = "" }) {
+export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = "", actor = null, actorTeamIds = null }) {
   const q = String(query || "").trim().toLowerCase();
   const videoIds = new Set([
     ...Object.keys(timelines || {}),
@@ -66,6 +168,12 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
 
     const { sourceType, storageLabel } = deriveFilmStorageMeta(m, videoId);
     const isUpload = sourceType === "upload";
+    const effectiveMeta = m ? { videoId, ...m, sourceType } : { videoId, sourceType };
+    if (actor && !canActorAccessFilm(actor, effectiveMeta, actorTeamIds)) {
+      continue;
+    }
+
+    const visibility = normalizeFilmVisibility(m?.visibility, sourceType, { isAdmin: true });
     const publishedAt = String(m?.publishedAt || t?.publishedAt || "").trim();
     const recordedDate = String(m?.recordedDate || publishedAt || "").trim();
     const keyframeCount = hasKeyframes ? t.keyframes.length : 0;
@@ -83,10 +191,14 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
       ? String(m?.thumbnail || t?.thumbnail || "")
       : (m?.thumbnail || t?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
 
+    const ownerUid = String(m?.ownerUid || m?.uploaderUid || "");
+    const uploaderUid = String(m?.uploaderUid || m?.ownerUid || "");
+
     const item = {
       videoId,
       sourceType,
       storageLabel,
+      visibility,
       youtubeUrl,
       title: m?.title || t?.title || (isUpload ? `Uploaded Game (${videoId})` : `YouTube Game (${videoId})`),
       thumbnail,
@@ -99,9 +211,15 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
       publishedAt,
       recordedDate,
       assignedTeamIds: cleanStringList(m?.assignedTeamIds),
+      sharedWithUids: cleanUidList(m?.sharedWithUids),
+      sharedWithEmails: cleanEmailList(m?.sharedWithEmails),
       tags: cleanStringList(m?.tags),
       coachNotes: String(m?.coachNotes || ""),
       ownerRole: normalizeOwnerRole(m?.ownerRole),
+      ownerUid,
+      uploaderUid,
+      uploaderName: String(m?.uploaderName || ""),
+      canManage: canActorManageFilm(actor, effectiveMeta),
       playlistId: m?.playlistId ? String(m.playlistId) : null,
       playlistTitle: m?.playlistTitle ? String(m.playlistTitle) : null,
       ...(Number.isFinite(Number(m?.durationSec || t?.durationSec)) ? { durationSec: Number(m?.durationSec || t?.durationSec) } : {}),
@@ -109,8 +227,10 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
       ...(m?.codec ? { codec: String(m.codec) } : {}),
       ...(m?.r2Key ? { r2Key: String(m.r2Key) } : {}),
       ...(m?.r2ProxyKey ? { r2ProxyKey: String(m.r2ProxyKey) } : {}),
-      ...(m?.uploaderUid ? { uploaderUid: String(m.uploaderUid) } : {}),
-      ...(m?.uploaderName ? { uploaderName: String(m.uploaderName) } : {}),
+      ...(m?.thumbKey ? { thumbKey: String(m.thumbKey) } : {}),
+      ...(m?.team ? { team: String(m.team) } : {}),
+      ...(m?.opponent ? { opponent: String(m.opponent) } : {}),
+      ...(m?.notes ? { notes: String(m.notes) } : {}),
       updatedAt: Number(m?.updatedAt || t?.analyzedAt || 0)
     };
 
@@ -131,17 +251,48 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
   return games;
 }
 
-export function upsertFilmMetaOnAnalyze(filmMeta = {}, video = {}, body = {}) {
+export function upsertFilmMetaOnAnalyze(filmMeta = {}, video = {}, body = {}, actor = null) {
   if (!video?.videoId) return filmMeta;
-  const existing = filmMeta[video.videoId] || {};
+  const rawExisting = filmMeta[video.videoId];
+  const hasExisting = Boolean(rawExisting && Object.keys(rawExisting).length > 0);
+  const existing = rawExisting || {};
   const isUpload = existing.sourceType === "upload" || video.sourceType === "upload" || String(video.videoId).startsWith("upl_");
   const publishedAt = String(existing.publishedAt || video.publishedAt || "").trim();
   const ownerRole = existing.ownerRole
     ? normalizeOwnerRole(existing.ownerRole)
-    : normalizeOwnerRole(body.ownerRole);
-  const assignedTeamIds = cleanStringList(existing.assignedTeamIds);
+    : normalizeOwnerRole(body.ownerRole || (actor?.role === "player" ? "player" : "coach"));
+  const assignedTeamIds = hasExisting
+    ? cleanStringList(existing.assignedTeamIds)
+    : cleanStringList(body.assignedTeamIds);
+  const sharedWithUids = hasExisting
+    ? cleanUidList(existing.sharedWithUids)
+    : cleanUidList(body.sharedWithUids);
+  const sharedWithEmails = hasExisting
+    ? cleanEmailList(existing.sharedWithEmails)
+    : cleanEmailList(body.sharedWithEmails);
+
+  const srcType = isUpload ? "upload" : "youtube";
+  const visibility = hasExisting
+    ? normalizeFilmVisibility(existing.visibility, srcType, { isAdmin: true })
+    : normalizeFilmVisibility(body?.visibility, srcType, {
+        isAdmin: actor ? Boolean(actor.isAdmin) : true,
+        fallback: actor
+          ? (actor.isAdmin ? (isUpload ? "private" : "system") : (assignedTeamIds.length ? "team" : "private"))
+          : (isUpload ? "private" : "system")
+      });
+
+  const ownerUid = hasExisting
+    ? String(existing.ownerUid || existing.uploaderUid || "")
+    : String(actor?.uid || "");
+  const uploaderUid = hasExisting
+    ? String(existing.uploaderUid || existing.ownerUid || "")
+    : String(actor?.uid || "");
+  const uploaderName = hasExisting
+    ? String(existing.uploaderName || "")
+    : String(actor?.name || actor?.email || "");
+
   const { sourceType, storageLabel } = deriveFilmStorageMeta(
-    { ...existing, sourceType: isUpload ? "upload" : "youtube", assignedTeamIds, ownerRole },
+    { ...existing, sourceType: srcType, assignedTeamIds, ownerRole, visibility },
     video.videoId
   );
 
@@ -150,15 +301,21 @@ export function upsertFilmMetaOnAnalyze(filmMeta = {}, video = {}, body = {}) {
     videoId: video.videoId,
     sourceType,
     storageLabel,
+    visibility,
     youtubeUrl: isUpload ? "" : (existing.youtubeUrl || video.youtubeUrl || `https://www.youtube.com/watch?v=${video.videoId}`),
     title: existing.title || video.title || (isUpload ? `Uploaded Game (${video.videoId})` : `YouTube Game (${video.videoId})`),
     thumbnail: isUpload ? String(existing.thumbnail || video.thumbnail || "") : (existing.thumbnail || video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`),
     publishedAt,
     recordedDate: existing.recordedDate || publishedAt,
     assignedTeamIds,
+    sharedWithUids,
+    sharedWithEmails,
     tags: cleanStringList(existing.tags),
     coachNotes: String(existing.coachNotes || ""),
     ownerRole,
+    ownerUid,
+    uploaderUid,
+    uploaderName,
     playlistId: existing.playlistId || null,
     playlistTitle: existing.playlistTitle || null,
     ...(Number.isFinite(Number(existing.durationSec || video.durationSec)) ? { durationSec: Number(existing.durationSec || video.durationSec) } : {}),
@@ -167,7 +324,7 @@ export function upsertFilmMetaOnAnalyze(filmMeta = {}, video = {}, body = {}) {
   return filmMeta[video.videoId];
 }
 
-export function applyFilmMetaPatch(filmMeta = {}, timelines = {}, body = {}) {
+export function applyFilmMetaPatch(filmMeta = {}, timelines = {}, body = {}, actor = null) {
   const videoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
   if (!videoId) {
     return { error: "A valid videoId or youtubeUrl is required.", status: 400 };
@@ -185,23 +342,50 @@ export function applyFilmMetaPatch(filmMeta = {}, timelines = {}, body = {}) {
   const existing = filmMeta[videoId] || {};
   const tl = timelines?.[videoId] || null;
   const isUpload = existing.sourceType === "upload" || body.sourceType === "upload" || String(videoId).startsWith("upl_");
+  const srcType = isUpload ? "upload" : "youtube";
   const publishedAt = String(existing.publishedAt || tl?.publishedAt || "").trim();
   const assignedTeamIds = body.assignedTeamIds !== undefined
     ? cleanStringList(body.assignedTeamIds)
     : cleanStringList(existing.assignedTeamIds);
+  const sharedWithUids = body.sharedWithUids !== undefined
+    ? cleanUidList(body.sharedWithUids)
+    : cleanUidList(existing.sharedWithUids);
+  const sharedWithEmails = body.sharedWithEmails !== undefined
+    ? cleanEmailList(body.sharedWithEmails)
+    : cleanEmailList(existing.sharedWithEmails);
   const ownerRole = body.ownerRole !== undefined
     ? normalizeOwnerRole(body.ownerRole)
     : normalizeOwnerRole(existing.ownerRole);
+
+  const isAdmin = actor ? Boolean(actor.isAdmin) : true;
+  const visFallback = isUpload
+    ? (assignedTeamIds.length ? "team" : "private")
+    : (isAdmin ? "system" : (assignedTeamIds.length ? "team" : "private"));
+  const visibility = body.visibility !== undefined
+    ? normalizeFilmVisibility(body.visibility, srcType, { isAdmin, fallback: visFallback })
+    : (existing.visibility !== undefined
+        ? normalizeFilmVisibility(existing.visibility, srcType, { isAdmin: true })
+        : normalizeFilmVisibility(undefined, srcType, { isAdmin, fallback: visFallback }));
+
+  const ownerUid = existing.ownerUid || existing.uploaderUid || (visibility !== "system" && actor?.uid ? String(actor.uid) : "");
+  const uploaderUid = existing.uploaderUid || existing.ownerUid || (visibility !== "system" && actor?.uid ? String(actor.uid) : "");
+  const uploaderName = existing.uploaderName || (visibility !== "system" && actor ? String(actor.name || actor.email || "") : "");
+
   const { sourceType, storageLabel } = deriveFilmStorageMeta(
-    { ...existing, sourceType: isUpload ? "upload" : "youtube", assignedTeamIds, ownerRole },
+    { ...existing, sourceType: srcType, assignedTeamIds, ownerRole, visibility },
     videoId
   );
+
+  const nextTeam = body.team !== undefined ? String(body.team || "").trim() : existing.team;
+  const nextOpponent = body.opponent !== undefined ? String(body.opponent || "").trim() : existing.opponent;
+  const nextNotes = body.notes !== undefined ? String(body.notes || "").trim() : existing.notes;
 
   const updated = {
     ...existing,
     videoId,
     sourceType,
     storageLabel,
+    visibility,
     youtubeUrl: isUpload
       ? ""
       : String(body.youtubeUrl || existing.youtubeUrl || tl?.youtubeUrl || `https://www.youtube.com/watch?v=${videoId}`).trim(),
@@ -216,6 +400,8 @@ export function applyFilmMetaPatch(filmMeta = {}, timelines = {}, body = {}) {
       ? (nextRecordedDate || publishedAt)
       : (existing.recordedDate || publishedAt),
     assignedTeamIds,
+    sharedWithUids,
+    sharedWithEmails,
     tags: body.tags !== undefined
       ? cleanStringList(body.tags)
       : cleanStringList(existing.tags),
@@ -223,6 +409,12 @@ export function applyFilmMetaPatch(filmMeta = {}, timelines = {}, body = {}) {
       ? String(body.coachNotes || "").trim()
       : String(existing.coachNotes || ""),
     ownerRole,
+    ownerUid,
+    uploaderUid,
+    uploaderName,
+    ...(nextTeam !== undefined ? { team: nextTeam } : {}),
+    ...(nextOpponent !== undefined ? { opponent: nextOpponent } : {}),
+    ...(nextNotes !== undefined ? { notes: nextNotes } : {}),
     playlistId: existing.playlistId || null,
     playlistTitle: existing.playlistTitle || null,
     updatedAt: Date.now()
@@ -236,7 +428,9 @@ function mergePlaylistVideosIntoMeta({
   fetched,
   playlist,
   filmMeta,
-  timelines
+  timelines,
+  actor = null,
+  actorTeamIds = null
 }) {
   let importedCount = 0;
   let newVideos = 0;
@@ -245,6 +439,21 @@ function mergePlaylistVideosIntoMeta({
 
   for (const v of fetched.videos || []) {
     const existing = filmMeta[v.videoId] || null;
+    if (existing && actor && !canActorManageFilm(actor, existing)) {
+      if (canActorAccessFilm(actor, existing, actorTeamIds)) {
+        const tl = timelines?.[v.videoId];
+        const hasKeyframes = Boolean(tl && Array.isArray(tl.keyframes) && tl.keyframes.length > 0);
+        if (!hasKeyframes) {
+          unanalyzed.push({
+            videoId: v.videoId,
+            youtubeUrl: v.youtubeUrl,
+            title: existing.title || v.title
+          });
+        }
+      }
+      continue;
+    }
+
     if (!existing) newVideos += 1;
     importedCount += 1;
 
@@ -257,21 +466,37 @@ function mergePlaylistVideosIntoMeta({
       ...(playlist.tags || [])
     ]);
     const publishedAt = String(existing?.publishedAt || v.publishedAt || "").trim();
+    const visibility = existing?.visibility
+      ? normalizeFilmVisibility(existing.visibility, "youtube", { isAdmin: true })
+      : normalizeFilmVisibility(playlist.visibility, "youtube", {
+          isAdmin: actor ? Boolean(actor.isAdmin) : true,
+          fallback: actor
+            ? (actor.isAdmin ? "system" : (mergedTeams.length ? "team" : "private"))
+            : "system"
+        });
 
     filmMeta[v.videoId] = {
       ...(existing || {}),
       videoId: v.videoId,
+      sourceType: "youtube",
+      storageLabel: "YouTube",
+      visibility,
       youtubeUrl: v.youtubeUrl,
       title: existing?.title || v.title,
       thumbnail: existing?.thumbnail || v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
       publishedAt,
       recordedDate: existing?.recordedDate || publishedAt,
       assignedTeamIds: mergedTeams,
+      sharedWithUids: cleanUidList(existing?.sharedWithUids),
+      sharedWithEmails: cleanEmailList(existing?.sharedWithEmails),
       tags: mergedTags,
       coachNotes: String(existing?.coachNotes || ""),
       ownerRole: existing?.ownerRole
         ? normalizeOwnerRole(existing.ownerRole)
         : normalizeOwnerRole(playlist.ownerRole),
+      ownerUid: existing?.ownerUid || existing?.uploaderUid || playlist.ownerUid || "",
+      uploaderUid: existing?.uploaderUid || existing?.ownerUid || playlist.uploaderUid || "",
+      uploaderName: existing?.uploaderName || playlist.uploaderName || "",
       playlistId: playlist.playlistId,
       playlistTitle: playlist.title,
       updatedAt: existing?.updatedAt || now
@@ -295,7 +520,9 @@ export async function subscribeFilmPlaylist({
   body = {},
   filmPlaylists = {},
   filmMeta = {},
-  timelines = {}
+  timelines = {},
+  actor = null,
+  actorTeamIds = null
 }) {
   const playlistUrlInput = String(body.playlistUrl || body.url || "").trim();
   if (!playlistUrlInput) {
@@ -304,6 +531,9 @@ export async function subscribeFilmPlaylist({
   const fetched = await fetchYouTubePlaylistVideos(playlistUrlInput, { maxResults: 50 });
   const now = Date.now();
   const existing = filmPlaylists[fetched.playlistId] || null;
+  if (existing && actor && !canActorManageFilm(actor, existing)) {
+    return { error: "Only the playlist owner or admin can update this playlist subscription.", status: 403 };
+  }
   const assignedTeamIds = body.assignedTeamIds !== undefined
     ? cleanStringList(body.assignedTeamIds)
     : cleanStringList(existing?.assignedTeamIds);
@@ -313,6 +543,16 @@ export async function subscribeFilmPlaylist({
   const ownerRole = body.ownerRole !== undefined
     ? normalizeOwnerRole(body.ownerRole)
     : normalizeOwnerRole(existing?.ownerRole);
+  const isAdmin = actor ? Boolean(actor.isAdmin) : true;
+  const visibility = body.visibility !== undefined
+    ? normalizeFilmVisibility(body.visibility, "youtube", {
+        isAdmin,
+        fallback: isAdmin ? "system" : (assignedTeamIds.length ? "team" : "private")
+      })
+    : normalizeFilmVisibility(existing?.visibility, "youtube", {
+        isAdmin: existing?.visibility ? true : isAdmin,
+        fallback: isAdmin ? "system" : (assignedTeamIds.length ? "team" : "private")
+      });
 
   const playlist = {
     id: fetched.playlistId,
@@ -322,6 +562,10 @@ export async function subscribeFilmPlaylist({
     assignedTeamIds,
     tags,
     ownerRole,
+    visibility,
+    ownerUid: existing?.ownerUid || existing?.uploaderUid || actor?.uid || "",
+    uploaderUid: existing?.uploaderUid || existing?.ownerUid || actor?.uid || "",
+    uploaderName: existing?.uploaderName || actor?.name || actor?.email || "",
     videoCount: fetched.videos.length,
     lastSyncedAt: now,
     createdAt: existing?.createdAt || now,
@@ -333,7 +577,9 @@ export async function subscribeFilmPlaylist({
     fetched,
     playlist,
     filmMeta,
-    timelines
+    timelines,
+    actor,
+    actorTeamIds
   });
 
   const cap = Math.min(3, Math.max(0, Number(body.autoExtractCount ?? 3)));
@@ -350,12 +596,17 @@ export async function syncFilmPlaylists({
   playlistId,
   filmPlaylists = {},
   filmMeta = {},
-  timelines = {}
+  timelines = {},
+  actor = null,
+  actorTeamIds = null
 }) {
   const targetId = playlistId ? (extractYouTubePlaylistId(playlistId) || String(playlistId).trim()) : "";
+  if (targetId && filmPlaylists[targetId] && actor && !canActorManageFilm(actor, filmPlaylists[targetId])) {
+    return { error: "Only the playlist owner or admin can sync this playlist.", status: 403 };
+  }
   const targets = targetId
     ? (filmPlaylists[targetId] ? [filmPlaylists[targetId]] : [])
-    : Object.values(filmPlaylists);
+    : Object.values(filmPlaylists).filter((pl) => pl && (!actor || canActorManageFilm(actor, pl)));
 
   if (!targets.length) {
     return { error: targetId ? "Playlist subscription not found." : "No subscribed playlists to sync.", status: 404 };
@@ -378,7 +629,9 @@ export async function syncFilmPlaylists({
       fetched,
       playlist: sub,
       filmMeta,
-      timelines
+      timelines,
+      actor,
+      actorTeamIds
     });
     syncedCount += 1;
     newVideos += merged.newVideos;
@@ -408,7 +661,16 @@ function sanitizeSavedCorners(corners) {
   const sixLeft = isValidCornerPair(corners.sixLeft);
   const sixRight = isValidCornerPair(corners.sixRight);
   if (!goalSideLeft || !goalSideRight || !sixLeft || !sixRight) return null;
-  return { goalSideLeft, goalSideRight, sixLeft, sixRight };
+  const cL = Number(corners.cageLeftX);
+  const cR = Number(corners.cageRightX);
+  const hasCage = Number.isFinite(cL) && Number.isFinite(cR) && cL >= 5 && cR <= 95 && cR - cL >= 4;
+  return {
+    goalSideLeft,
+    goalSideRight,
+    sixLeft,
+    sixRight,
+    ...(hasCage ? { cageLeftX: Math.round(cL * 10) / 10, cageRightX: Math.round(cR * 10) / 10 } : {})
+  };
 }
 
 function sanitizeProjectedPlayers(rawPlayers) {
@@ -456,7 +718,16 @@ function convertCornerMap(corners, toUV = false) {
   const sixLeft = mapPt(corners.sixLeft);
   const sixRight = mapPt(corners.sixRight);
   if (!goalSideLeft || !goalSideRight || !sixLeft || !sixRight) return null;
-  return { goalSideLeft, goalSideRight, sixLeft, sixRight };
+  const cL = Number(corners.cageLeftX);
+  const cR = Number(corners.cageRightX);
+  const hasCage = Number.isFinite(cL) && Number.isFinite(cR) && cL >= 5 && cR <= 95 && cR - cL >= 4;
+  return {
+    goalSideLeft,
+    goalSideRight,
+    sixLeft,
+    sixRight,
+    ...(hasCage ? { cageLeftX: Math.round(cL * 10) / 10, cageRightX: Math.round(cR * 10) / 10 } : {})
+  };
 }
 
 /** Converts saved `{x, y}` normalized corners back into `{u, v}` corners for AI detect responses. */
@@ -568,6 +839,13 @@ export function applyFilmTraceMutation(store = {}, body = {}) {
         : undefined,
       rmsPoolError: Number.isFinite(Number(vIn.rmsPoolError)) ? Number(vIn.rmsPoolError) : null,
       timestampSec: Number.isFinite(Number(vIn.timestampSec)) ? Math.max(0, Math.round(Number(vIn.timestampSec))) : undefined,
+      ...(vIn.clipKey ? { clipKey: String(vIn.clipKey).trim().slice(0, 80) } : {}),
+      ...(vIn.clipStartSec !== undefined && vIn.clipStartSec !== null && vIn.clipStartSec !== "" && Number.isFinite(Number(vIn.clipStartSec))
+        ? { clipStartSec: Math.max(0, Math.round(Number(vIn.clipStartSec))) }
+        : {}),
+      ...(vIn.clipEndSec !== undefined && vIn.clipEndSec !== null && vIn.clipEndSec !== "" && Number.isFinite(Number(vIn.clipEndSec))
+        ? { clipEndSec: Math.max(0, Math.round(Number(vIn.clipEndSec))) }
+        : {}),
       createdAt: Number(vIn.createdAt) || Date.now()
     };
     views = [cleanView, ...views.filter((v) => v && v.id !== viewId)]
@@ -587,12 +865,18 @@ export function applyFilmTraceMutation(store = {}, body = {}) {
     }
     const ts = Math.max(0, Math.round(Number(fIn.timestampSec) || 0));
     const src = fIn.source === "ai" ? "ai" : "manual";
+    const clipKey = typeof fIn.clipKey === "string" ? fIn.clipKey.trim().slice(0, 120) : "";
+    const hasStepCandidate = typeof fIn.stepNumber === "number" || (typeof fIn.stepNumber === "string" && fIn.stepNumber.trim() !== "");
+    const rawStep = hasStepCandidate ? Number(fIn.stepNumber) : NaN;
+    const stepNumber = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 30 ? rawStep : undefined;
     const cleanFrame = {
       id: frameId,
       youtubeUrl: String(fIn.youtubeUrl || youtubeUrl),
       timestampSec: ts,
       source: src,
       viewId: fIn.viewId ? String(fIn.viewId) : undefined,
+      ...(clipKey ? { clipKey } : {}),
+      ...(stepNumber !== undefined ? { stepNumber } : {}),
       attackDirection: fIn.attackDirection === "left-cage" ? "left-cage" : "right-cage",
       corners,
       ...(rawAiCorners ? { rawAiCorners } : {}),
@@ -678,6 +962,177 @@ export function formatCachedAiDetection(video = {}, hit = null) {
     savedFrameId: hit.id || undefined,
     detectedAt: Number(hit.createdAt) || Date.now()
   };
+}
+
+/**
+ * Resolves normalized [startSec, endSec] bounds for a timeline keyframe or play.
+ */
+export function getPossessionBounds(kf) {
+  const rawStart = Number(kf?.playStartSec ?? kf?.tSec ?? 0);
+  const startSec = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
+  const fallbackDur = Number.isFinite(Number(kf?.clipDurationSec)) ? Number(kf.clipDurationSec) : 18;
+  const rawEnd = Number(kf?.outcomeSec ?? kf?.endSec);
+  const endSec = Number.isFinite(rawEnd) && rawEnd > startSec ? rawEnd : startSec + Math.max(8, fallbackDur);
+  return { startSec, endSec };
+}
+
+/**
+ * Computes fuzzy overlap metrics between two keyframes or `{ startSec, endSec }` bounds
+ * so shifted (±3-6s) AI re-scans and Extract Clip runs match the same possession.
+ */
+export function computePossessionOverlap(kfOrBoundsA, kfOrBoundsB) {
+  const toBounds = (item) => {
+    if (
+      item &&
+      typeof item === "object" &&
+      Number.isFinite(Number(item.startSec)) &&
+      Number.isFinite(Number(item.endSec))
+    ) {
+      const startSec = Math.max(0, Number(item.startSec));
+      const endSec = Math.max(startSec, Number(item.endSec));
+      return { startSec, endSec };
+    }
+    return getPossessionBounds(item);
+  };
+  const a = toBounds(kfOrBoundsA);
+  const b = toBounds(kfOrBoundsB);
+  const overlapSec = Math.max(0, Math.min(a.endSec, b.endSec) - Math.max(a.startSec, b.startSec));
+  const minSpan = Math.max(1, Math.min(a.endSec - a.startSec, b.endSec - b.startSec));
+  const overlapRatio = overlapSec / minSpan;
+  const startDiff = Math.abs(a.startSec - b.startSec);
+  const endDiff = Math.abs(a.endSec - b.endSec);
+  const isSamePossession =
+    overlapRatio >= 0.35 ||
+    (startDiff <= 5 && endDiff <= 8) ||
+    (overlapSec >= 4 && startDiff <= 6);
+  return {
+    isSamePossession,
+    overlapSec,
+    overlapRatio,
+    startDiff,
+    endDiff
+  };
+}
+
+/**
+ * Builds a clean AI reference snapshot from a keyframe or Pass-2 play, omitting undefined fields.
+ */
+export function buildAiSnapshotFromPlay(kf = {}) {
+  const src = kf && typeof kf === "object" ? kf : {};
+  const raw = {
+    label: src.label || src.outcome,
+    outcome: src.outcome || src.label,
+    playCall: src.playCall,
+    formation: src.formation,
+    description: src.callout || src.description || "",
+    callout: src.callout || src.description || "",
+    tactical2D: src.tactical2D,
+    players: src.players,
+    offense: src.offense,
+    defense: src.defense,
+    actions: src.actions,
+    tSec: src.tSec,
+    playStartSec: src.playStartSec,
+    outcomeSec: src.outcomeSec,
+    endSec: src.endSec,
+    hdVerified: Boolean(src.hdVerified)
+  };
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Merges an upgraded AI analysis onto an existing keyframe while unconditionally protecting
+ * user-created plays, coach/player revisions, and coach-verified edits.
+ */
+export function mergeAiUpgradePreservingUserWork(existingKf, upgradedAi) {
+  const up = upgradedAi && typeof upgradedAi === "object" ? upgradedAi : {};
+  const hasUserWork = Boolean(
+    existingKf &&
+      (existingKf.origin === "user" ||
+        (Array.isArray(existingKf.revisions) && existingKf.revisions.length > 0) ||
+        existingKf.coachVerified === true)
+  );
+  if (!hasUserWork) {
+    return { ...(existingKf || {}), ...up };
+  }
+  const merged = {
+    ...existingKf,
+    aiOriginal: buildAiSnapshotFromPlay(up),
+    hdVerified: up.hdVerified === false ? Boolean(existingKf.hdVerified) : true
+  };
+  for (const field of ["courtCalibration", "keyBeatDetections", "extractedRange", "fpsUsed", "modelUsed"]) {
+    if (up[field] !== undefined) {
+      merged[field] = up[field];
+    }
+  }
+  return merged;
+}
+
+/**
+ * Merges a fresh AI timeline re-scan with existing keyframes while preserving all user-touched
+ * plays (origin === "user", revisions.length > 0, or coachVerified === true) and fuzzily
+ * matching overlapping AI clips underneath without creating duplicates.
+ */
+export function mergeRescanTimelinePreservingUserWork(existingKeyframes = [], freshAiKeyframes = []) {
+  const existing = Array.isArray(existingKeyframes) ? existingKeyframes : [];
+  const fresh = Array.isArray(freshAiKeyframes) ? freshAiKeyframes.filter(Boolean) : [];
+  const isProtected = (k) =>
+    Boolean(
+      k &&
+        (k.origin === "user" ||
+          (Array.isArray(k.revisions) && k.revisions.length > 0) ||
+          k.coachVerified === true)
+    );
+
+  const protectedSlots = [];
+  for (let i = 0; i < existing.length; i += 1) {
+    const k = existing[i];
+    if (!isProtected(k)) continue;
+    protectedSlots.push({
+      ...k,
+      ...(Array.isArray(k.revisions) ? { revisions: k.revisions.map((r) => (r ? { ...r } : r)) } : {})
+    });
+  }
+
+  // Score all fuzzy matches so the closest fresh AI item updates each protected slot 1-to-1.
+  const candidates = [];
+  for (let pIdx = 0; pIdx < protectedSlots.length; pIdx += 1) {
+    for (let fIdx = 0; fIdx < fresh.length; fIdx += 1) {
+      const ov = computePossessionOverlap(protectedSlots[pIdx], fresh[fIdx]);
+      if (ov.isSamePossession) {
+        candidates.push({ pIdx, fIdx, ...ov });
+      }
+    }
+  }
+  candidates.sort(
+    (a, b) =>
+      b.overlapSec - a.overlapSec ||
+      a.startDiff - b.startDiff ||
+      a.endDiff - b.endDiff
+  );
+
+  const matchedProtected = new Set();
+  const matchedFresh = new Set();
+  for (const c of candidates) {
+    if (matchedProtected.has(c.pIdx) || matchedFresh.has(c.fIdx)) continue;
+    matchedProtected.add(c.pIdx);
+    matchedFresh.add(c.fIdx);
+    protectedSlots[c.pIdx] = mergeAiUpgradePreservingUserWork(protectedSlots[c.pIdx], fresh[c.fIdx]);
+  }
+
+  const merged = [...protectedSlots];
+  for (let fIdx = 0; fIdx < fresh.length; fIdx += 1) {
+    if (!matchedFresh.has(fIdx)) {
+      merged.push(fresh[fIdx]);
+    }
+  }
+  return merged.sort(
+    (a, b) => Number(a?.playStartSec ?? a?.tSec ?? 0) - Number(b?.playStartSec ?? b?.tSec ?? 0)
+  );
 }
 
 /**
@@ -780,31 +1235,54 @@ export function recordAiFrameDetection(store = {}, video = {}, detected = {}) {
   const mm = Math.floor(ts / 60);
   const ss = String(ts % 60).padStart(2, "0");
   const dirLabel = detected?.attackDirection === "left-cage" ? "Left" : "Right";
-  const viewId = `view_ai_${videoId}_${ts}`;
+  const skipPresetView = Boolean(detected?.cornersFromPreset);
+  const viewId = skipPresetView ? undefined : `view_ai_${videoId}_${ts}`;
   const frameId = `frame_ai_${videoId}_${ts}`;
   const now = Number(detected?.detectedAt) || Date.now();
+  const clipKey = detected?.clipKey ? String(detected.clipKey).trim().slice(0, 80) : "";
+  const clipStartSec =
+    detected?.clipStartSec !== undefined &&
+    detected?.clipStartSec !== null &&
+    detected?.clipStartSec !== "" &&
+    Number.isFinite(Number(detected.clipStartSec))
+      ? Math.max(0, Math.round(Number(detected.clipStartSec)))
+      : undefined;
+  const clipEndSec =
+    detected?.clipEndSec !== undefined &&
+    detected?.clipEndSec !== null &&
+    detected?.clipEndSec !== "" &&
+    Number.isFinite(Number(detected.clipEndSec))
+      ? Math.max(0, Math.round(Number(detected.clipEndSec)))
+      : undefined;
   const res = applyFilmTraceMutation(store, {
     videoId,
     youtubeUrl,
-    view: {
-      id: viewId,
-      name: `AI ${dirLabel} (${mm}:${ss})`,
-      source: "ai",
-      attackDirection: detected?.attackDirection === "left-cage" ? "left-cage" : "right-cage",
-      corners,
-      rawAiCorners,
-      cornersFromPreset: Boolean(detected?.cornersFromPreset),
-      modelUsed: detected?.modelUsed,
-      visibility: "system",
-      timestampSec: ts,
-      createdAt: now
-    },
+    ...(skipPresetView
+      ? {}
+      : {
+          view: {
+            id: viewId,
+            name: `AI ${dirLabel} (${mm}:${ss})`,
+            source: "ai",
+            attackDirection: detected?.attackDirection === "left-cage" ? "left-cage" : "right-cage",
+            corners,
+            rawAiCorners,
+            cornersFromPreset: false,
+            modelUsed: detected?.modelUsed,
+            visibility: "system",
+            timestampSec: ts,
+            ...(clipKey ? { clipKey } : {}),
+            ...(clipStartSec !== undefined ? { clipStartSec } : {}),
+            ...(clipEndSec !== undefined ? { clipEndSec } : {}),
+            createdAt: now
+          }
+        }),
     frame: {
       id: frameId,
       youtubeUrl,
       timestampSec: ts,
       source: "ai",
-      viewId,
+      ...(viewId ? { viewId } : {}),
       attackDirection: detected?.attackDirection === "left-cage" ? "left-cage" : "right-cage",
       corners,
       rawAiCorners,
@@ -816,14 +1294,14 @@ export function recordAiFrameDetection(store = {}, video = {}, detected = {}) {
     }
   });
   if (res.error) return null;
-  return { entry: res.entry, viewId, frameId };
+  return { entry: res.entry, ...(viewId ? { viewId } : {}), frameId };
 }
 
 /**
  * Persists court homography (`courtCalibration`) and beat-level player/ball
  * detections (`keyBeatDetections`) captured during Pass-2 unified extraction.
  */
-export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result = {}) {
+export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result = {}, options = {}) {
   const videoId = String(video?.videoId || pass2Result?.videoId || "").trim()
     || extractYouTubeVideoId(String(video?.youtubeUrl || ""));
   if (!videoId) return null;
@@ -840,6 +1318,32 @@ export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result 
       }
     : null;
 
+  const rawClipStart = options?.clipStartSec ?? pass2Result?.playStartSec ?? pass2Result?.tSec;
+  const clipStartSec =
+    rawClipStart !== undefined &&
+    rawClipStart !== null &&
+    rawClipStart !== "" &&
+    Number.isFinite(Number(rawClipStart))
+      ? Math.max(0, Math.round(Number(rawClipStart)))
+      : undefined;
+  const rawClipEnd = options?.clipEndSec ?? pass2Result?.outcomeSec;
+  const clipEndSec =
+    rawClipEnd !== undefined &&
+    rawClipEnd !== null &&
+    rawClipEnd !== "" &&
+    Number.isFinite(Number(rawClipEnd))
+      ? Math.max(0, Math.round(Number(rawClipEnd)))
+      : undefined;
+  const rawClipKey = options?.clipKey || pass2Result?.clipKey || pass2Result?.id || (
+    clipStartSec !== undefined ? `${videoId}:${clipStartSec}-${clipEndSec ?? clipStartSec}` : ""
+  );
+  const clipKey = rawClipKey ? String(rawClipKey).trim().slice(0, 80) : undefined;
+  const clipMeta = {
+    ...(clipKey ? { clipKey } : {}),
+    ...(clipStartSec !== undefined ? { clipStartSec } : {}),
+    ...(clipEndSec !== undefined ? { clipEndSec } : {})
+  };
+
   const savedFrames = [];
   let lastEntry = store[videoId] || null;
 
@@ -855,6 +1359,7 @@ export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result 
         cornersFromPreset: false,
         detections: beat.detections,
         modelUsed: pass2Result.modelUsed || "gemini-pass2",
+        ...clipMeta,
         detectedAt: Date.now()
       });
       if (rec) {
@@ -862,7 +1367,8 @@ export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result 
         savedFrames.push({ timestampSec: Number(beat.timestampSec || 0), viewId: rec.viewId, frameId: rec.frameId });
       }
     }
-  } else if (cornersUV) {
+  }
+  if (!savedFrames.length && cornersUV) {
     const ts = Math.max(0, Math.round(Number(pass2Result.playStartSec ?? pass2Result.tSec ?? 0)));
     const rec = recordAiFrameDetection(store, video, {
       videoId,
@@ -873,6 +1379,7 @@ export function recordPass2UnifiedTraceData(store = {}, video = {}, pass2Result 
       cornersFromPreset: false,
       detections: [],
       modelUsed: pass2Result.modelUsed || "gemini-pass2",
+      ...clipMeta,
       detectedAt: Date.now()
     });
     if (rec) {

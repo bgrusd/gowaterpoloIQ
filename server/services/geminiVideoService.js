@@ -4,21 +4,45 @@
  * Uses current active Gemini models (Gemini 2.5 Pro/Flash are EOL):
  *   - gemini-3.8-flash       (Default GA multimodal + Agentic Video Understanding)
  *   - gemini-4-hydrogen      (Gemini 4 fast everyday multimodal with free tier)
- *   - gemini-4-neon          (Gemini 4 fast high-volume synthesis)
- *   - gemini-4-carbon        (Gemini 4 top tactical reasoning)
+ *   - gemini-3.6-flash       (GA multimodal fallback)
  *   - gemini-3.5-flash-lite  (Lowest-cost high-volume multimodal)
+ *   - gemini-3.1-flash-lite  (Fast lite fallback)
+ *   - gemini-4-neon          (Gemini 4 fast high-volume synthesis)
  *
  * Passes public YouTube URLs directly via native `fileData.fileUri`—no CLI or manual
  * video download required.
  */
 
 export const SUPPORTED_GEMINI_MODELS = [
-  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Recommended — GA Multimodal Video)", tier: "GA" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Recommended — Multimodal Tactical & Video)", tier: "GA" },
   { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Fast Multimodal · Free Tier)", tier: "Gemini 4" },
-  { id: "gemini-4-neon", label: "Gemini 4 Neon (High-Speed Tactical Synthesis)", tier: "Gemini 4" },
-  { id: "gemini-4-carbon", label: "Gemini 4 Carbon (Deepest Tactical Reasoning)", tier: "Gemini 4" },
-  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Lowest Cost Batch Scan)", tier: "Flash-Lite" }
+  { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash (GA Multimodal Video)", tier: "GA" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Lowest Cost Batch Scan)", tier: "Flash-Lite" },
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (Fast Lite Fallback)", tier: "Flash-Lite" },
+  { id: "gemini-4-neon", label: "Gemini 4 Neon (High-Speed Tactical Synthesis)", tier: "Gemini 4" }
 ];
+
+export const GEMINI_MODEL_TIERS = {
+  VISION_TACTICAL: [
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.6-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+  ],
+  FAST_TACTICAL: [
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+  ],
+  LITE_WORKHORSE: [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+  ],
+};
 
 export const DEFAULT_GEMINI_MODEL = process.env.GEMINI_DEFAULT_MODEL || "gemini-3.8-flash";
 
@@ -375,10 +399,21 @@ export async function uploadR2StreamToGeminiFiles({
  *   2. Vertex AI Express / Agent Platform (aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent)
  *   3. Project-scoped Vertex AI global endpoint if projectId is configured
  */
-async function callGeminiGenerateContent({ apiKey, model, payload, projectId = "", timeoutMs = 0 }) {
-  const modelsToTry = [model, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
-    .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+const DEPRECATED_GEMINI_MODELS = new Set(["gemini-3.5-flash", "gemini-2.5-flash"]);
+
+async function callGeminiGenerateContent({ apiKey, model, tier = "FAST_TACTICAL", payload, projectId = "", timeoutMs = 0 }) {
+  const tierList = GEMINI_MODEL_TIERS[tier] || GEMINI_MODEL_TIERS.FAST_TACTICAL;
+  const rawCallerModel = String(model || "").trim();
+  const cleanCallerModel = rawCallerModel && !DEPRECATED_GEMINI_MODELS.has(rawCallerModel.toLowerCase())
+    ? rawCallerModel
+    : "";
+  const candidateModels =
+    tier === "LITE_WORKHORSE"
+      ? (/\blite\b/i.test(cleanCallerModel) ? [cleanCallerModel, ...tierList] : [...tierList])
+      : [cleanCallerModel, ...tierList];
+  const modelsToTry = candidateModels.filter((m, idx, arr) => m && arr.indexOf(m) === idx);
   const resolvedProject = String(projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || "").trim();
+  const isAiStudioOnlyKey = typeof apiKey === "string" && apiKey.trim().startsWith("AIza");
 
   const errors = [];
   for (const currentModel of modelsToTry) {
@@ -387,20 +422,23 @@ async function callGeminiGenerateContent({ apiKey, model, payload, projectId = "
       {
         provider: "ai-studio",
         url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
-      },
-      {
-        provider: "vertex-express",
-        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
       }
     ];
-    if (resolvedProject) {
+    if (!isAiStudioOnlyKey) {
       targets.push({
-        provider: "vertex-project",
-        url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
+        provider: "vertex-express",
+        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
       });
+      if (resolvedProject) {
+        targets.push({
+          provider: "vertex-project",
+          url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
+        });
+      }
     }
 
     let overloaded = false;
+    let modelUnavailable = false;
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
       let res;
@@ -435,18 +473,51 @@ async function callGeminiGenerateContent({ apiKey, model, payload, projectId = "
       const errBody = await res.text();
       errors.push(`${currentModel}/${target.provider} HTTP ${res.status}: ${errBody.slice(0, 180)}`);
 
+      if (res.status === 400 && payload?.generationConfig?.thinkingConfig) {
+        const cleanPayload = {
+          ...payload,
+          generationConfig: { ...payload.generationConfig }
+        };
+        delete cleanPayload.generationConfig.thinkingConfig;
+        const retryController = timeoutMs > 0 ? new AbortController() : null;
+        const retryTimer = retryController ? setTimeout(() => retryController.abort(), timeoutMs) : null;
+        try {
+          const retryRes = await fetch(target.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify(cleanPayload),
+            ...(retryController ? { signal: retryController.signal } : {})
+          });
+          if (retryRes.ok) {
+            const data = await retryRes.json();
+            return { data, provider: target.provider, resolvedModel: currentModel };
+          }
+        } catch (retryErr) {
+          errors.push(`${currentModel}/${target.provider} retry: ${retryErr.message}`);
+          if (retryErr?.name === "AbortError") {
+            overloaded = true;
+            break;
+          }
+        } finally {
+          if (retryTimer) clearTimeout(retryTimer);
+        }
+      }
+
       if (res.status === 429 || res.status >= 500) {
         overloaded = true;
         break; // try next fallback model immediately on 429/5xx/524
       }
+      if (res.status === 404 || (res.status === 400 && currentModel !== model)) {
+        modelUnavailable = true;
+      }
 
       const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
-        (res.status === 400 && /API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|API key not valid/i.test(errBody));
+        res.status === 400;
       if (!retryable) {
         throw new Error(`Tactical AI request failed (HTTP ${res.status}): ${sanitizeCoachingText(errBody.slice(0, 240))}`);
       }
     }
-    if (!overloaded) break;
+    if (!overloaded && !modelUnavailable) break;
   }
 
   throw new Error(`Tactical AI service is temporarily busy. Please try again.`);
@@ -515,6 +586,7 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
   const { data, provider } = await callGeminiGenerateContent({
     apiKey,
     model,
+    tier: "FAST_TACTICAL",
     payload,
     projectId: options.projectId
   });
@@ -587,6 +659,7 @@ export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedT
   const { data, provider } = await callGeminiGenerateContent({
     apiKey: key,
     model: targetModel,
+    tier: "LITE_WORKHORSE",
     projectId,
     payload: { contents: [{ role: "user", parts: [{ text: prompt }] }] }
   });
@@ -902,6 +975,7 @@ Return STRICT JSON only:
     const res = await callGeminiGenerateContent({
       apiKey,
       model,
+      tier: "LITE_WORKHORSE",
       projectId,
       timeoutMs: 25000,
       payload: {
@@ -1032,6 +1106,7 @@ Return STRICT COMPACT JSON (no markdown fences):
     const res = await callGeminiGenerateContent({
       apiKey,
       model,
+      tier: "LITE_WORKHORSE",
       projectId: options.projectId,
       payload: {
         contents: [
@@ -1278,8 +1353,9 @@ Return STRICT COMPACT JSON (no markdown fences):
  */
 function sanitizeCourtCalibration(cIn, attackDirRaw) {
   const clampUV = (n, fallback) => {
-    const v = Number(n);
+    let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
+    if (v > 1.5 && v <= 1000) v = v / 1000;
     return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
   };
   const attackDirection = attackDirRaw === "right-cage" ? "right-cage" : "left-cage";
@@ -1297,24 +1373,24 @@ function sanitizeCourtCalibration(cIn, attackDirRaw) {
         sixRight: { u: 0.78, v: 0.28 }
       };
 
-  const hasAny = cIn && (cIn.goalSideLeft || cIn.goalSideRight || cIn.sixLeft || cIn.sixRight);
-  if (!hasAny) return null;
+  const hasAll = cIn && cIn.goalSideLeft && cIn.goalSideRight && cIn.sixLeft && cIn.sixRight;
+  if (!hasAll) return null;
   const candidate = {
     goalSideLeft: {
-      u: clampUV(cIn.goalSideLeft?.u, presetCorners.goalSideLeft.u),
-      v: clampUV(cIn.goalSideLeft?.v, presetCorners.goalSideLeft.v)
+      u: clampUV(cIn.goalSideLeft?.u ?? cIn.goalSideLeft?.x, presetCorners.goalSideLeft.u),
+      v: clampUV(cIn.goalSideLeft?.v ?? cIn.goalSideLeft?.y, presetCorners.goalSideLeft.v)
     },
     goalSideRight: {
-      u: clampUV(cIn.goalSideRight?.u, presetCorners.goalSideRight.u),
-      v: clampUV(cIn.goalSideRight?.v, presetCorners.goalSideRight.v)
+      u: clampUV(cIn.goalSideRight?.u ?? cIn.goalSideRight?.x, presetCorners.goalSideRight.u),
+      v: clampUV(cIn.goalSideRight?.v ?? cIn.goalSideRight?.y, presetCorners.goalSideRight.v)
     },
     sixLeft: {
-      u: clampUV(cIn.sixLeft?.u, presetCorners.sixLeft.u),
-      v: clampUV(cIn.sixLeft?.v, presetCorners.sixLeft.v)
+      u: clampUV(cIn.sixLeft?.u ?? cIn.sixLeft?.x, presetCorners.sixLeft.u),
+      v: clampUV(cIn.sixLeft?.v ?? cIn.sixLeft?.y, presetCorners.sixLeft.v)
     },
     sixRight: {
-      u: clampUV(cIn.sixRight?.u, presetCorners.sixRight.u),
-      v: clampUV(cIn.sixRight?.v, presetCorners.sixRight.v)
+      u: clampUV(cIn.sixRight?.u ?? cIn.sixRight?.x, presetCorners.sixRight.u),
+      v: clampUV(cIn.sixRight?.v ?? cIn.sixRight?.y, presetCorners.sixRight.v)
     }
   };
   if (!isValidCourtQuad(candidate)) return null;
@@ -1323,8 +1399,9 @@ function sanitizeCourtCalibration(cIn, attackDirRaw) {
 
 function sanitizeDetectedPins(rawList) {
   const clampUV = (n, fallback) => {
-    const v = Number(n);
+    let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
+    if (v > 1.5 && v <= 1000) v = v / 1000;
     return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
   };
   const usedOffIds = new Set();
@@ -1476,11 +1553,13 @@ Return STRICT JSON (no markdown fences):
 `.trim();
 
   let fpsUsed = targetFps;
+  const targetModel = model || DEFAULT_GEMINI_MODEL;
   let res;
   try {
     res = await callGeminiGenerateContent({
       apiKey: key,
-      model,
+      model: targetModel,
+      tier: "VISION_TACTICAL",
       projectId,
       payload: {
         contents: [
@@ -1506,7 +1585,8 @@ Return STRICT JSON (no markdown fences):
       fpsUsed = 2.0;
       res = await callGeminiGenerateContent({
         apiKey: key,
-        model,
+        model: targetModel,
+        tier: "VISION_TACTICAL",
         projectId,
         payload: {
           contents: [
@@ -1658,7 +1738,7 @@ Return STRICT JSON (no markdown fences):
     ...(keyBeatDetections.length ? { keyBeatDetections } : {}),
     hdVerified: true,
     extractionVersion: 2,
-    modelUsed: res.resolvedModel || model
+    modelUsed: res.resolvedModel || targetModel
   };
 }
 
@@ -2266,6 +2346,7 @@ Return STRICT JSON (no markdown fences):
     const res = await callGeminiGenerateContent({
       apiKey: key,
       model,
+      tier: "VISION_TACTICAL",
       projectId,
       timeoutMs: 16000,
       payload: {
@@ -2459,6 +2540,7 @@ Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences, no e
     const { data, provider } = await callGeminiGenerateContent({
       apiKey: key,
       model: targetModel,
+      tier: "VISION_TACTICAL",
       projectId,
       timeoutMs: 16000,
       payload: {
@@ -2613,6 +2695,7 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
     const { data } = await callGeminiGenerateContent({
       apiKey: key,
       model: targetModel,
+      tier: "LITE_WORKHORSE",
       projectId,
       timeoutMs: 16000,
       payload: {
@@ -2771,6 +2854,7 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — use "g
     const { data } = await callGeminiGenerateContent({
       apiKey: key,
       model: targetModel,
+      tier: "LITE_WORKHORSE",
       projectId,
       timeoutMs: 18000,
       payload: {
@@ -2923,6 +3007,7 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — write 
       const { data } = await callGeminiGenerateContent({
         apiKey: key,
         model: targetModel,
+        tier: "FAST_TACTICAL",
         projectId,
         timeoutMs: 18000,
         payload: {
@@ -3147,30 +3232,22 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
 `.trim();
 
   let parsed = null;
-  let lastErr = null;
-  const attempts = [targetModel, targetModel === "gemini-4-neon" ? "gemini-3.5-flash-lite" : "gemini-4-neon"];
-  for (const tryModel of attempts) {
-    try {
-      const { data } = await callGeminiGenerateContent({
-        apiKey: key,
-        model: tryModel,
-        projectId,
-        timeoutMs: 16000,
-        payload: {
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.3, maxOutputTokens: 8192 }
-        }
-      });
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (!raw.trim()) throw new Error("Play builder returned an empty play definition.");
-      parsed = safeParseJson(raw);
-      if (parsed) break;
-    } catch (err) {
-      lastErr = err;
+  const { data } = await callGeminiGenerateContent({
+    apiKey: key,
+    model: targetModel,
+    tier: "FAST_TACTICAL",
+    projectId,
+    timeoutMs: 16000,
+    payload: {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0.3, maxOutputTokens: 8192 }
     }
-  }
+  });
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!raw.trim()) throw new Error("Play builder returned an empty play definition.");
+  parsed = safeParseJson(raw);
   if (!parsed) {
-    throw lastErr || new Error("Could not generate a valid play right now. Please try again.");
+    throw new Error("Could not generate a valid play right now. Please try again.");
   }
 
   const offense = sanitizePlayerList(parsed?.offense, "O", 1);
@@ -3264,10 +3341,55 @@ function isValidCourtQuad(c) {
   return Math.abs(area) * 0.5 >= 0.06;
 }
 
+function parseFrameDetectionJson(rawText = "") {
+  const cleaned = String(rawText || "").replace(/```json|```/gi, "").trim();
+  if (!cleaned) return null;
+  const unwrap = (val) => {
+    if (Array.isArray(val)) {
+      return val.find((item) => item && typeof item === "object" && !Array.isArray(item)) || null;
+    }
+    return val && typeof val === "object" ? val : null;
+  };
+  try {
+    return unwrap(JSON.parse(cleaned));
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        return unwrap(JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)));
+      } catch {}
+    }
+    const dirMatch = cleaned.match(/"attackDirection"\s*:\s*"(left-cage|right-cage)"/);
+    let courtCorners;
+    const ccMatch = cleaned.match(/"courtCorners"\s*:\s*(\{[\s\S]*?\})\s*,\s*"detections"/);
+    if (ccMatch) {
+      try { courtCorners = JSON.parse(ccMatch[1]); } catch {}
+    }
+    const detIdx = cleaned.indexOf('"detections"');
+    const detections = [];
+    if (detIdx >= 0) {
+      const tail = cleaned.slice(detIdx);
+      const objRe = /\{[^{}]*"box_2d"\s*:\s*\[[^\]]+\][^{}]*\}|\{[^{}]*"u"\s*:[^{}]*"v"\s*:[^{}]*\}/g;
+      for (const m of tail.matchAll(objRe)) {
+        try { detections.push(JSON.parse(m[0])); } catch {}
+      }
+    }
+    if (dirMatch || courtCorners || detections.length > 0) {
+      return {
+        attackDirection: dirMatch ? dirMatch[1] : undefined,
+        ...(courtCorners ? { courtCorners } : {}),
+        detections
+      };
+    }
+    return null;
+  }
+}
+
 /**
  * Pass-2 single-frame/1s-window detector: detects screen-space swimmer & ball positions
  * and the 4 outer half-court corners (goalSideLeft, goalSideRight, sixLeft, sixRight)
- * using gemini-3.5-flash-lite with strict timeout & convex quad validation.
+ * using gemini-3.6-flash with Gemini-native box_2d [ymin, xmin, ymax, xmax] grounding & convex quad validation.
  */
 export async function detectFramePlayersAndCourt(
   video,
@@ -3275,6 +3397,8 @@ export async function detectFramePlayersAndCourt(
     timestampSec = 0,
     imageBase64 = "",
     offenseCapColor = "white",
+    attackDirection = "",
+    model = "",
     apiKey = "",
     projectId = ""
   } = {}
@@ -3292,9 +3416,16 @@ export async function detectFramePlayersAndCourt(
   const ts = Math.max(0, Math.round(Number(timestampSec) || 0));
   const startSec = Math.max(0, ts);
   const endSec = startSec + 1;
+  const chosenModel = model && !/\blite\b/i.test(model) ? model : DEFAULT_GEMINI_MODEL;
+  const dirHint =
+    attackDirection === "left-cage" || attackDirection === "right-cage"
+      ? `Camera view hint: the attacking goal cage is on the ${attackDirection === "right-cage" ? "RIGHT" : "LEFT"} side of the frame.`
+      : "";
 
   const prompt = `
-Analyze the water polo game frame at t=${ts}s in normalized 16:9 UV space (u=0 left edge, u=1 right edge, v=0 top edge, v=1 bottom edge).
+Examine the VERY FIRST video frame at exact startOffset t=${ts}s (window ${startSec}s..${endSec}s) and locate EVERY visible water polo player, the defending goalkeeper, the yellow ball, and the pool court corners using full 16:9 frame coordinates.
+Use Gemini [ymin, xmin, ymax, xmax] bounding boxes scaled 0..1000 (0=top/left edge of the full video frame, 1000=bottom/right edge). Ignore bottom broadcast scorebugs/tickers when detecting water players.
+${dirHint}
 Return STRICT JSON only:
 {
   "attackDirection": "left-cage | right-cage",
@@ -3305,13 +3436,14 @@ Return STRICT JSON only:
     "sixRight": { "u": 0..1, "v": 0..1 }
   },
   "detections": [
-    { "id": "O1"|"X1"|"GK"|"BALL", "team": "offense"|"defense"|"gk"|"ball", "u": 0..1, "v": 0..1, "confidence": 0..1 }
+    { "id": "O1"|"X1"|"GK"|"BALL", "team": "offense"|"defense"|"gk"|"ball", "box_2d": [ymin, xmin, ymax, xmax], "confidence": 0..1 }
   ]
 }
 Rules:
-1. "goalSideLeft" and "goalSideRight": where the goal line meets the LEFT and RIGHT pool sidelines (from attacking offense's perspective facing the cage).
-2. "sixLeft" and "sixRight": where the 6m line meets the LEFT and RIGHT pool sidelines (from offense's perspective).
-3. Detect visible caps (up to 6 offense with unique IDs O1..O6, up to 6 defense with unique IDs X1..X6, 1 defending GK, and 1 BALL). Offense typically wears ${offenseCapColor} caps.
+1. "box_2d": tightly bound ONLY the player's cap/head in the water (or the yellow ball) in the very first frame at t=${ts}s (0..1000 coordinates).
+2. Offense wears ${offenseCapColor} caps (IDs O1..O6, max 6). Defense wears contrasting caps (IDs X1..X6, max 6). Include GK (defending goalie inside the cage) and BALL if visible.
+3. For a near-side elevated camera, far wall corners ("goalSideLeft"/"sixLeft" on right-cage, "goalSideRight"/"sixRight" on left-cage) sit upper/more medial than near-side corners.
+4. "goalSideLeft" and "goalSideRight" sit on the goal line from offense's perspective facing the cage; "sixLeft" and "sixRight" sit on the 6m line from offense's perspective.
 `.trim();
 
   const parts = [];
@@ -3333,43 +3465,53 @@ Rules:
 
   const res = await callGeminiGenerateContent({
     apiKey: key,
-    model: "gemini-3.5-flash-lite",
+    model: chosenModel,
+    tier: "VISION_TACTICAL",
     projectId,
-    timeoutMs: 12000,
+    timeoutMs: 24000,
     payload: {
       contents: [{ role: "user", parts }],
       generationConfig: {
         responseMimeType: "application/json",
-        maxOutputTokens: 1536
+        temperature: 0.1,
+        maxOutputTokens: 4096,
+        thinkingConfig: { thinkingBudget: 0 }
       }
     }
   });
-  const usedModel = res.resolvedModel || "gemini-3.5-flash-lite";
+  const usedModel = res.resolvedModel || chosenModel;
 
-  const rawText = (res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
-    .replace(/```json|```/g, "")
-    .trim();
-  if (!rawText) throw new Error("Gemini returned an empty frame detection payload.");
-  const parsed = JSON.parse(rawText);
+  const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const parsed = parseFrameDetectionJson(rawText);
+  if (!parsed) throw new Error("Gemini returned an unreadable frame detection payload.");
 
   const clampUV = (n, fallback) => {
-    const v = Number(n);
+    let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
+    if (v > 1.5 && v <= 1000) v = v / 1000;
     return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
   };
-  const attackDir = parsed.attackDirection === "right-cage" ? "right-cage" : "left-cage";
+  const inferredDir =
+    attackDirection === "left-cage" || attackDirection === "right-cage"
+      ? attackDirection
+      : parsed.attackDirection === "right-cage"
+        ? "right-cage"
+        : "left-cage";
+  const attackDir = parsed.attackDirection === "right-cage" || parsed.attackDirection === "left-cage"
+    ? parsed.attackDirection
+    : inferredDir;
   const presetCorners = attackDir === "right-cage"
     ? {
-        goalSideLeft: { u: 0.68, v: 0.24 },
-        goalSideRight: { u: 0.94, v: 0.58 },
-        sixLeft: { u: 0.22, v: 0.28 },
-        sixRight: { u: 0.42, v: 0.72 }
+        goalSideLeft: { u: 0.54, v: 0.22 },
+        goalSideRight: { u: 0.96, v: 0.68 },
+        sixLeft: { u: 0.14, v: 0.30 },
+        sixRight: { u: 0.32, v: 0.82 }
       }
     : {
-        goalSideLeft: { u: 0.06, v: 0.58 },
-        goalSideRight: { u: 0.32, v: 0.24 },
-        sixLeft: { u: 0.58, v: 0.72 },
-        sixRight: { u: 0.78, v: 0.28 }
+        goalSideLeft: { u: 0.04, v: 0.68 },
+        goalSideRight: { u: 0.46, v: 0.22 },
+        sixLeft: { u: 0.68, v: 0.82 },
+        sixRight: { u: 0.86, v: 0.30 }
       };
 
   const cIn = parsed.courtCorners || {};
@@ -3408,8 +3550,17 @@ Rules:
     else if (rawTeam === "gk" || rawId === "GK") team = "gk";
     else if (rawTeam === "defense" || rawId.startsWith("X") || rawId.startsWith("D")) team = "defense";
 
-    const u = clampUV(d?.u, 0.5);
-    const v = clampUV(d?.v, 0.5);
+    let rawU = d?.u;
+    let rawV = d?.v;
+    if (Array.isArray(d?.box_2d) && d.box_2d.length === 4) {
+      const [ymin, xmin, ymax, xmax] = d.box_2d.map(Number);
+      if ([ymin, xmin, ymax, xmax].every(Number.isFinite)) {
+        rawU = (xmin + xmax) / 2000;
+        rawV = (ymin + ymax) / 2000;
+      }
+    }
+    const u = clampUV(rawU, 0.5);
+    const v = clampUV(rawV, 0.5);
     const confidence = Math.max(0, Math.min(1, Number(d?.confidence) || 0.75));
 
     if (team === "ball") {
@@ -3459,5 +3610,424 @@ Rules:
     detections,
     modelUsed: usedModel,
     detectedAt: Date.now()
+  };
+}
+
+function extractBalancedJsonObjects(text, arrayKey) {
+  const keyRe = new RegExp(`"${arrayKey}"\\s*:\\s*\\[`);
+  const m = keyRe.exec(text);
+  if (!m) return [];
+  let idx = m.index + m[0].length;
+  const items = [];
+  let depth = 0;
+  let objStart = -1;
+  let inString = false;
+  let escape = false;
+
+  for (; idx < text.length; idx++) {
+    const ch = text[idx];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === "\\") {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) objStart = idx;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart >= 0) {
+          try {
+            items.push(JSON.parse(text.slice(objStart, idx + 1)));
+          } catch {}
+          objStart = -1;
+        }
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+  return items;
+}
+
+function parseNarrateBeatJson(raw) {
+  const cleaned = String(raw || "")
+    .replace(/```json\s*/gi, "")
+    .replace(/```/g, "")
+    .trim();
+  if (!cleaned) return null;
+  try {
+    return safeParseJson(cleaned);
+  } catch {
+    const formationMatch = cleaned.match(/"formation"\s*:\s*"([^"]+)"/);
+    const calloutMatch = cleaned.match(/"callout"\s*:\s*"([^"]+)"/);
+    const timeMatch = cleaned.match(/"videoTimeSec"\s*:\s*([0-9]+(?:\.[0-9]+)?)/);
+    const players = extractBalancedJsonObjects(cleaned, "players");
+    const actions = extractBalancedJsonObjects(cleaned, "actions");
+    if (players.length > 0 || actions.length > 0 || calloutMatch) {
+      return {
+        ...(formationMatch ? { formation: formationMatch[1] } : {}),
+        ...(calloutMatch ? { callout: calloutMatch[1] } : {}),
+        ...(timeMatch ? { videoTimeSec: Number(timeMatch[1]) } : {}),
+        players,
+        actions
+      };
+    }
+    return null;
+  }
+}
+
+function clampBeatCoord(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Number(Math.max(min, Math.min(max, n)).toFixed(1));
+}
+
+function normalizeNarrateCapId(rawId, team) {
+  const s = String(rawId || "").trim().toUpperCase();
+  if (team === "gk" || s === "GK") return "GK";
+  if (s === "GOAL") return "GOAL";
+  if (team === "defense") {
+    const num = s.replace(/\D/g, "");
+    return num ? `X${num}` : (s.startsWith("X") ? s : "X1");
+  }
+  const num = s.replace(/\D/g, "");
+  return num ? `O${num}` : (s.startsWith("O") ? s : "O1");
+}
+
+function normalizeNarratePlayerList(rawPlayers) {
+  if (!Array.isArray(rawPlayers)) return [];
+  const out = [];
+  const seenIds = new Set();
+  let offCount = 0;
+  let defCount = 0;
+  let gkCount = 0;
+
+  for (const p of rawPlayers) {
+    if (!p || typeof p !== "object") continue;
+    const rawTeam = String(p.team || "").toLowerCase().trim();
+    const rawIdUpper = String(p.id || "").toUpperCase().trim();
+    let team = "offense";
+    if (rawTeam === "gk" || rawIdUpper === "GK") team = "gk";
+    else if (rawTeam === "defense" || rawIdUpper.startsWith("X") || rawIdUpper.startsWith("D")) team = "defense";
+
+    if (team === "offense" && offCount >= 6) continue;
+    if (team === "defense" && defCount >= 6) continue;
+    if (team === "gk" && gkCount >= 1) continue;
+
+    const id = normalizeNarrateCapId(p.id || p.label || p.num, team);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    if (team === "offense") offCount++;
+    else if (team === "defense") defCount++;
+    else gkCount++;
+
+    const rawLabel = String(p.label ?? p.num ?? "").trim();
+    const label = rawLabel || (team === "gk" ? "GK" : team === "defense" ? id : id.replace(/^O/i, ""));
+    out.push({
+      id,
+      label,
+      team,
+      x: clampBeatCoord(p.x, 4, 96, 50),
+      y: clampBeatCoord(p.y, 6, 64, team === "gk" ? 7.5 : 28),
+      ...(p.hasBall ? { hasBall: true } : {}),
+      ...(p.role ? { role: sanitizeCoachingText(p.role) } : {})
+    });
+  }
+  return out;
+}
+
+/**
+ * Translates a live spoken phrase or timestamped phrase chunks into the next
+ * incremental 2D tactical beat (or tweaks the current beat), grounded in `currentPlayers`.
+ */
+export async function narratePlayBeat({
+  utterance = "",
+  chunks = [],
+  videoTimeSec,
+  currentPlayers = [],
+  formation = "6-on-6 Half-Court",
+  mode = "next-beat",
+  apiKey = "",
+  projectId = "",
+  model = DEFAULT_GEMINI_MODEL
+} = {}) {
+  const key = resolveGeminiApiKey(apiKey);
+  if (!key) {
+    throw new Error("Tactical AI service key is not configured.");
+  }
+
+  const cleanUtterance = String(utterance || "").trim();
+  const cleanChunks = Array.isArray(chunks)
+    ? chunks
+        .map((c) => {
+          if (typeof c === "string") {
+            const text = c.trim();
+            return text ? { text } : null;
+          }
+          if (c && typeof c === "object") {
+            const text = String(c.text || c.utterance || "").trim();
+            if (!text) return null;
+            const t = Number(c.videoTimeSec ?? c.timestampSec);
+            return Number.isFinite(t) && t >= 0 ? { text, videoTimeSec: Number(t.toFixed(1)) } : { text };
+          }
+          return null;
+        })
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+
+  if (!cleanUtterance && cleanChunks.length === 0) {
+    throw new Error("Provide an utterance or non-empty chunks to narrate a play beat.");
+  }
+
+  const cleanMode = mode === "tweak-current" ? "tweak-current" : "next-beat";
+  const cleanFormation = sanitizeCoachingText(formation || "6-on-6 Half-Court") || "6-on-6 Half-Court";
+  const groundedPlayers = normalizeNarratePlayerList(currentPlayers);
+  const lastChunkTime = [...cleanChunks].reverse().find((c) => Number.isFinite(c.videoTimeSec))?.videoTimeSec;
+  const inputTimeNum = Number(videoTimeSec);
+  const resolvedInputTime = Number.isFinite(inputTimeNum) && inputTimeNum >= 0
+    ? Number(inputTimeNum.toFixed(1))
+    : lastChunkTime;
+
+  const phraseBlock = [
+    cleanUtterance ? `Primary phrase: "${cleanUtterance}"` : "",
+    cleanChunks.length > 0
+      ? `Timestamped chunks: ${JSON.stringify(cleanChunks)}`
+      : ""
+  ].filter(Boolean).join("\n");
+
+  const prompt = `
+You are an Olympic & NCAA Division I water polo tactical whiteboard assistant translating a coach's live voice narration into a single incremental 2D pool beat.
+
+POOL COORDINATE SYSTEM (strictly follow):
+- x: 0 (left pool wall) to 100 (right pool wall); keep players inside x: 4..96.
+- y: 6.5 (goal line, goal center is at x=50, y=6.5) to 64 (mid-pool).
+- 2m line is y=15.5, 5m line is y=34, 6m line is y=40.
+- Current formation: ${cleanFormation}
+- Edit mode: ${cleanMode} (${cleanMode === "tweak-current" ? "patch/adjust the current beat positions and actions without advancing to a new step" : "advance incrementally from currentPlayers to the next tactical beat"})
+${resolvedInputTime !== undefined ? `- Video timestamp: ${resolvedInputTime}s` : ""}
+
+GROUNDED CURRENT PLAYERS:
+${JSON.stringify(groundedPlayers)}
+
+COACH NARRATION:
+${phraseBlock}
+
+Return STRICT JSON only (no markdown fences, no emojis, never use the word "cage" — use "goal"):
+{
+  "formation": "${cleanFormation}",
+  "callout": "Concise 1-sentence tactical description of this beat",
+  ${resolvedInputTime !== undefined ? `"videoTimeSec": ${resolvedInputTime},` : ""}
+  "players": [
+    { "id": "O1", "label": "1", "team": "offense", "x": 15.0, "y": 17.0, "hasBall": false }
+  ],
+  "actions": [
+    {
+      "type": "swim" | "pass" | "shot" | "block" | "drive",
+      "passType": "dry" | "wet" | "skip" | "lob" | "shot" | null,
+      "actorId": "O1",
+      "fromId": "O1",
+      "toId": "O5" | "GOAL" | null,
+      "points": [{ "x": 15.0, "y": 17.0 }, { "x": 85.0, "y": 17.0 }],
+      "note": "Optional brief cue"
+    }
+  ]
+}
+Rules:
+1. Ground strictly in currentPlayers: preserve existing cap IDs and teams (max 6 offense O1..O6, max 6 defense X1..X6, max 1 goalkeeper GK) and return their updated coordinates for this beat within x: 4..96, y: 6..64.
+2. Keep players well-spaced (at least ~5 units apart) and realistic to water polo spacing.
+3. Exactly one field player should have "hasBall": true at the end of the beat, OR emit a "shot" action with "toId": "GOAL".
+4. Emit 1 to 6 concise actions reflecting only the movements, passes, drives, blocks, or shots described in this beat.
+`.trim();
+
+  const chosenModel = model || DEFAULT_GEMINI_MODEL;
+  const res = await callGeminiGenerateContent({
+    apiKey: key,
+    model: chosenModel,
+    tier: "FAST_TACTICAL",
+    projectId,
+    timeoutMs: 14000,
+    payload: {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.15,
+        maxOutputTokens: 2048,
+        thinkingConfig: { thinkingBudget: 0 }
+      }
+    }
+  });
+
+  const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const parsed = parseNarrateBeatJson(rawText);
+  if (!parsed) {
+    throw new Error("Could not parse narrated play beat from tactical response.");
+  }
+
+  const parsedPlayers = normalizeNarratePlayerList(parsed.players);
+  let players = [];
+  if (groundedPlayers.length > 0) {
+    const mergedMap = new Map(groundedPlayers.map((p) => [p.id, { ...p, hasBall: false }]));
+    let offCount = groundedPlayers.filter((p) => p.team === "offense").length;
+    let defCount = groundedPlayers.filter((p) => p.team === "defense").length;
+    let gkCount = groundedPlayers.filter((p) => p.team === "gk").length;
+    for (const np of parsedPlayers) {
+      if (mergedMap.has(np.id)) {
+        mergedMap.set(np.id, { ...mergedMap.get(np.id), ...np });
+      } else {
+        if (np.team === "offense" && offCount >= 6) continue;
+        if (np.team === "defense" && defCount >= 6) continue;
+        if (np.team === "gk" && gkCount >= 1) continue;
+        if (np.team === "offense") offCount++;
+        else if (np.team === "defense") defCount++;
+        else gkCount++;
+        mergedMap.set(np.id, np);
+      }
+    }
+    players = Array.from(mergedMap.values());
+  } else {
+    players = parsedPlayers;
+  }
+
+  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const groundedMap = new Map(groundedPlayers.map((p) => [p.id, p]));
+
+  const validActionTypes = new Set(["swim", "pass", "shot", "block", "drive"]);
+  const validPassTypes = new Set(["dry", "wet", "skip", "lob", "shot"]);
+  const actions = (Array.isArray(parsed.actions) ? parsed.actions : [])
+    .slice(0, 12)
+    .map((a) => {
+      if (!a || typeof a !== "object") return null;
+      const rawType = String(a.type || a.kind || "swim").toLowerCase().trim();
+      const rawToUpper = String(a.toId || "").toUpperCase().trim();
+      let type = "swim";
+      if (rawType === "shot" || rawToUpper === "GOAL") type = "shot";
+      else if (validActionTypes.has(rawType)) type = rawType;
+
+      const actorGuess = String(a.actorId || a.fromId || "").trim();
+      const matchedActor =
+        playerMap.get(actorGuess.toUpperCase()) ||
+        playerMap.get(normalizeNarrateCapId(actorGuess, actorGuess.toUpperCase().startsWith("X") ? "defense" : "offense")) ||
+        players.find((p) => p.team === "offense");
+      if (!matchedActor) return null;
+      const actorId = matchedActor.id;
+
+      let toId;
+      if (type === "shot") {
+        toId = "GOAL";
+      } else if (a.toId) {
+        const rawTo = String(a.toId).trim();
+        const targetCap =
+          playerMap.get(rawTo.toUpperCase()) ||
+          playerMap.get(normalizeNarrateCapId(rawTo, rawTo.toUpperCase().startsWith("X") ? "defense" : "offense"));
+        if (targetCap) toId = targetCap.id;
+      }
+
+      const startCap = groundedMap.get(actorId) || matchedActor;
+      let pts = Array.isArray(a.points)
+        ? a.points
+            .filter((pt) => pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y)))
+            .map((pt) => ({
+              x: clampBeatCoord(pt.x, 4, 96, startCap.x),
+              y: clampBeatCoord(pt.y, 6, 64, startCap.y)
+            }))
+        : [];
+
+      if (pts.length < 2) {
+        const endPos =
+          toId === "GOAL"
+            ? { x: 50, y: 6.5 }
+            : toId && playerMap.get(toId)
+              ? { x: playerMap.get(toId).x, y: playerMap.get(toId).y }
+              : { x: matchedActor.x, y: matchedActor.y };
+        pts = [{ x: startCap.x, y: startCap.y }, endPos];
+      }
+
+      const endPt = pts[pts.length - 1];
+      const fromCoord = groundedMap.get(actorId) || pts[0];
+      if (
+        (type === "swim" || type === "drive") &&
+        (
+          Math.hypot(endPt.x - fromCoord.x, endPt.y - fromCoord.y) < 2.0 ||
+          Math.hypot(endPt.x - pts[0].x, endPt.y - pts[0].y) < 2.0
+        )
+      ) {
+        return null;
+      }
+
+      const rawPass = a.passType ? String(a.passType).toLowerCase().trim() : "";
+      const passType =
+        type === "shot"
+          ? "shot"
+          : type === "pass"
+            ? (validPassTypes.has(rawPass) ? rawPass : "dry")
+            : undefined;
+
+      return {
+        type,
+        ...(passType ? { passType } : {}),
+        actorId,
+        ...(type === "pass" || type === "shot" ? { fromId: actorId } : {}),
+        ...(toId ? { toId } : {}),
+        toX: endPt.x,
+        toY: endPt.y,
+        beat: 1,
+        step: 1,
+        points: pts,
+        ...(a.note ? { note: sanitizeCoachingText(a.note) } : {})
+      };
+    })
+    .filter(Boolean);
+
+  // Enforce a single valid ball carrier unless a shot action resolves the beat
+  const hasShot = actions.some((a) => a.type === "shot");
+  let seenBall = false;
+  for (const p of players) {
+    if (!p.hasBall) {
+      delete p.hasBall;
+    } else if (seenBall || p.team === "gk") {
+      delete p.hasBall;
+    } else {
+      seenBall = true;
+    }
+  }
+  const hasIncomingBall = Array.isArray(currentPlayers) && currentPlayers.some((p) => p && p.hasBall);
+  const skipBallFallback = cleanMode === "tweak-current" && !hasIncomingBall;
+  if (!seenBall && !hasShot && players.length > 0) {
+    const lastPass = [...actions].reverse().find((a) => a.type === "pass" && a.toId && playerMap.has(a.toId));
+    const preferred =
+      (lastPass && playerMap.get(lastPass.toId)) ||
+      players.find((p) => groundedPlayers.some((gp) => gp.id === p.id && gp.hasBall)) ||
+      (skipBallFallback ? null : (players.find((p) => p.team === "offense") || players[0]));
+    if (preferred && preferred.team !== "gk") {
+      preferred.hasBall = true;
+    }
+  }
+
+  const parsedTime = Number(parsed.videoTimeSec);
+  const outTime = resolvedInputTime !== undefined
+    ? resolvedInputTime
+    : (Number.isFinite(parsedTime) && parsedTime >= 0 ? Number(parsedTime.toFixed(1)) : undefined);
+  const fallbackCallout = cleanUtterance || cleanChunks.map((c) => c.text).join(" ").trim();
+
+  return {
+    formation: sanitizeCoachingText(parsed.formation || cleanFormation) || cleanFormation,
+    callout: sanitizeCoachingText(parsed.callout || fallbackCallout) || fallbackCallout,
+    players,
+    actions,
+    ...(outTime !== undefined ? { videoTimeSec: outTime } : {}),
+    modelUsed: res.resolvedModel || chosenModel
   };
 }

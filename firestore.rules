@@ -190,13 +190,15 @@ rules_version = '2';
 //   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: tacticalTimelines
-// Document ID: {videoId}
+// Document ID: {videoId} (YouTube ID or upl_* upload ID)
 // Fields:
-//   - videoId: string (required, must match {videoId}, 1..32 chars, immutable)
-//   - youtubeUrl: string (required, valid http/https URL, <= 500 chars)
+//   - videoId: string (required, must match {videoId}, 1..80 chars, immutable)
+//   - sourceType: string (optional, enum: 'youtube' | 'upload')
+//   - youtubeUrl: string (optional, '' or valid http/https URL, <= 500 chars)
 //   - title: string (optional, 0..300 chars)
-//   - thumbnail: string (optional, valid http/https URL, <= 500 chars)
+//   - thumbnail: string (optional, '' or valid http/https URL or /api/film/media/* path, <= 500 chars)
 //   - publishedAt: string (optional, 0..40 chars)
+//   - durationSec: number (optional, 0..86400)
 //   - aiMode: string (optional, 0..60 chars)
 //   - modelUsed: string (optional, 0..80 chars)
 //   - keyframeCount: int (optional, 0..5000)
@@ -207,32 +209,40 @@ rules_version = '2';
 //   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: filmTraceStore
-// Document ID: {videoId}
+// Document ID: {videoId} (YouTube ID or upl_* upload ID)
 // Fields:
 //   - videoId: string (required, must match {videoId}, 1..80 chars, immutable)
 //   - viewCount: int (required, 0..500)
 //   - frameCount: int (required, 0..5000)
 //   - payloadJson: string (required, 1..900000 chars)
-//   - visibility: string (optional, enum: 'system' | 'team' | 'private')
+//   - visibility: string (optional, enum: 'system' | 'team' | 'private' | 'shared')
 //   - teamId: string (0..128 chars) or null (optional)
 //   - ownerUid: string (optional, 1..128 chars)
 //   - createdAt: timestamp or int >= 0 (optional, immutable)
 //   - updatedAt: timestamp or int >= 0 (required)
 //
 // Collection: filmCatalog
-// Document ID: {videoId}
+// Document ID: {videoId} (YouTube ID or upl_* upload ID)
 // Fields:
-//   - videoId: string (required, must match {videoId}, 1..32 chars, immutable)
-//   - youtubeUrl: string (required, valid http/https URL, <= 500 chars)
+//   - videoId: string (required, must match {videoId}, 1..80 chars, immutable)
+//   - sourceType: string (optional, enum: 'youtube' | 'upload')
+//   - storageLabel: string (optional, 0..60 chars)
+//   - visibility: string (required on create, enum: 'private' | 'team' | 'shared' | 'system')
+//   - youtubeUrl: string (optional, '' or valid http/https URL, <= 500 chars)
 //   - title: string (optional, 0..300 chars)
-//   - thumbnail: string (optional, valid http/https URL, <= 500 chars)
+//   - thumbnail: string (optional, '' or valid http/https URL or /api/film/media/* path, <= 500 chars)
+//   - mediaUrl: string (optional, '' or valid http/https URL or /api/film/media/* path, <= 500 chars)
 //   - publishedAt: string (optional, 0..40 chars)
 //   - recordedDate: string (optional, 0..40 chars)
 //   - assignedTeamIds: list (optional, <= 50 entries)
+//   - sharedWithUids: list (optional, <= 100 entries)
+//   - sharedWithEmails: list (optional, <= 100 entries)
 //   - tags: list (optional, <= 30 entries)
 //   - coachNotes: string (optional, 0..5000 chars)
-//   - ownerRole: string (optional, enum: 'coach' | 'player')
-//   - ownerUid: string (optional, 1..128 chars)
+//   - ownerRole: string (optional, enum: 'coach' | 'player' | 'admin')
+//   - ownerUid: string (optional, 1..128 chars, immutable unless admin)
+//   - uploaderUid: string (optional, 1..128 chars, immutable unless admin)
+//   - uploaderName: string (optional, 0..120 chars)
 //   - playlistId: string (0..128 chars) or null (optional)
 //   - playlistTitle: string (0..200 chars) or null (optional)
 //   - aiMode: string (optional, 0..60 chars)
@@ -241,6 +251,16 @@ rules_version = '2';
 //   - analyzedAt: timestamp or int >= 0 (optional)
 //   - formations: list (optional, <= 20 entries)
 //   - sampleCallouts: list (optional, <= 20 entries)
+//   - r2Key: string (optional, 0..300 chars, no '..')
+//   - r2ProxyKey: string (optional, 0..300 chars, no '..')
+//   - thumbKey: string (optional, 0..300 chars, no '..')
+//   - hasThumb: bool (optional)
+//   - uploadStatus: string (optional, enum: 'uploading' | 'processing' | 'ready' | 'error' | 'failed')
+//   - durationSec: number (optional, 0..86400)
+//   - fileSizeBytes: number (optional, 0..100000000000)
+//   - codec: string (optional, 0..64 chars)
+//   - geminiFileUri: string (optional, '' or valid http/https URL, <= 500 chars)
+//   - geminiFileExpiresAt: timestamp or int >= 0 (optional)
 //   - createdAt: timestamp or int >= 0 (optional, immutable)
 //   - updatedAt: timestamp or int >= 0 (optional)
 //
@@ -423,10 +443,26 @@ service cloud.firestore {
       return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
     }
 
+    function isValidFilmMediaUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url == '' ||
+         url.matches('^https://.*') ||
+         url.matches('^http://.*') ||
+         url.matches('^/api/film/media/[a-zA-Z0-9_.%~-]+(\\?[a-zA-Z0-9_=&%.+/-]*)?$'));
+    }
+
+    function isValidOptionalStorageKey(data, field) {
+      return !(field in data) || (
+        isValidString(data[field], 0, 300) &&
+        !data[field].matches('.*\\.\\..*')
+      );
+    }
+
     function isValidFilmLink(link) {
       return link is map &&
         link.keys().hasOnly(['videoId', 'youtubeUrl', 'title', 'timestampSec']) &&
-        (!('videoId' in link) || isValidString(link.videoId, 0, 32)) &&
+        (!('videoId' in link) || isValidString(link.videoId, 0, 80)) &&
         (!('youtubeUrl' in link) || link.youtubeUrl == '' || isValidUrl(link.youtubeUrl)) &&
         (!('title' in link) || isValidString(link.title, 0, 300)) &&
         (!('timestampSec' in link) || (link.timestampSec is number && link.timestampSec >= 0 && link.timestampSec <= 86400));
@@ -490,6 +526,52 @@ service cloud.firestore {
         teamId.size() > 0 &&
         exists(/databases/$(database)/documents/teams/$(teamId)) &&
         isTeamCoachData(get(/databases/$(database)/documents/teams/$(teamId)).data);
+    }
+
+    // Unified Film Permissions & Sharing helpers
+    function isFilmOwner(data) {
+      return isAuthenticated() && (
+        ('ownerUid' in data && data.ownerUid == request.auth.uid) ||
+        ('uploaderUid' in data && data.uploaderUid == request.auth.uid)
+      );
+    }
+
+    function isFilmTraceOwner(data) {
+      return isAuthenticated() &&
+        'ownerUid' in data &&
+        data.ownerUid == request.auth.uid;
+    }
+
+    function isFilmCatalogOwnerById(videoId) {
+      return isAuthenticated() &&
+        videoId is string &&
+        videoId.size() > 0 &&
+        exists(/databases/$(database)/documents/filmCatalog/$(videoId)) &&
+        isFilmOwner(get(/databases/$(database)/documents/filmCatalog/$(videoId)).data);
+    }
+
+    function isFilmSharedWithUser(data) {
+      return isAuthenticated() && (
+        ('sharedWithUids' in data &&
+         data.sharedWithUids is list &&
+         request.auth.uid in data.sharedWithUids) ||
+        ('sharedWithEmails' in data &&
+         data.sharedWithEmails is list &&
+         'email' in request.auth.token &&
+         request.auth.token.email is string &&
+         request.auth.token.email.lower() in data.sharedWithEmails)
+      );
+    }
+
+    // Checks up to 4 assigned team IDs to stay strictly within Firestore's 10-call get()/exists() limit.
+    function isAssignedTeamMember(teamIds) {
+      return isAuthenticated() &&
+        teamIds is list && (
+          (teamIds.size() > 0 && isTeamMemberById(teamIds[0])) ||
+          (teamIds.size() > 1 && isTeamMemberById(teamIds[1])) ||
+          (teamIds.size() > 2 && isTeamMemberById(teamIds[2])) ||
+          (teamIds.size() > 3 && isTeamMemberById(teamIds[3]))
+        );
     }
 
     // ===============================================================
@@ -746,21 +828,23 @@ service cloud.firestore {
     }
 
     function isValidTacticalTimeline(data, videoId) {
-      return hasRequiredFields(['videoId', 'youtubeUrl']) &&
+      return hasRequiredFields(['videoId']) &&
         ('keyframesJson' in data || 'payloadJson' in data) &&
         hasOnlyAllowedFields([
-          'videoId', 'youtubeUrl', 'title', 'thumbnail', 'publishedAt',
-          'aiMode', 'modelUsed', 'keyframeCount', 'analyzedAt',
-          'keyframesJson', 'payloadJson', 'createdAt', 'updatedAt'
+          'videoId', 'sourceType', 'youtubeUrl', 'title', 'thumbnail',
+          'publishedAt', 'durationSec', 'aiMode', 'modelUsed', 'keyframeCount',
+          'analyzedAt', 'keyframesJson', 'payloadJson', 'createdAt', 'updatedAt'
         ]) &&
-        isValidString(data.videoId, 1, 32) &&
+        isValidString(data.videoId, 1, 80) &&
         data.videoId == videoId &&
-        isValidUrl(data.youtubeUrl) &&
+        (!('sourceType' in data) || data.sourceType in ['youtube', 'upload']) &&
+        (!('youtubeUrl' in data) || data.youtubeUrl == '' || isValidUrl(data.youtubeUrl)) &&
         isValidOptionalString(data, 'keyframesJson', 1, 900000) &&
         isValidOptionalString(data, 'payloadJson', 1, 900000) &&
         isValidOptionalString(data, 'title', 0, 300) &&
-        (!('thumbnail' in data) || isValidUrl(data.thumbnail)) &&
+        (!('thumbnail' in data) || isValidFilmMediaUrl(data.thumbnail)) &&
         isValidOptionalString(data, 'publishedAt', 0, 40) &&
+        isValidOptionalNumber(data, 'durationSec', 0, 86400) &&
         isValidOptionalString(data, 'aiMode', 0, 60) &&
         isValidOptionalString(data, 'modelUsed', 0, 80) &&
         isValidOptionalInt(data, 'keyframeCount', 0, 5000) &&
@@ -780,7 +864,7 @@ service cloud.firestore {
         data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 500 &&
         data.frameCount is int && data.frameCount >= 0 && data.frameCount <= 5000 &&
         isValidString(data.payloadJson, 1, 900000) &&
-        (!('visibility' in data) || data.visibility in ['system', 'team', 'private']) &&
+        (!('visibility' in data) || data.visibility in ['system', 'team', 'private', 'shared']) &&
         isValidOptionalNullableString(data, 'teamId', 0, 128) &&
         isValidOptionalString(data, 'ownerUid', 1, 128) &&
         isValidOptionalTimestampOrInt(data, 'createdAt') &&
@@ -788,26 +872,41 @@ service cloud.firestore {
     }
 
     function isValidFilmCatalog(data, videoId) {
-      return hasRequiredFields(['videoId', 'youtubeUrl']) &&
+      return hasRequiredFields(['videoId']) &&
         hasOnlyAllowedFields([
-          'videoId', 'youtubeUrl', 'title', 'thumbnail', 'publishedAt',
-          'recordedDate', 'assignedTeamIds', 'tags', 'coachNotes',
-          'ownerRole', 'ownerUid', 'playlistId', 'playlistTitle',
-          'aiMode', 'keyframeCount', 'analyzed', 'analyzedAt',
-          'formations', 'sampleCallouts', 'createdAt', 'updatedAt'
+          'videoId', 'sourceType', 'storageLabel', 'visibility',
+          'youtubeUrl', 'title', 'thumbnail', 'mediaUrl',
+          'publishedAt', 'recordedDate', 'assignedTeamIds',
+          'sharedWithUids', 'sharedWithEmails',
+          'tags', 'coachNotes', 'ownerRole', 'ownerUid',
+          'uploaderUid', 'uploaderName',
+          'playlistId', 'playlistTitle', 'aiMode', 'keyframeCount',
+          'analyzed', 'analyzedAt', 'formations', 'sampleCallouts',
+          'r2Key', 'r2ProxyKey', 'thumbKey', 'hasThumb', 'uploadStatus',
+          'durationSec', 'fileSizeBytes', 'codec',
+          'geminiFileUri', 'geminiFileExpiresAt',
+          'createdAt', 'updatedAt'
         ]) &&
-        isValidString(data.videoId, 1, 32) &&
+        isValidString(data.videoId, 1, 80) &&
         data.videoId == videoId &&
-        isValidUrl(data.youtubeUrl) &&
+        (!('sourceType' in data) || data.sourceType in ['youtube', 'upload']) &&
+        isValidOptionalString(data, 'storageLabel', 0, 60) &&
+        (!('visibility' in data) || data.visibility in ['private', 'team', 'shared', 'system']) &&
+        (!('youtubeUrl' in data) || data.youtubeUrl == '' || isValidUrl(data.youtubeUrl)) &&
         isValidOptionalString(data, 'title', 0, 300) &&
-        (!('thumbnail' in data) || isValidUrl(data.thumbnail)) &&
+        (!('thumbnail' in data) || isValidFilmMediaUrl(data.thumbnail)) &&
+        (!('mediaUrl' in data) || isValidFilmMediaUrl(data.mediaUrl)) &&
         isValidOptionalString(data, 'publishedAt', 0, 40) &&
         isValidOptionalString(data, 'recordedDate', 0, 40) &&
         isValidOptionalList(data, 'assignedTeamIds', 50) &&
+        isValidOptionalList(data, 'sharedWithUids', 100) &&
+        isValidOptionalList(data, 'sharedWithEmails', 100) &&
         isValidOptionalList(data, 'tags', 30) &&
         isValidOptionalString(data, 'coachNotes', 0, 5000) &&
-        (!('ownerRole' in data) || data.ownerRole in ['coach', 'player']) &&
+        (!('ownerRole' in data) || data.ownerRole in ['coach', 'player', 'admin']) &&
         isValidOptionalString(data, 'ownerUid', 1, 128) &&
+        isValidOptionalString(data, 'uploaderUid', 1, 128) &&
+        isValidOptionalString(data, 'uploaderName', 0, 120) &&
         isValidOptionalNullableString(data, 'playlistId', 0, 128) &&
         isValidOptionalNullableString(data, 'playlistTitle', 0, 200) &&
         isValidOptionalString(data, 'aiMode', 0, 60) &&
@@ -816,6 +915,16 @@ service cloud.firestore {
         isValidOptionalTimestampOrInt(data, 'analyzedAt') &&
         isValidOptionalList(data, 'formations', 20) &&
         isValidOptionalList(data, 'sampleCallouts', 20) &&
+        isValidOptionalStorageKey(data, 'r2Key') &&
+        isValidOptionalStorageKey(data, 'r2ProxyKey') &&
+        isValidOptionalStorageKey(data, 'thumbKey') &&
+        (!('hasThumb' in data) || data.hasThumb is bool) &&
+        (!('uploadStatus' in data) || data.uploadStatus in ['uploading', 'processing', 'ready', 'error', 'failed']) &&
+        isValidOptionalNumber(data, 'durationSec', 0, 86400) &&
+        isValidOptionalNumber(data, 'fileSizeBytes', 0, 100000000000) &&
+        isValidOptionalString(data, 'codec', 0, 64) &&
+        (!('geminiFileUri' in data) || data.geminiFileUri == '' || isValidUrl(data.geminiFileUri)) &&
+        isValidOptionalTimestampOrInt(data, 'geminiFileExpiresAt') &&
         isValidOptionalTimestampOrInt(data, 'createdAt') &&
         isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
@@ -1126,35 +1235,73 @@ service cloud.firestore {
         ));
     }
 
-    // 5. System-Wide Shared
+    // 5. System-Wide & Permission-Scoped Shared
     match /tacticalTimelines/{videoId} {
       allow read: if isAuthenticated();
-      allow create: if isCoachOrAdmin() &&
+      allow create: if (isCoachOrAdmin() || isFilmCatalogOwnerById(videoId)) &&
         isValidTacticalTimeline(request.resource.data, videoId);
-      allow update: if isCoachOrAdmin() &&
+      allow update: if (isCoachOrAdmin() || isFilmCatalogOwnerById(videoId)) &&
         isValidTacticalTimeline(request.resource.data, videoId) &&
         areImmutableFieldsUnchanged(['videoId', 'createdAt']);
-      allow delete: if isCoachOrAdmin();
+      allow delete: if isCoachOrAdmin() || isFilmCatalogOwnerById(videoId);
     }
 
     match /filmTraceStore/{videoId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isValidFilmTrace(request.resource.data, videoId);
-      allow update: if isCoachOrAdmin() &&
+      allow update: if (isCoachOrAdmin() ||
+          isFilmTraceOwner(resource.data) ||
+          isFilmCatalogOwnerById(videoId)) &&
         isValidFilmTrace(request.resource.data, videoId) &&
         areImmutableFieldsUnchanged(['videoId', 'createdAt']);
-      allow delete: if isCoachOrAdmin();
+      allow delete: if isCoachOrAdmin() ||
+        isFilmTraceOwner(resource.data) ||
+        isFilmCatalogOwnerById(videoId);
     }
 
     match /filmCatalog/{videoId} {
-      allow read: if isAuthenticated();
-      allow create: if isCoachOrAdmin() &&
-        isValidFilmCatalog(request.resource.data, videoId);
-      allow update: if isCoachOrAdmin() &&
+      allow read: if isAuthenticated() && (
+        ('visibility' in resource.data && resource.data.visibility == 'system') ||
+        (!('visibility' in resource.data) &&
+         (!('sourceType' in resource.data) || resource.data.sourceType == 'youtube') &&
+         !videoId.matches('^upl_.*')) ||
+        isFilmOwner(resource.data) ||
+        ('visibility' in resource.data &&
+         resource.data.visibility == 'shared' &&
+         isFilmSharedWithUser(resource.data)) ||
+        isAdmin() ||
+        ('visibility' in resource.data &&
+         resource.data.visibility in ['team', 'shared'] &&
+         'assignedTeamIds' in resource.data &&
+         isAssignedTeamMember(resource.data.assignedTeamIds))
+      );
+
+      allow create: if isAuthenticated() &&
         isValidFilmCatalog(request.resource.data, videoId) &&
-        areImmutableFieldsUnchanged(['videoId', 'createdAt']);
-      allow delete: if isCoachOrAdmin();
+        'visibility' in request.resource.data &&
+        request.resource.data.visibility in ['private', 'team', 'shared', 'system'] && (
+        isAdmin() || (
+          isFilmOwner(request.resource.data) &&
+          (!('ownerUid' in request.resource.data) || request.resource.data.ownerUid == request.auth.uid) &&
+          (!('uploaderUid' in request.resource.data) || request.resource.data.uploaderUid == request.auth.uid) &&
+          request.resource.data.visibility != 'system'
+        )
+      );
+
+      allow update: if isAuthenticated() &&
+        isValidFilmCatalog(request.resource.data, videoId) &&
+        areImmutableFieldsUnchanged(['videoId', 'createdAt']) && (
+        isAdmin() || (
+          isFilmOwner(resource.data) &&
+          areImmutableFieldsUnchanged(['ownerUid', 'uploaderUid']) &&
+          'visibility' in request.resource.data &&
+          request.resource.data.visibility in ['private', 'team', 'shared'] &&
+          (!('visibility' in resource.data) || resource.data.visibility != 'system')
+        )
+      );
+
+      allow delete: if isAdmin() || isFilmOwner(resource.data);
     }
 
     match /videoAnalyses/{videoId} {

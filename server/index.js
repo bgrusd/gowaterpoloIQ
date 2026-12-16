@@ -24,10 +24,14 @@ import {
   applyFilmMetaPatch,
   applyFilmTraceMutation,
   buildMergedFilmLibrary,
+  computePossessionOverlap,
   findCachedAiFrame,
   formatCachedAiDetection,
   getFilmTraceEntry,
+  mergeAiUpgradePreservingUserWork,
+  mergeRescanTimelinePreservingUserWork,
   recordAiFrameDetection,
+  recordPass2UnifiedTraceData,
   subscribeFilmPlaylist,
   syncFilmPlaylists,
   upsertFilmMetaOnAnalyze
@@ -46,7 +50,8 @@ import {
   spotlightCapInPlayWithGemini,
   sliceCoachPlayToDrillsWithGemini,
   gradeRationaleWithGemini,
-  detectFramePlayersAndCourt
+  detectFramePlayersAndCourt,
+  narratePlayBeat
 } from "./services/geminiVideoService.js";
 import {
   getFirebaseConfig,
@@ -154,17 +159,68 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
         ? Math.round(Number(cur.endSec ?? cur.outcomeSec))
         : (hasTime ? resolvedStart + 30 : undefined));
 
+  const saveMode = patch.saveMode || body.saveMode;
+  const isNewVersion = saveMode === "new-version" || patch.revisionId === "__new__";
   const existingRevs = Array.isArray(cur.revisions) ? [...cur.revisions] : [];
-  const matchIdx = existingRevs.findIndex(r =>
-    (patch.revisionId && r.id === patch.revisionId) ||
-    (!patch.revisionId && r.authorRole === authorRole && String(r.authorName || "").trim().toLowerCase() === authorName.toLowerCase())
-  );
-  const revId = matchIdx >= 0
-    ? existingRevs[matchIdx].id
-    : String(patch.revisionId || `rev-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  if (isNewVersion && isUserOrigin && existingRevs.length === 0) {
+    const origAuthor = String(cur.authorName || authorName).trim() || authorName;
+    const origBase = String(cur.baseAuthorName || origAuthor).replace(/\s+v\d+$/i, "").trim() || origAuthor;
+    const origEnd = Number.isFinite(Number(cur.endSec ?? cur.outcomeSec))
+      ? Math.round(Number(cur.endSec ?? cur.outcomeSec))
+      : undefined;
+    existingRevs.push({
+      id: `rev-orig-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      authorName: origAuthor,
+      baseAuthorName: origBase,
+      authorRole: cur.authorRole === "player" ? "player" : "coach",
+      label: String(cur.label || cur.outcome || "Play").trim(),
+      ...(cur.playCall ? { playCall: String(cur.playCall).trim() } : {}),
+      ...(cur.formation ? { formation: String(cur.formation).trim() } : {}),
+      description: String(cur.callout ?? cur.description ?? "").trim(),
+      ...(origEnd !== undefined ? { endSec: origEnd } : {}),
+      ...(cur.tactical2D ? { tactical2D: cur.tactical2D } : {}),
+      ...(cur.matchedPlayId ? { matchedPlayId: String(cur.matchedPlayId).trim() } : {}),
+      source: ["playbook", "ai-voice", "manual"].includes(cur.source) ? cur.source : "manual",
+      updatedAt: Number(cur.updatedAt) || now
+    });
+  }
+
+  const baseAuthorName = authorName.replace(/\s+v\d+$/i, "").trim() || authorName;
+  let finalAuthorName = authorName;
+  let matchIdx = -1;
+  let revId;
+  if (isNewVersion) {
+    const alreadyVersioned = /\s+v\d+$/i.test(authorName);
+    const sameBaseCount = existingRevs.filter(r => {
+      const rBase = String(r?.baseAuthorName || r?.authorName || "").replace(/\s+v\d+$/i, "").trim().toLowerCase();
+      return rBase === baseAuthorName.toLowerCase();
+    }).length;
+    const exactCollision = existingRevs.some(
+      r => String(r?.authorName || "").trim().toLowerCase() === finalAuthorName.toLowerCase()
+    );
+    if ((!alreadyVersioned && sameBaseCount >= 1) || exactCollision) {
+      let verNum = Math.max(2, sameBaseCount + 1);
+      finalAuthorName = `${baseAuthorName} v${verNum}`;
+      while (existingRevs.some(r => String(r?.authorName || "").trim().toLowerCase() === finalAuthorName.toLowerCase())) {
+        verNum += 1;
+        finalAuthorName = `${baseAuthorName} v${verNum}`;
+      }
+    }
+    revId = `rev-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  } else {
+    matchIdx = existingRevs.findIndex(r =>
+      (patch.revisionId && r.id === patch.revisionId) ||
+      (!patch.revisionId && r.authorRole === authorRole && String(r.authorName || "").trim().toLowerCase() === authorName.toLowerCase())
+    );
+    revId = matchIdx >= 0
+      ? existingRevs[matchIdx].id
+      : String(patch.revisionId || `rev-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  }
+
   const revision = {
     id: revId,
-    authorName,
+    authorName: finalAuthorName,
+    baseAuthorName,
     authorRole,
     label: nextLabel,
     ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
@@ -2011,8 +2067,11 @@ export function createAppServer({ dbPath } = {}) {
         }
 
         try {
-          const existingUserKeyframes = Array.isArray(db.data.tacticalTimelines?.[video.videoId]?.keyframes)
-            ? db.data.tacticalTimelines[video.videoId].keyframes.filter(k => k && k.origin === "user")
+          const existingTl = db.data.tacticalTimelines?.[video.videoId];
+          const existingProtectedKeyframes = Array.isArray(existingTl?.keyframes)
+            ? existingTl.keyframes.filter(
+                k => k && (k.origin === "user" || (Array.isArray(k.revisions) && k.revisions.length > 0) || k.coachVerified === true)
+              )
             : [];
           const activeKey = getActiveGeminiKey(body.apiKey);
           const activeModel = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
@@ -2026,8 +2085,9 @@ export function createAppServer({ dbPath } = {}) {
             allowDemo: body.allowDemo !== false
           });
           if (timeline.aiMode === "live-gemini") {
-            const mergedKeyframes = [...(timeline.keyframes || []), ...existingUserKeyframes].sort(
-              (a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0)
+            const mergedKeyframes = mergeRescanTimelinePreservingUserWork(
+              existingTl?.keyframes || [],
+              timeline.keyframes || []
             );
             const toSave = {
               ...timeline,
@@ -2059,6 +2119,8 @@ export function createAppServer({ dbPath } = {}) {
 
               (async () => {
                 try {
+                  let lastTraceEntry = null;
+                  const fbCfg = getActiveFirebaseCfg();
                   for (let i = 0; i < targets.length; i += 3) {
                     const batch = targets.slice(i, i + 3);
                     const results = await Promise.allSettled(
@@ -2074,22 +2136,42 @@ export function createAppServer({ dbPath } = {}) {
                       )
                     );
                     let changed = false;
+                    let traceChanged = false;
                     const liveTl = db.data.tacticalTimelines?.[video.videoId];
                     if (liveTl && Array.isArray(liveTl.keyframes)) {
                       for (const r of results) {
                         if (r.status === "fulfilled" && liveTl.keyframes[r.value.idx]) {
-                          liveTl.keyframes[r.value.idx] = { ...liveTl.keyframes[r.value.idx], ...r.value.upgraded };
+                          const mergedPlay = mergeAiUpgradePreservingUserWork(liveTl.keyframes[r.value.idx], r.value.upgraded);
+                          liveTl.keyframes[r.value.idx] = mergedPlay;
                           changed = true;
+                          if (r.value.upgraded?.courtCalibration || r.value.upgraded?.keyBeatDetections?.length) {
+                            if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+                              db.data.filmTraceStore = {};
+                            }
+                            const clipKey = mergedPlay.id || `clip-${r.value.idx}-${Math.round(mergedPlay.playStartSec ?? mergedPlay.tSec ?? 0)}`;
+                            const traceRec = recordPass2UnifiedTraceData(db.data.filmTraceStore, video, r.value.upgraded, {
+                              clipKey,
+                              clipStartSec: mergedPlay.playStartSec ?? mergedPlay.tSec,
+                              clipEndSec: mergedPlay.outcomeSec
+                            });
+                            if (traceRec?.entry) {
+                              lastTraceEntry = traceRec.entry;
+                              traceChanged = true;
+                            }
+                          }
                         }
                       }
                       if (changed) {
                         liveTl.hdUpgradedCount = liveTl.keyframes.filter(k => k.hdVerified).length;
+                      }
+                      if (changed || traceChanged) {
                         db.save();
                       }
                     }
                   }
                   const finalTl = db.data.tacticalTimelines?.[video.videoId];
-                  if (finalTl) saveTacticalTimelineToFirestore(finalTl, "", getActiveFirebaseCfg()).catch(() => {});
+                  if (finalTl) saveTacticalTimelineToFirestore(finalTl, "", fbCfg).catch(() => {});
+                  if (lastTraceEntry) saveFilmTraceToFirestore(lastTraceEntry, "", fbCfg).catch(() => {});
                 } catch (_) {
                   // Background auto-HD is best-effort; Pass-1 timeline is already saved
                 } finally {
@@ -2099,7 +2181,7 @@ export function createAppServer({ dbPath } = {}) {
             }
             return sendJson(res, 200, { ...toSave, cached: false, autoHdQueued: body.autoHd !== false });
           }
-          if (existingUserKeyframes.length > 0 && db.data.tacticalTimelines?.[video.videoId]) {
+          if (existingProtectedKeyframes.length > 0 && db.data.tacticalTimelines?.[video.videoId]) {
             const saved = db.data.tacticalTimelines[video.videoId];
             return sendJson(res, 200, { ...saved, publishedAt: saved.publishedAt || video.publishedAt || "", cached: true });
           }
@@ -2165,6 +2247,37 @@ export function createAppServer({ dbPath } = {}) {
         }
       }
 
+      // ---------- STREAMING VOICE NARRATION -> INCREMENTAL 2D BEAT ----------
+      if (req.method === "POST" && p === "/api/ai/narrate-step") {
+        const body = await readJsonBody(req);
+        const utterance = typeof body.utterance === "string" ? body.utterance.trim() : "";
+        const chunks = Array.isArray(body.chunks)
+          ? body.chunks.filter((c) => (typeof c === "string" ? c.trim() : String(c?.text || c?.utterance || "").trim()))
+          : [];
+        if (!utterance && chunks.length === 0) {
+          return sendJson(res, 400, { error: "utterance or non-empty chunks is required." });
+        }
+        try {
+          const result = await narratePlayBeat({
+            utterance,
+            chunks,
+            videoTimeSec: body.videoTimeSec,
+            currentPlayers: Array.isArray(body.currentPlayers) ? body.currentPlayers : [],
+            formation: String(body.formation || "6-on-6 Half-Court"),
+            mode: body.mode === "tweak-current" ? "tweak-current" : "next-beat",
+            apiKey: getActiveGeminiKey(body.apiKey),
+            projectId: getActiveFirebaseCfg().projectId,
+            model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          const msg = String(err?.message || "Could not narrate play beat right now.")
+            .replace(/AIza[0-9A-Za-z_-]{16,}/g, "[redacted]")
+            .replace(/AQ\.[0-9A-Za-z._-]{16,}/g, "[redacted]");
+          return sendJson(res, 502, { error: msg });
+        }
+      }
+
       // ---------- SAVED COURT CALIBRATION VIEWS & TRACED FRAMES ----------
       if (req.method === "GET" && p === "/api/film/trace") {
         const videoId = String(u.searchParams.get("videoId") || "").trim();
@@ -2226,6 +2339,30 @@ export function createAppServer({ dbPath } = {}) {
                 }
               });
             }
+            if (idx < 0 && tl.keyframes.length > 0) {
+              const reqStart = Number.isFinite(Number(body.startSec ?? body.playStartSec))
+                ? Math.max(0, Number(body.startSec ?? body.playStartSec))
+                : Math.max(0, tSec);
+              const reqEndRaw = Number(body.endSec ?? body.outcomeSec);
+              const reqBounds = Number.isFinite(reqEndRaw) && reqEndRaw > reqStart
+                ? { startSec: reqStart, endSec: reqEndRaw }
+                : { playStartSec: reqStart, tSec };
+              let bestOverlap = null;
+              tl.keyframes.forEach((k, i) => {
+                if (!k) return;
+                const ov = computePossessionOverlap(k, reqBounds);
+                if (ov.isSamePossession) {
+                  if (
+                    !bestOverlap ||
+                    ov.overlapSec > bestOverlap.overlapSec ||
+                    (ov.overlapSec === bestOverlap.overlapSec && ov.startDiff < bestOverlap.startDiff)
+                  ) {
+                    bestOverlap = { idx: i, ...ov };
+                  }
+                }
+              });
+              if (bestOverlap) idx = bestOverlap.idx;
+            }
           }
           const existingKf = idx >= 0 ? tl?.keyframes?.[idx] : null;
           const outcomeSec = Number.isFinite(Number(body.outcomeSec))
@@ -2239,17 +2376,60 @@ export function createAppServer({ dbPath } = {}) {
             tSec,
             outcomeSec,
             playStartSec,
+            startSec: body.startSec,
+            endSec: body.endSec,
+            fps: body.fps,
             apiKey: getActiveGeminiKey(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });
           // Update the cached timeline in-place so all future users benefit from the HD pass!
-          if (tl && Array.isArray(tl.keyframes) && idx >= 0 && tl.keyframes[idx]) {
-            tl.keyframes[idx] = { ...tl.keyframes[idx], ...upgraded };
-            db.save();
-            saveTacticalTimelineToFirestore(tl, "", getActiveFirebaseCfg()).catch(() => {});
+          const fbCfg = getActiveFirebaseCfg();
+          let savedPlay = upgraded;
+          let needsDbSave = false;
+          if (tl && Array.isArray(tl.keyframes)) {
+            if (idx < 0 && tl.keyframes.length > 0) {
+              let bestOverlap = null;
+              tl.keyframes.forEach((k, i) => {
+                if (!k) return;
+                const ov = computePossessionOverlap(k, upgraded);
+                if (ov.isSamePossession) {
+                  if (
+                    !bestOverlap ||
+                    ov.overlapSec > bestOverlap.overlapSec ||
+                    (ov.overlapSec === bestOverlap.overlapSec && ov.startDiff < bestOverlap.startDiff)
+                  ) {
+                    bestOverlap = { idx: i, ...ov };
+                  }
+                }
+              });
+              if (bestOverlap) idx = bestOverlap.idx;
+            }
+            if (idx >= 0 && tl.keyframes[idx]) {
+              savedPlay = mergeAiUpgradePreservingUserWork(tl.keyframes[idx], upgraded);
+              tl.keyframes[idx] = savedPlay;
+              tl.hdUpgradedCount = tl.keyframes.filter(k => k.hdVerified).length;
+              needsDbSave = true;
+              saveTacticalTimelineToFirestore(tl, "", fbCfg).catch(() => {});
+            }
           }
-          return sendJson(res, 200, { ok: true, play: upgraded });
+          if (upgraded.courtCalibration || upgraded.keyBeatDetections?.length) {
+            if (!db.data.filmTraceStore || typeof db.data.filmTraceStore !== "object") {
+              db.data.filmTraceStore = {};
+            }
+            const clipKey = savedPlay.id || body.clipKey || (idx >= 0 ? `clip-${idx}-${Math.round(savedPlay.playStartSec ?? savedPlay.tSec ?? 0)}` : undefined);
+            const traceRec = recordPass2UnifiedTraceData(db.data.filmTraceStore, video, upgraded, {
+              clipKey,
+              clipStartSec: savedPlay.playStartSec ?? savedPlay.tSec,
+              clipEndSec: savedPlay.outcomeSec
+            });
+            if (traceRec?.entry) {
+              needsDbSave = true;
+              saveFilmTraceToFirestore(traceRec.entry, "", fbCfg).catch(() => {});
+            }
+          }
+          if (needsDbSave) db.save();
+          return sendJson(res, 200, { ok: true, play: savedPlay });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
         }

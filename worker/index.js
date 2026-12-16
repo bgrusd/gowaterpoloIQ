@@ -13,15 +13,29 @@ import {
   INITIAL_GAME_PLANS,
   INITIAL_MATCHUP_STRATEGIES
 } from "../server/playbooks/playbookExtras.js";
-import { searchYouTubeVideos, resolveYouTubeUrl } from "../server/services/youtubeService.js";
+import {
+  extractYouTubePlaylistId,
+  extractYouTubeVideoId,
+  resolveYouTubeUrl,
+  searchYouTubeVideos
+} from "../server/services/youtubeService.js";
 import {
   applyFilmMetaPatch,
   applyFilmTraceMutation,
   buildMergedFilmLibrary,
+  canActorAccessFilm,
+  canActorManageFilm,
+  cleanEmailList,
+  cleanStringList,
+  cleanUidList,
+  computePossessionOverlap,
   deriveFilmStorageMeta,
   findCachedAiFrame,
   findOverlappingExtractedPlay,
   formatCachedAiDetection,
+  mergeAiUpgradePreservingUserWork,
+  mergeRescanTimelinePreservingUserWork,
+  normalizeFilmVisibility,
   recordAiFrameDetection,
   recordPass2UnifiedTraceData,
   subscribeFilmPlaylist,
@@ -83,6 +97,7 @@ import {
   spotlightCapInPlayWithGemini,
   sliceCoachPlayToDrillsWithGemini,
   detectFramePlayersAndCourt,
+  narratePlayBeat,
   uploadR2StreamToGeminiFiles
 } from "../server/services/geminiVideoService.js";
 import {
@@ -194,20 +209,74 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
         ? Math.round(Number(cur.endSec ?? cur.outcomeSec))
         : (hasTime ? resolvedStart + 30 : undefined));
 
+  const saveMode = patch.saveMode || body.saveMode;
+  const isNewVersion = saveMode === "new-version" || patch.revisionId === "__new__";
   const existingRevs = Array.isArray(cur.revisions) ? [...cur.revisions] : [];
-  const matchIdx = existingRevs.findIndex(r =>
-    (patch.revisionId && r.id === patch.revisionId) ||
-    (!patch.revisionId && r.authorRole === authorRole && String(r.authorName || "").trim().toLowerCase() === authorName.toLowerCase())
-  );
-  const revId = matchIdx >= 0
-    ? existingRevs[matchIdx].id
-    : String(patch.revisionId || `rev-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  if (isNewVersion && isUserOrigin && existingRevs.length === 0) {
+    const origAuthor = String(cur.authorName || authorName).trim() || authorName;
+    const origBase = String(cur.baseAuthorName || origAuthor).replace(/\s+v\d+$/i, "").trim() || origAuthor;
+    const origEnd = Number.isFinite(Number(cur.endSec ?? cur.outcomeSec))
+      ? Math.round(Number(cur.endSec ?? cur.outcomeSec))
+      : undefined;
+    existingRevs.push({
+      id: `rev-orig-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      ...(cur.authorUid ? { authorUid: String(cur.authorUid) } : {}),
+      ...(cur.authorEmail ? { authorEmail: String(cur.authorEmail) } : {}),
+      ...(cur.teamId ? { teamId: String(cur.teamId) } : {}),
+      authorName: origAuthor,
+      baseAuthorName: origBase,
+      authorRole: cur.authorRole === "player" ? "player" : "coach",
+      label: String(cur.label || cur.outcome || "Play").trim(),
+      ...(cur.playCall ? { playCall: String(cur.playCall).trim() } : {}),
+      ...(cur.formation ? { formation: String(cur.formation).trim() } : {}),
+      description: String(cur.callout ?? cur.description ?? "").trim(),
+      ...(origEnd !== undefined ? { endSec: origEnd } : {}),
+      ...(cur.tactical2D ? { tactical2D: cur.tactical2D } : {}),
+      ...(cur.matchedPlayId ? { matchedPlayId: String(cur.matchedPlayId).trim() } : {}),
+      source: ["playbook", "ai-voice", "manual"].includes(cur.source) ? cur.source : "manual",
+      updatedAt: Number(cur.updatedAt) || now
+    });
+  }
+
+  const baseAuthorName = authorName.replace(/\s+v\d+$/i, "").trim() || authorName;
+  let finalAuthorName = authorName;
+  let matchIdx = -1;
+  let revId;
+  if (isNewVersion) {
+    const alreadyVersioned = /\s+v\d+$/i.test(authorName);
+    const sameBaseCount = existingRevs.filter(r => {
+      const rBase = String(r?.baseAuthorName || r?.authorName || "").replace(/\s+v\d+$/i, "").trim().toLowerCase();
+      return rBase === baseAuthorName.toLowerCase();
+    }).length;
+    const exactCollision = existingRevs.some(
+      r => String(r?.authorName || "").trim().toLowerCase() === finalAuthorName.toLowerCase()
+    );
+    if ((!alreadyVersioned && sameBaseCount >= 1) || exactCollision) {
+      let verNum = Math.max(2, sameBaseCount + 1);
+      finalAuthorName = `${baseAuthorName} v${verNum}`;
+      while (existingRevs.some(r => String(r?.authorName || "").trim().toLowerCase() === finalAuthorName.toLowerCase())) {
+        verNum += 1;
+        finalAuthorName = `${baseAuthorName} v${verNum}`;
+      }
+    }
+    revId = `rev-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  } else {
+    matchIdx = existingRevs.findIndex(r =>
+      (patch.revisionId && r.id === patch.revisionId) ||
+      (!patch.revisionId && r.authorRole === authorRole && String(r.authorName || "").trim().toLowerCase() === authorName.toLowerCase())
+    );
+    revId = matchIdx >= 0
+      ? existingRevs[matchIdx].id
+      : String(patch.revisionId || `rev-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  }
+
   const revision = {
     id: revId,
     ...(patch.authorUid || body.authorUid ? { authorUid: String(patch.authorUid || body.authorUid) } : {}),
     ...(patch.authorEmail || body.authorEmail ? { authorEmail: String(patch.authorEmail || body.authorEmail) } : {}),
     ...(patch.teamId || body.teamId ? { teamId: String(patch.teamId || body.teamId) } : {}),
-    authorName,
+    authorName: finalAuthorName,
+    baseAuthorName,
     authorRole,
     label: nextLabel,
     ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
@@ -545,6 +614,18 @@ async function loadFilmCatalogEntryById(env, fbCfg, kv, videoId) {
   if (direct) return direct;
   const filmMeta = await loadFilmCatalogMap(env, fbCfg, kv);
   return filmMeta?.[cleanId] || null;
+}
+
+async function loadActorTeamContext(env, fbCfg, kv, actor) {
+  if (!actor) return { teamIds: [], userProf: null, teams: [] };
+  const userProf = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+  const teams = await loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams);
+  const teamIds = cleanStringList([
+    ...(Array.isArray(userProf?.teamIds) ? userProf.teamIds : []),
+    ...(Array.isArray(teams) ? teams.map((t) => t?.id) : [])
+  ]);
+  actor.teamIds = teamIds;
+  return { teamIds, userProf, teams };
 }
 
 async function resolveFilmVideoSource(env, fbCfg, kv, body = {}) {
@@ -954,7 +1035,7 @@ function renderBetaLoginHtml() {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -1098,21 +1179,24 @@ export default {
 
     // Signed R2 media streaming handler (allows HTML5 <video> / iOS WebView with HMAC token without cookies)
     const mediaRouteMatch = p.match(/^\/api\/film\/media\/([^/]+)$/);
-    const serveSignedR2Media = async (videoId) => {
+    const serveSignedR2Media = async (videoId, preloadedMeta = null) => {
       if (!env.FILM_MEDIA) {
         return jsonRes({ error: "Film storage not configured." }, 500);
       }
       const kind = url.searchParams.get("kind") === "thumb" ? "thumb" : url.searchParams.get("kind") === "proxy" ? "proxy" : "video";
-      const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
+      const meta = preloadedMeta || (await loadFilmCatalogEntryById(env, fbCfg, kv, videoId));
       const key =
         kind === "thumb"
-          ? `thumbs/${videoId}.jpg`
+          ? String(meta?.thumbKey || `thumbs/${videoId}.jpg`)
           : kind === "proxy"
           ? String(meta?.r2ProxyKey || `proxies/${videoId}.mp4`)
           : String(meta?.r2Key || `videos/${videoId}.mp4`);
 
       if (kind === "thumb") {
-        const obj = await env.FILM_MEDIA.get(key);
+        let obj = await env.FILM_MEDIA.get(key);
+        if (!obj && key !== `thumbs/${videoId}.jpg`) {
+          obj = await env.FILM_MEDIA.get(`thumbs/${videoId}.jpg`);
+        }
         if (!obj) return new Response("Thumbnail not found", { status: 404, headers: CORS_HEADERS });
         return new Response(request.method === "HEAD" ? null : obj.body, {
           status: 200,
@@ -1244,7 +1328,17 @@ export default {
 
     if (mediaRouteMatch && (request.method === "GET" || request.method === "HEAD")) {
       const targetVid = decodeURIComponent(mediaRouteMatch[1] || "").trim();
-      return serveSignedR2Media(targetVid);
+      const [meta, { teamIds }] = await Promise.all([
+        loadFilmCatalogEntryById(env, fbCfg, kv, targetVid),
+        loadActorTeamContext(env, fbCfg, kv, actor)
+      ]);
+      if (!meta) {
+        return jsonRes({ error: "Uploaded film not found." }, 404);
+      }
+      if (!canActorAccessFilm(actor, meta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
+      return serveSignedR2Media(targetVid, meta);
     }
 
     // ---------- AUTH SESSION & ADMIN ALLOWLIST ----------
@@ -2155,20 +2249,23 @@ export default {
     }
 
     if (p === "/api/ai/film-library" && request.method === "GET") {
-      const [timelines, filmMeta] = await Promise.all([
+      const [timelines, filmMeta, { teamIds }] = await Promise.all([
         loadAllTimelinesMap(env, fbCfg, kv),
-        loadFilmCatalogMap(env, fbCfg, kv)
+        loadFilmCatalogMap(env, fbCfg, kv),
+        loadActorTeamContext(env, fbCfg, kv, actor)
       ]);
       const rawGames = buildMergedFilmLibrary({
         timelines,
         filmMeta,
-        query: url.searchParams.get("q") || ""
+        query: url.searchParams.get("q") || "",
+        actor,
+        actorTeamIds: teamIds
       });
       const games = await Promise.all(
         rawGames.map(async (g) => {
           if (g.sourceType !== "upload") return g;
           const meta = filmMeta?.[g.videoId] || {};
-          const thumbUrl = meta.hasThumb
+          const thumbUrl = (meta.hasThumb || meta.thumbKey)
             ? await buildSignedMediaPath(g.videoId, 21600, signingSecret, "thumb")
             : g.thumbnail;
           const mediaUrl = await buildSignedMediaPath(g.videoId, 21600, signingSecret, "video");
@@ -2193,13 +2290,22 @@ export default {
       const codec = String(body.codec || "h264").trim().slice(0, 32);
       const recordedDate = String(body.recordedDate || new Date().toISOString().slice(0, 10)).trim();
       const hasProxy = Boolean(body.hasProxy);
-      const assignedTeamIds = Array.isArray(body.assignedTeamIds) ? body.assignedTeamIds.map(String).filter(Boolean) : [];
+      const hasThumb = Boolean(body.hasThumb);
+      const assignedTeamIds = cleanStringList(body.assignedTeamIds);
+      const sharedWithEmails = cleanEmailList(body.sharedWithEmails);
+      const sharedWithUids = cleanUidList(body.sharedWithUids);
       const ownerRole = body.ownerRole === "player" ? "player" : (actor.role === "player" ? "player" : "coach");
-      const userProf = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+      const visibility = normalizeFilmVisibility(body.visibility, "upload", {
+        isAdmin: actor.isAdmin,
+        fallback: assignedTeamIds.length ? "team" : "private"
+      });
+      const { userProf } = await loadActorTeamContext(env, fbCfg, kv, actor);
 
+      const safeOwner = String(actor.uid || "anon").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
       const videoId = `upl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-      const r2Key = `videos/${videoId}.mp4`;
-      const r2ProxyKey = hasProxy ? `proxies/${videoId}.mp4` : "";
+      const r2Key = `users/${safeOwner}/videos/${videoId}.mp4`;
+      const r2ProxyKey = hasProxy ? `users/${safeOwner}/proxies/${videoId}.mp4` : "";
+      const thumbKey = hasThumb ? `users/${safeOwner}/thumbs/${videoId}.jpg` : "";
 
       const playbackMp = await env.FILM_MEDIA.createMultipartUpload(r2Key, {
         httpMetadata: { contentType: "video/mp4" }
@@ -2211,13 +2317,14 @@ export default {
         : null;
 
       const { storageLabel } = deriveFilmStorageMeta(
-        { sourceType: "upload", assignedTeamIds, ownerRole },
+        { sourceType: "upload", assignedTeamIds, ownerRole, visibility },
         videoId
       );
       const initialMeta = {
         videoId,
         sourceType: "upload",
         storageLabel,
+        visibility,
         youtubeUrl: "",
         title,
         thumbnail: "",
@@ -2229,13 +2336,17 @@ export default {
         codec,
         r2Key,
         ...(r2ProxyKey ? { r2ProxyKey } : {}),
+        ...(thumbKey ? { thumbKey } : {}),
         uploadStatus: "uploading",
         assignedTeamIds,
-        tags: Array.isArray(body.tags) ? body.tags.map(String).filter(Boolean) : [],
+        sharedWithEmails,
+        sharedWithUids,
+        tags: cleanStringList(body.tags),
         coachNotes: String(body.coachNotes || "").trim(),
         ownerRole,
+        ownerUid: actor.uid,
         uploaderUid: actor.uid,
-        uploaderName: userProf.name || actor.email || "Coach",
+        uploaderName: userProf?.name || actor.email || "Coach",
         updatedAt: Date.now()
       };
       await saveFilmCatalogEntry(env, fbCfg, kv, initialMeta);
@@ -2245,6 +2356,7 @@ export default {
         videoId,
         r2Key,
         ...(r2ProxyKey ? { r2ProxyKey } : {}),
+        ...(thumbKey ? { thumbKey } : {}),
         playbackUploadId: playbackMp.uploadId,
         ...(proxyMp ? { proxyUploadId: proxyMp.uploadId } : {}),
         chunkSizeBytes: 8 * 1024 * 1024
@@ -2264,9 +2376,15 @@ export default {
         return jsonRes({ error: "videoId, uploadId, and binary chunk body are required." }, 400);
       }
       const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
+      if (!meta) {
+        return jsonRes({ error: "Upload session not found." }, 404);
+      }
+      if (!canActorManageFilm(actor, meta)) {
+        return jsonRes({ error: "Only the film owner or admin can upload parts for this film." }, 403);
+      }
       const key = kind === "proxy"
-        ? String(meta?.r2ProxyKey || `proxies/${videoId}.mp4`)
-        : String(meta?.r2Key || `videos/${videoId}.mp4`);
+        ? String(meta.r2ProxyKey || `proxies/${videoId}.mp4`)
+        : String(meta.r2Key || `videos/${videoId}.mp4`);
       const mp = env.FILM_MEDIA.resumeMultipartUpload(key, uploadId);
       const uploadedPart = await mp.uploadPart(partNumber, request.body);
       return jsonRes({ ok: true, partNumber: uploadedPart.partNumber, etag: uploadedPart.etag });
@@ -2282,6 +2400,9 @@ export default {
       const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
       if (!meta) {
         return jsonRes({ error: "Upload session not found." }, 404);
+      }
+      if (!canActorManageFilm(actor, meta)) {
+        return jsonRes({ error: "Only the film owner or admin can complete this upload." }, 403);
       }
 
       if (body.playbackUploadId && Array.isArray(body.playbackParts) && body.playbackParts.length > 0) {
@@ -2304,6 +2425,7 @@ export default {
       }
 
       let hasThumb = Boolean(meta.hasThumb);
+      let thumbKey = String(meta.thumbKey || "");
       if (typeof body.thumbnailDataUrl === "string" && body.thumbnailDataUrl.startsWith("data:image/")) {
         const commaIdx = body.thumbnailDataUrl.indexOf(",");
         if (commaIdx > 0) {
@@ -2312,7 +2434,9 @@ export default {
             const bin = atob(b64);
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            await env.FILM_MEDIA.put(`thumbs/${videoId}.jpg`, bytes, {
+            const safeOwner = String(meta.ownerUid || meta.uploaderUid || actor.uid || "anon").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+            thumbKey = thumbKey || `users/${safeOwner}/thumbs/${videoId}.jpg`;
+            await env.FILM_MEDIA.put(thumbKey, bytes, {
               httpMetadata: { contentType: "image/jpeg" }
             });
             hasThumb = true;
@@ -2324,6 +2448,7 @@ export default {
         ...meta,
         uploadStatus: "ready",
         hasThumb,
+        ...(thumbKey ? { thumbKey } : {}),
         ...(Number.isFinite(Number(body.durationSec)) && Number(body.durationSec) > 0
           ? { durationSec: Math.round(Number(body.durationSec)) }
           : {}),
@@ -2355,13 +2480,19 @@ export default {
     if (mediaUrlMatch && request.method === "GET") {
       const videoId = decodeURIComponent(mediaUrlMatch[1] || "").trim();
       if (!videoId) return jsonRes({ error: "videoId is required." }, 400);
-      const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
+      const [meta, { teamIds }] = await Promise.all([
+        loadFilmCatalogEntryById(env, fbCfg, kv, videoId),
+        loadActorTeamContext(env, fbCfg, kv, actor)
+      ]);
       if (!meta || meta.sourceType !== "upload") {
         return jsonRes({ error: "Uploaded film not found." }, 404);
       }
+      if (!canActorAccessFilm(actor, meta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       const [mediaUrl, thumbUrl] = await Promise.all([
         buildSignedMediaPath(videoId, 21600, signingSecret, "video"),
-        meta.hasThumb ? buildSignedMediaPath(videoId, 21600, signingSecret, "thumb") : Promise.resolve("")
+        (meta.hasThumb || meta.thumbKey) ? buildSignedMediaPath(videoId, 21600, signingSecret, "thumb") : Promise.resolve("")
       ]);
       return jsonRes({ ok: true, videoId, mediaUrl, ...(thumbUrl ? { thumbnail: thumbUrl } : {}) });
     }
@@ -2374,8 +2505,8 @@ export default {
       if (!meta || meta.sourceType !== "upload") {
         return jsonRes({ error: "Uploaded film not found." }, 404);
       }
-      if (!actor.isAdmin && meta.uploaderUid && meta.uploaderUid !== actor.uid) {
-        return jsonRes({ error: "Only the uploader or admin can delete this film." }, 403);
+      if (!canActorManageFilm(actor, meta)) {
+        return jsonRes({ error: "Only the film owner or admin can delete this film." }, 403);
       }
       const deletes = [
         fsDeleteDoc("filmCatalog", videoId, fbCfg),
@@ -2383,7 +2514,12 @@ export default {
         fsDeleteDoc("filmTraceStore", videoId, fbCfg)
       ];
       if (env.FILM_MEDIA) {
-        const keys = [meta.r2Key || `videos/${videoId}.mp4`, meta.r2ProxyKey, `thumbs/${videoId}.jpg`].filter(Boolean);
+        const keys = [...new Set([
+          meta.r2Key || `videos/${videoId}.mp4`,
+          meta.r2ProxyKey,
+          meta.thumbKey,
+          `thumbs/${videoId}.jpg`
+        ].filter(Boolean))];
         for (const k of keys) deletes.push(env.FILM_MEDIA.delete(k));
       }
       if (env.APP_STORE) {
@@ -2397,24 +2533,52 @@ export default {
 
     if (p === "/api/ai/film-meta" && request.method === "PATCH") {
       const body = await readJson(request);
-      const [timelines, filmMeta] = await Promise.all([
+      const videoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
+      if (!videoId) {
+        return jsonRes({ error: "A valid videoId or youtubeUrl is required." }, 400);
+      }
+      const [timelines, filmMeta, { userProf }] = await Promise.all([
         loadAllTimelinesMap(env, fbCfg, kv),
-        loadFilmCatalogMap(env, fbCfg, kv)
+        loadFilmCatalogMap(env, fbCfg, kv),
+        loadActorTeamContext(env, fbCfg, kv, actor)
       ]);
-      const result = applyFilmMetaPatch(filmMeta, timelines, body);
+      const existing = filmMeta?.[videoId] || null;
+      if (existing) {
+        if (!canActorManageFilm(actor, existing)) {
+          return jsonRes({ error: "Only the film owner or admin can update this film." }, 403);
+        }
+      } else if (videoId.startsWith("upl_")) {
+        return jsonRes({ error: "Uploaded film not found." }, 404);
+      } else if (timelines?.[videoId] && !actor.isAdmin) {
+        return jsonRes({ error: "Only an admin can update system film metadata." }, 403);
+      }
+      const actorWithProfile = { ...actor, name: userProf?.name || actor.email || "" };
+      const result = applyFilmMetaPatch(filmMeta, timelines, body, actorWithProfile);
       if (result.error) return jsonRes({ error: result.error }, result.status || 400);
       await saveFilmCatalogEntry(env, fbCfg, kv, result.meta);
       return jsonRes({ ok: true, meta: result.meta });
     }
 
     if (p === "/api/film/playlists" && request.method === "GET") {
-      const filmPlaylists = await getCached("film:playlists", 120_000, async () => {
-        const fsCfg = await getSystemConfigFromFirestore("filmPlaylists", fbCfg);
-        if (fsCfg?.playlists) return fsCfg.playlists;
-        return kvGet(env, "filmPlaylists", () => ({}));
-      });
+      const [filmPlaylists, { teamIds }] = await Promise.all([
+        getCached("film:playlists", 120_000, async () => {
+          const fsCfg = await getSystemConfigFromFirestore("filmPlaylists", fbCfg);
+          if (fsCfg?.playlists) return fsCfg.playlists;
+          return kvGet(env, "filmPlaylists", () => ({}));
+        }),
+        loadActorTeamContext(env, fbCfg, kv, actor)
+      ]);
       const playlists = Object.values(filmPlaylists || {})
-        .filter(Boolean)
+        .filter((pl) => {
+          if (!pl) return false;
+          if (actor.isAdmin) return true;
+          const plMeta = {
+            ...pl,
+            sourceType: "youtube",
+            visibility: pl.visibility || (cleanStringList(pl.assignedTeamIds).length ? "team" : (pl.ownerUid || pl.uploaderUid ? "private" : "system"))
+          };
+          return canActorAccessFilm(actor, plMeta, teamIds);
+        })
         .sort((a, b) => (Number(b.updatedAt || 0) - Number(a.updatedAt || 0)));
       return jsonRes({ playlists });
     }
@@ -2422,15 +2586,28 @@ export default {
     if (p === "/api/film/playlists" && request.method === "POST") {
       const body = await readJson(request);
       const fsCfg = await getSystemConfigFromFirestore("filmPlaylists", fbCfg);
-      const [kvPlaylists, filmMeta, timelines] = await Promise.all([
+      const [kvPlaylists, filmMeta, timelines, { teamIds, userProf }] = await Promise.all([
         fsCfg?.playlists ? Promise.resolve(fsCfg.playlists) : kvGet(env, "filmPlaylists", () => ({})),
         loadFilmCatalogMap(env, fbCfg, kv),
-        loadAllTimelinesMap(env, fbCfg, kv)
+        loadAllTimelinesMap(env, fbCfg, kv),
+        loadActorTeamContext(env, fbCfg, kv, actor)
       ]);
       const filmPlaylists = { ...(fsCfg?.playlists || kvPlaylists || {}) };
+      const candidatePlId = extractYouTubePlaylistId(String(body.playlistUrl || body.url || ""));
+      if (candidatePlId && filmPlaylists[candidatePlId] && !canActorManageFilm(actor, filmPlaylists[candidatePlId])) {
+        return jsonRes({ error: "Only the playlist owner or admin can update this playlist subscription." }, 403);
+      }
       const prevMetaSnapshot = new Map(Object.entries(filmMeta).map(([k, v]) => [k, JSON.stringify(v)]));
+      const actorWithProfile = { ...actor, name: userProf?.name || actor.email || "" };
       try {
-        const result = await subscribeFilmPlaylist({ body, filmPlaylists, filmMeta, timelines });
+        const result = await subscribeFilmPlaylist({
+          body,
+          filmPlaylists,
+          filmMeta,
+          timelines,
+          actor: actorWithProfile,
+          actorTeamIds: teamIds
+        });
         if (result.error) return jsonRes({ error: result.error }, result.status || 400);
         const changedMeta = Object.values(filmMeta || {}).filter(
           m => m?.videoId && JSON.stringify(m) !== prevMetaSnapshot.get(m.videoId)
@@ -2449,19 +2626,27 @@ export default {
     if (p === "/api/film/playlists/sync" && request.method === "POST") {
       const body = await readJson(request);
       const fsCfg = await getSystemConfigFromFirestore("filmPlaylists", fbCfg);
-      const [kvPlaylists, filmMeta, timelines] = await Promise.all([
+      const [kvPlaylists, filmMeta, timelines, { teamIds, userProf }] = await Promise.all([
         fsCfg?.playlists ? Promise.resolve(fsCfg.playlists) : kvGet(env, "filmPlaylists", () => ({})),
         loadFilmCatalogMap(env, fbCfg, kv),
-        loadAllTimelinesMap(env, fbCfg, kv)
+        loadAllTimelinesMap(env, fbCfg, kv),
+        loadActorTeamContext(env, fbCfg, kv, actor)
       ]);
       const filmPlaylists = { ...(fsCfg?.playlists || kvPlaylists || {}) };
+      const targetId = body.playlistId ? (extractYouTubePlaylistId(body.playlistId) || String(body.playlistId).trim()) : "";
+      if (targetId && filmPlaylists[targetId] && !canActorManageFilm(actor, filmPlaylists[targetId])) {
+        return jsonRes({ error: "Only the playlist owner or admin can sync this playlist." }, 403);
+      }
       const prevMetaSnapshot = new Map(Object.entries(filmMeta).map(([k, v]) => [k, JSON.stringify(v)]));
+      const actorWithProfile = { ...actor, name: userProf?.name || actor.email || "" };
       try {
         const result = await syncFilmPlaylists({
           playlistId: body.playlistId || "",
           filmPlaylists,
           filmMeta,
-          timelines
+          timelines,
+          actor: actorWithProfile,
+          actorTeamIds: teamIds
         });
         if (result.error) return jsonRes({ error: result.error }, result.status || 400);
         const changedMeta = Object.values(filmMeta || {}).filter(
@@ -2490,6 +2675,9 @@ export default {
       if (!filmPlaylists[targetId]) {
         return jsonRes({ error: "Playlist subscription not found." }, 404);
       }
+      if (!canActorManageFilm(actor, filmPlaylists[targetId])) {
+        return jsonRes({ error: "Only the playlist owner or admin can delete this playlist subscription." }, 403);
+      }
       delete filmPlaylists[targetId];
       await saveSystemConfigToFirestore("filmPlaylists", { playlists: filmPlaylists }, fbCfg);
       invalidateCache("film:playlists");
@@ -2498,21 +2686,39 @@ export default {
 
     if ((p === "/api/ai/youtube-tactical-timeline" || p === "/api/ai/film-timeline") && request.method === "POST") {
       const body = await readJson(request);
+      const candidateVideoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
+      const [{ teamIds, userProf }, preMeta] = await Promise.all([
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        candidateVideoId ? loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId) : Promise.resolve(null)
+      ]);
+      if (candidateVideoId.startsWith("upl_") && !preMeta) {
+        return jsonRes({ error: "Uploaded film not found." }, 404);
+      }
+      if (preMeta && !canActorAccessFilm(actor, preMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       const video = await resolveFilmVideoSource(env, fbCfg, kv, body);
       const depth = body.depth === "quick" ? "quick" : "full";
       const [existingTl, filmMeta] = await Promise.all([
         loadTimelineByVideo(env, fbCfg, kv, video.videoId),
         loadFilmCatalogMap(env, fbCfg, kv)
       ]);
+      const catalogMeta = filmMeta?.[video.videoId] || preMeta || null;
+      if (catalogMeta && !canActorAccessFilm(actor, catalogMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
+      const actorWithProfile = { ...actor, name: userProf?.name || actor.email || "" };
       if (!body.forceReanalyze && existingTl && existingTl.aiMode === "live-gemini" && Array.isArray(existingTl.keyframes) && existingTl.keyframes.length) {
         if (!filmMeta[video.videoId]) {
-          const meta = upsertFilmMetaOnAnalyze(filmMeta, video, body);
+          const meta = upsertFilmMetaOnAnalyze(filmMeta, video, body, actorWithProfile);
           await saveFilmCatalogEntry(env, fbCfg, kv, meta);
         }
         return jsonRes({ ...existingTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
       }
-      const existingUserKeyframes = Array.isArray(existingTl?.keyframes)
-        ? existingTl.keyframes.filter(k => k && k.origin === "user")
+      const existingProtectedKeyframes = Array.isArray(existingTl?.keyframes)
+        ? existingTl.keyframes.filter(
+            k => k && (k.origin === "user" || (Array.isArray(k.revisions) && k.revisions.length > 0) || k.coachVerified === true)
+          )
         : [];
       const timeline = await extractTacticalGameTimeline(video, {
         apiKey: env.GEMINI_API_KEY || "",
@@ -2523,8 +2729,9 @@ export default {
         allowDemo: body.allowDemo !== false && video.sourceType !== "upload"
       });
       if (timeline.aiMode === "live-gemini") {
-        const mergedKeyframes = [...(timeline.keyframes || []), ...existingUserKeyframes].sort(
-          (a, b) => Number(a.playStartSec ?? a.tSec ?? 0) - Number(b.playStartSec ?? b.tSec ?? 0)
+        const mergedKeyframes = mergeRescanTimelinePreservingUserWork(
+          existingTl?.keyframes || [],
+          timeline.keyframes || []
         );
         const saved = {
           ...timeline,
@@ -2532,14 +2739,87 @@ export default {
           publishedAt: timeline.publishedAt || video.publishedAt || "",
           analyzedAt: Date.now()
         };
-        const meta = upsertFilmMetaOnAnalyze(filmMeta, video, body);
+        const meta = upsertFilmMetaOnAnalyze(filmMeta, video, body, actorWithProfile);
         await Promise.all([
           saveTimelineByVideo(env, fbCfg, kv, saved),
           saveFilmCatalogEntry(env, fbCfg, kv, meta)
         ]);
-        return jsonRes({ ...saved, cached: false });
+        let autoHdQueued = false;
+        if (body.autoHd !== false && env.GEMINI_API_KEY && ctx?.waitUntil) {
+          const priorityRank = (kf) => {
+            const o = String(kf?.outcome || "").toLowerCase();
+            if (o.includes("penalty")) return 1;
+            if (o.includes("6-on-5 goal")) return 2;
+            if (o === "goal") return 3;
+            if (o.includes("exclusion")) return 4;
+            return 9;
+          };
+          const targets = saved.keyframes
+            .map((kf, idx) => ({ kf, idx, rank: priorityRank(kf) }))
+            .filter(x => !x.kf.hdVerified && x.rank <= 4)
+            .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+            .slice(0, 3);
+          if (targets.length > 0) {
+            autoHdQueued = true;
+            ctx.waitUntil((async () => {
+              try {
+                const results = await Promise.allSettled(
+                  targets.map(item =>
+                    deepAnalyzePlayClip(video, {
+                      tSec: item.kf.tSec,
+                      outcomeSec: item.kf.outcomeSec,
+                      playStartSec: item.kf.playStartSec,
+                      apiKey: env.GEMINI_API_KEY || "",
+                      projectId: fbCfg.projectId,
+                      model: activeModel
+                    }).then(upgraded => ({ idx: item.idx, upgraded }))
+                  )
+                );
+                let changed = false;
+                const traceStore = {};
+                let existingTraceLoaded = false;
+                let lastTraceEntry = null;
+                for (const r of results) {
+                  if (r.status === "fulfilled" && saved.keyframes[r.value.idx]) {
+                    const mergedPlay = mergeAiUpgradePreservingUserWork(saved.keyframes[r.value.idx], r.value.upgraded);
+                    saved.keyframes[r.value.idx] = mergedPlay;
+                    changed = true;
+                    if (r.value.upgraded?.courtCalibration || r.value.upgraded?.keyBeatDetections?.length) {
+                      if (!existingTraceLoaded) {
+                        existingTraceLoaded = true;
+                        const existingTrace = await loadTraceByVideo(env, fbCfg, kv, video.videoId);
+                        if (existingTrace) traceStore[video.videoId] = existingTrace;
+                      }
+                      const clipKey = mergedPlay.id || `clip-${r.value.idx}-${Math.round(mergedPlay.playStartSec ?? mergedPlay.tSec ?? 0)}`;
+                      const traceRec = recordPass2UnifiedTraceData(traceStore, video, r.value.upgraded, {
+                        clipKey,
+                        clipStartSec: mergedPlay.playStartSec ?? mergedPlay.tSec,
+                        clipEndSec: mergedPlay.outcomeSec
+                      });
+                      if (traceRec?.entry) {
+                        lastTraceEntry = traceRec.entry;
+                      }
+                    }
+                  }
+                }
+                if (changed) {
+                  saved.hdUpgradedCount = saved.keyframes.filter(k => k?.hdVerified).length;
+                  await Promise.all([
+                    saveTimelineByVideo(env, fbCfg, kv, saved),
+                    lastTraceEntry ? saveTraceByVideo(env, fbCfg, kv, lastTraceEntry) : Promise.resolve()
+                  ]);
+                } else if (lastTraceEntry) {
+                  await saveTraceByVideo(env, fbCfg, kv, lastTraceEntry);
+                }
+              } catch (_) {
+                // Background auto-HD is best-effort; Pass-1 timeline is already saved
+              }
+            })());
+          }
+        }
+        return jsonRes({ ...saved, cached: false, autoHdQueued });
       }
-      if (existingUserKeyframes.length > 0 && existingTl) {
+      if (existingProtectedKeyframes.length > 0 && existingTl) {
         return jsonRes({ ...existingTl, publishedAt: existingTl.publishedAt || video.publishedAt || "", cached: true });
       }
       return jsonRes({ ...timeline, publishedAt: timeline.publishedAt || video.publishedAt || "", cached: false });
@@ -2547,7 +2827,24 @@ export default {
 
     if ((p === "/api/ai/deep-analyze-play" || p === "/api/ai/extract-clip") && request.method === "POST") {
       const body = await readJson(request);
+      const candidateVideoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
+      const [{ teamIds }, preMeta] = await Promise.all([
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        candidateVideoId ? loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId) : Promise.resolve(null)
+      ]);
+      if (candidateVideoId.startsWith("upl_") && !preMeta) {
+        return jsonRes({ error: "Uploaded film not found." }, 404);
+      }
+      if (preMeta && !canActorAccessFilm(actor, preMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       const video = await resolveFilmVideoSource(env, fbCfg, kv, body);
+      if (video.videoId && video.videoId !== candidateVideoId) {
+        const postMeta = await loadFilmCatalogEntryById(env, fbCfg, kv, video.videoId);
+        if (postMeta && !canActorAccessFilm(actor, postMeta, teamIds)) {
+          return jsonRes({ error: "Access denied for this film." }, 403);
+        }
+      }
       const tSec = Number(body.tSec ?? body.playStartSec ?? body.outcomeSec ?? body.timestampSec ?? 0);
       let tl = await loadTimelineByVideo(env, fbCfg, kv, video.videoId);
 
@@ -2591,6 +2888,30 @@ export default {
             }
           });
         }
+        if (idx < 0 && tl.keyframes.length > 0) {
+          const reqStart = Number.isFinite(Number(body.startSec ?? body.playStartSec))
+            ? Math.max(0, Number(body.startSec ?? body.playStartSec))
+            : Math.max(0, tSec);
+          const reqEndRaw = Number(body.endSec ?? body.outcomeSec);
+          const reqBounds = Number.isFinite(reqEndRaw) && reqEndRaw > reqStart
+            ? { startSec: reqStart, endSec: reqEndRaw }
+            : { playStartSec: reqStart, tSec };
+          let bestOverlap = null;
+          tl.keyframes.forEach((k, i) => {
+            if (!k) return;
+            const ov = computePossessionOverlap(k, reqBounds);
+            if (ov.isSamePossession) {
+              if (
+                !bestOverlap ||
+                ov.overlapSec > bestOverlap.overlapSec ||
+                (ov.overlapSec === bestOverlap.overlapSec && ov.startDiff < bestOverlap.startDiff)
+              ) {
+                bestOverlap = { idx: i, ...ov };
+              }
+            }
+          });
+          if (bestOverlap) idx = bestOverlap.idx;
+        }
       }
       const existingKf = idx >= 0 ? tl?.keyframes?.[idx] : null;
       const outcomeSec = Number.isFinite(Number(body.outcomeSec))
@@ -2626,11 +2947,30 @@ export default {
       }
       if (!Array.isArray(tl.keyframes)) tl.keyframes = [];
 
+      if (idx < 0 && tl.keyframes.length > 0) {
+        let bestOverlap = null;
+        tl.keyframes.forEach((k, i) => {
+          if (!k) return;
+          const ov = computePossessionOverlap(k, upgraded);
+          if (ov.isSamePossession) {
+            if (
+              !bestOverlap ||
+              ov.overlapSec > bestOverlap.overlapSec ||
+              (ov.overlapSec === bestOverlap.overlapSec && ov.startDiff < bestOverlap.startDiff)
+            ) {
+              bestOverlap = { idx: i, ...ov };
+            }
+          }
+        });
+        if (bestOverlap) idx = bestOverlap.idx;
+      }
+
       let finalIdx = idx;
       let savedPlay;
       if (idx >= 0 && tl.keyframes[idx]) {
-        savedPlay = { ...tl.keyframes[idx], ...upgraded };
+        savedPlay = mergeAiUpgradePreservingUserWork(tl.keyframes[idx], upgraded);
         tl.keyframes[idx] = savedPlay;
+        tl.hdUpgradedCount = tl.keyframes.filter(k => k?.hdVerified).length;
       } else {
         savedPlay = {
           id: `clip-${Date.now().toString(36)}`,
@@ -2649,7 +2989,12 @@ export default {
         const traceStore = {};
         const existingTrace = await loadTraceByVideo(env, fbCfg, kv, video.videoId);
         if (existingTrace) traceStore[video.videoId] = existingTrace;
-        const traceRec = recordPass2UnifiedTraceData(traceStore, video, upgraded);
+        const clipKey = savedPlay.id || body.clipKey || (finalIdx >= 0 ? `clip-${finalIdx}-${Math.round(savedPlay.playStartSec ?? savedPlay.tSec ?? 0)}` : undefined);
+        const traceRec = recordPass2UnifiedTraceData(traceStore, video, upgraded, {
+          clipKey,
+          clipStartSec: savedPlay.playStartSec ?? savedPlay.tSec,
+          clipEndSec: savedPlay.outcomeSec
+        });
         if (traceRec?.entry) {
           savedTraceCount = traceRec.savedFrames?.length || 0;
           await saveTraceByVideo(env, fbCfg, kv, traceRec.entry);
@@ -2679,9 +3024,33 @@ export default {
       if (!youtubeUrl && !rawVideoId && !imageBase64) {
         return jsonRes({ error: "youtubeUrl, videoId, or imageBase64 is required." }, 400);
       }
+      const candidateVideoId = rawVideoId || extractYouTubeVideoId(youtubeUrl);
+      let cachedTeamIds = null;
+      if (candidateVideoId) {
+        const [{ teamIds }, preMeta] = await Promise.all([
+          loadActorTeamContext(env, fbCfg, kv, actor),
+          loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId)
+        ]);
+        cachedTeamIds = teamIds;
+        if (candidateVideoId.startsWith("upl_") && !preMeta) {
+          return jsonRes({ error: "Uploaded film not found." }, 404);
+        }
+        if (preMeta && !canActorAccessFilm(actor, preMeta, teamIds)) {
+          return jsonRes({ error: "Access denied for this film." }, 403);
+        }
+      }
       const video = (youtubeUrl || rawVideoId)
         ? await resolveFilmVideoSource(env, fbCfg, kv, { youtubeUrl, videoId: rawVideoId })
         : { youtubeUrl: "", videoId: "" };
+      if (video.videoId && video.videoId !== candidateVideoId) {
+        const [teamCtx, postMeta] = await Promise.all([
+          cachedTeamIds ? Promise.resolve({ teamIds: cachedTeamIds }) : loadActorTeamContext(env, fbCfg, kv, actor),
+          loadFilmCatalogEntryById(env, fbCfg, kv, video.videoId)
+        ]);
+        if (postMeta && !canActorAccessFilm(actor, postMeta, teamCtx.teamIds)) {
+          return jsonRes({ error: "Access denied for this film." }, 403);
+        }
+      }
       const ts = Number(body.timestampSec) || 0;
       const traceStore = {};
       if (video.videoId) {
@@ -2690,45 +3059,96 @@ export default {
       }
       if (!body.forceRefresh && video.videoId && !imageBase64) {
         const hit = findCachedAiFrame(traceStore, video.videoId, ts, 2);
-        if (hit) {
+        if (
+          hit &&
+          hit.modelUsed &&
+          !/lite/i.test(hit.modelUsed) &&
+          Array.isArray(hit.pins) &&
+          hit.pins.length >= 5
+        ) {
           return jsonRes(formatCachedAiDetection(video, hit));
         }
       }
-      const detected = await detectFramePlayersAndCourt(video, {
-        timestampSec: ts,
-        imageBase64,
-        offenseCapColor: body.offenseCapColor === "dark" ? "dark" : "white",
-        apiKey: env.GEMINI_API_KEY || "",
-        projectId: fbCfg.projectId,
-        model: activeModel
-      });
-      let rec = null;
-      if (video.videoId) {
-        rec = recordAiFrameDetection(traceStore, video, detected);
-        if (rec) {
-          await saveTraceByVideo(env, fbCfg, kv, rec.entry);
+      try {
+        const detected = await detectFramePlayersAndCourt(video, {
+          timestampSec: ts,
+          imageBase64,
+          offenseCapColor: body.offenseCapColor === "dark" ? "dark" : "white",
+          attackDirection: body.attackDirection === "left-cage" || body.attackDirection === "right-cage" ? body.attackDirection : "",
+          model: activeModel,
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId
+        });
+        let rec = null;
+        if (video.videoId) {
+          rec = recordAiFrameDetection(traceStore, video, detected);
+          if (rec) {
+            await saveTraceByVideo(env, fbCfg, kv, rec.entry);
+          }
         }
+        return jsonRes({
+          ...detected,
+          cached: false,
+          ...(rec ? { savedViewId: rec.viewId, savedFrameId: rec.frameId } : {})
+        });
+      } catch (err) {
+        return jsonRes({ error: err?.message || "AI frame detection failed. Please try again." }, 502);
       }
-      return jsonRes({
-        ...detected,
-        cached: false,
-        ...(rec ? { savedViewId: rec.viewId, savedFrameId: rec.frameId } : {})
-      });
+    }
+
+    if (p === "/api/ai/narrate-step" && request.method === "POST") {
+      const body = await readJson(request);
+      const utterance = typeof body.utterance === "string" ? body.utterance.trim() : "";
+      const chunks = Array.isArray(body.chunks)
+        ? body.chunks.filter((c) => (typeof c === "string" ? c.trim() : String(c?.text || c?.utterance || "").trim()))
+        : [];
+      if (!utterance && chunks.length === 0) {
+        return jsonRes({ error: "utterance or non-empty chunks is required." }, 400);
+      }
+      try {
+        const result = await narratePlayBeat({
+          utterance,
+          chunks,
+          videoTimeSec: body.videoTimeSec,
+          currentPlayers: Array.isArray(body.currentPlayers) ? body.currentPlayers : [],
+          formation: String(body.formation || "6-on-6 Half-Court"),
+          mode: body.mode === "tweak-current" ? "tweak-current" : "next-beat",
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel
+        });
+        return jsonRes({ ok: true, ...result });
+      } catch (err) {
+        const msg = String(err?.message || "Could not narrate play beat right now.")
+          .replace(/AIza[0-9A-Za-z_-]{16,}/g, "[redacted]")
+          .replace(/AQ\.[0-9A-Za-z._-]{16,}/g, "[redacted]");
+        return jsonRes({ error: msg }, 502);
+      }
     }
 
     if (p === "/api/film/trace" && request.method === "GET") {
       const videoId = String(url.searchParams.get("videoId") || "").trim();
-      const [entry, userProf] = await Promise.all([
+      const [entry, { teamIds }, existingMeta] = await Promise.all([
         loadTraceByVideo(env, fbCfg, kv, videoId),
-        loadUserProfile(env, fbCfg, kv, actor, seedProfile)
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        videoId ? loadFilmCatalogEntryById(env, fbCfg, kv, videoId) : Promise.resolve(null)
       ]);
-      return jsonRes(buildActorTraceResponse(entry, { ...actor, teamIds: userProf.teamIds }, videoId));
+      if (existingMeta && !canActorAccessFilm(actor, existingMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
+      return jsonRes(buildActorTraceResponse(entry, { ...actor, teamIds }, videoId));
     }
 
     if (p === "/api/film/trace" && request.method === "POST") {
       const body = await readJson(request);
-      const vid = String(body.videoId || "").trim();
-      const userProf = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+      const vid = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
+      const [{ teamIds, userProf }, existingMeta] = await Promise.all([
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        vid ? loadFilmCatalogEntryById(env, fbCfg, kv, vid) : Promise.resolve(null)
+      ]);
+      if (existingMeta && !canActorAccessFilm(actor, existingMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       const store = {};
       if (vid) {
         const existing = await loadTraceByVideo(env, fbCfg, kv, vid);
@@ -2761,7 +3181,7 @@ export default {
       if (result.entry) {
         await saveTraceByVideo(env, fbCfg, kv, result.entry);
       }
-      return jsonRes(buildActorTraceResponse(result.entry, { ...actor, teamIds: userProf.teamIds }, result.videoId));
+      return jsonRes(buildActorTraceResponse(result.entry, { ...actor, teamIds }, result.videoId));
     }
 
     if (p === "/api/ai/film-play" && request.method === "POST") {
@@ -2779,7 +3199,13 @@ export default {
       if (!videoId) {
         return jsonRes({ error: "videoId or youtubeUrl is required." }, 400);
       }
-      const userProf = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+      const [{ teamIds, userProf }, existingMeta] = await Promise.all([
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        loadFilmCatalogEntryById(env, fbCfg, kv, videoId)
+      ]);
+      if (existingMeta && !canActorAccessFilm(actor, existingMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       let tl = await loadTimelineByVideo(env, fbCfg, kv, videoId);
       if (!tl || typeof tl !== "object") {
         tl = {
@@ -2820,10 +3246,14 @@ export default {
           // ignore
         }
       }
-      const [tl, userProf] = await Promise.all([
+      const [tl, { teamIds, userProf }, existingMeta] = await Promise.all([
         loadTimelineByVideo(env, fbCfg, kv, videoId),
-        loadUserProfile(env, fbCfg, kv, actor, seedProfile)
+        loadActorTeamContext(env, fbCfg, kv, actor),
+        videoId ? loadFilmCatalogEntryById(env, fbCfg, kv, videoId) : Promise.resolve(null)
       ]);
+      if (existingMeta && !canActorAccessFilm(actor, existingMeta, teamIds)) {
+        return jsonRes({ error: "Access denied for this film." }, 403);
+      }
       let idx = -1;
       if (tl && Array.isArray(tl.keyframes)) {
         if (body.id) {
