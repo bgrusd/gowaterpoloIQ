@@ -722,10 +722,119 @@ function buildDemoTacticalTimeline(video) {
   };
 }
 
+function normalizeCourtMode(rawMode) {
+  return String(rawMode || "").trim().toLowerCase() === "full" ? "full" : "half";
+}
+
+function normalizeBeatLabel(rawLabel, fallback = "Beat") {
+  const cleaned = String(rawLabel ?? "")
+    .replace(/[\u0000-\u001F\u007F<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return fallback;
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  let capped = words.slice(0, 4).join(" ");
+  if (words.length > 4) {
+    capped = capped.replace(/[\s/\-]+$/, "").trim();
+  }
+  return capped.slice(0, 32).trim() || fallback;
+}
+
+function sanitizeStepDescriptions(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (const item of rawList.slice(0, 12)) {
+    const clean = String(item ?? "")
+      .replace(/[\u0000-\u001F\u007F<>]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 220);
+    if (clean) out.push(clean);
+  }
+  return out;
+}
+
+function formatActorLabelForCue(id) {
+  const upper = String(id || "").toUpperCase().trim();
+  if (!upper) return "Offense";
+  if (upper === "GK") return "Goalie";
+  if (upper === "GOAL") return "the goal";
+  const m = /^[OX](\d+)$/.exec(upper);
+  if (m) return `#${m[1]}`;
+  return upper;
+}
+
+function synthesizeStepDescriptionsFromActions(actions = [], beats = [], fallbackDesc = "") {
+  if (!Array.isArray(actions) || actions.length === 0) {
+    return fallbackDesc ? [fallbackDesc] : [];
+  }
+  const byBeat = new Map();
+  for (const a of actions) {
+    const b = Math.max(1, Number(a?.beat) || 1);
+    if (!byBeat.has(b)) byBeat.set(b, []);
+    byBeat.get(b).push(a);
+  }
+  const beatNums = [...byBeat.keys()].sort((a, b) => a - b);
+  return beatNums.map((bNum, idx) => {
+    const group = byBeat.get(bNum) || [];
+    const primary = group.find((a) => a.type === "shot" || a.type === "pass") || group[0];
+    if (!primary) return fallbackDesc || `Play beat ${idx + 1}.`;
+    const actor = formatActorLabelForCue(primary.fromId || primary.actorId);
+    const beatTag = beats[idx]?.beatLabel ? `${beats[idx].beatLabel}: ` : "";
+    if (primary.type === "shot") {
+      return `${beatTag}${actor} fires a shot on goal.`.trim();
+    }
+    if (primary.type === "pass") {
+      const target = formatActorLabelForCue(primary.toId);
+      const pType = primary.passType === "skip" ? "skip pass" : primary.passType === "wet" ? "wet entry" : "pass";
+      return `${beatTag}${actor} delivers a ${pType} to ${target}.`.trim();
+    }
+    return `${beatTag}${actor} drives into open water.`.trim();
+  });
+}
+
 function buildVerified2DFromPlayMeta(kf) {
   const form = String(kf.formation || "").toLowerCase();
   const def = String(kf.defenseScheme || "").toLowerCase();
   const carrier = String(kf.ballHolder || "O3").toUpperCase();
+  const courtMode = normalizeCourtMode(kf.courtMode);
+  const attackDir = kf.attackDirection === "left-cage" ? "left-cage" : "right-cage";
+
+  if (courtMode === "full") {
+    const goRight = attackDir === "right-cage";
+    const offense = goRight
+      ? [
+          { id: "O1", num: "1", x: 58, y: 14 },
+          { id: "O2", num: "2", x: 46, y: 26 },
+          { id: "O3", num: "3", x: 42, y: 34 },
+          { id: "O4", num: "4", x: 54, y: 46 },
+          { id: "O5", num: "5", x: 64, y: 54 },
+          { id: "O6", num: "6", x: 76, y: 34 }
+        ]
+      : [
+          { id: "O1", num: "1", x: 42, y: 54 },
+          { id: "O2", num: "2", x: 54, y: 42 },
+          { id: "O3", num: "3", x: 58, y: 34 },
+          { id: "O4", num: "4", x: 46, y: 22 },
+          { id: "O5", num: "5", x: 36, y: 14 },
+          { id: "O6", num: "6", x: 24, y: 34 }
+        ];
+    const defense = goRight
+      ? [
+          { id: "X1", num: "X1", x: 64, y: 18 },
+          { id: "X3", num: "X3", x: 54, y: 34 },
+          { id: "X5", num: "X5", x: 68, y: 48 },
+          { id: "X6", num: "X6", x: 82, y: 34 }
+        ]
+      : [
+          { id: "X1", num: "X1", x: 36, y: 50 },
+          { id: "X3", num: "X3", x: 46, y: 34 },
+          { id: "X5", num: "X5", x: 32, y: 20 },
+          { id: "X6", num: "X6", x: 18, y: 34 }
+        ];
+    const validCarrier = offense.some(p => p.id === carrier) ? carrier : offense[2].id;
+    return { offense, defense, ballHolder: validCarrier };
+  }
 
   let offense, defense;
   if (/penalty|5m|5-meter/.test(form)) {
@@ -815,8 +924,22 @@ function buildVerified2DFromPlayMeta(kf) {
 /**
  * Picks an open cage corner away from center goalie based on shooter lateral position.
  */
-function pickShotCornerForShooter(shooterX = 50, preferredCorner = "") {
+function pickShotCornerForShooter(
+  shooterX = 50,
+  preferredCorner = "",
+  { courtMode = "half", attackDirection = "right-cage" } = {}
+) {
   const pref = String(preferredCorner || "").toLowerCase();
+  if (normalizeCourtMode(courtMode) === "full") {
+    const goalX = attackDirection === "left-cage" ? 4.3 : 95.7;
+    if (pref.includes("near") || pref.includes("bottom") || pref.includes("right")) {
+      return { x: goalX, y: 37.2 };
+    }
+    if (pref.includes("far") || pref.includes("top") || pref.includes("left")) {
+      return { x: goalX, y: 30.8 };
+    }
+    return { x: goalX, y: 31.2 };
+  }
   if (pref.includes("left")) return { x: 41.2, y: 4.3 };
   if (pref.includes("right")) return { x: 58.8, y: 4.3 };
   if (shooterX <= 44) return { x: 58.5, y: 4.3 };
@@ -892,7 +1015,10 @@ export function synthesizeActionsFromPlayMeta(kf, geo) {
   }
 
   if (/goal|save|block|shot|penalty/.test(outcome)) {
-    const goalPt = pickShotCornerForShooter(current.x, callout);
+    const goalPt = pickShotCornerForShooter(current.x, callout, {
+      courtMode: kf.courtMode,
+      attackDirection: kf.attackDirection
+    });
     actions.push({
       id: `syn-s-${beat}`,
       beat,
@@ -1355,6 +1481,13 @@ const CANONICAL_HALF_POOL_DST = [
   { x: 0, y: 48 }
 ];
 
+const CANONICAL_FULL_POOL_DST = [
+  { x: 4, y: 64 },
+  { x: 4, y: 4 },
+  { x: 96, y: 4 },
+  { x: 96, y: 64 }
+];
+
 function solveLinearSystem(A, b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
@@ -1526,8 +1659,15 @@ export function isValidCourtQuad(cal) {
   return Math.abs(area) * 0.5 >= 0.015;
 }
 
-function normalizeProjectedBeatDetections(rawProjected) {
-  const isGoalMouth = (x, y) => y <= 14 && x >= 34 && x <= 66;
+function normalizeProjectedBeatDetections(rawProjected, { courtMode = "half", attackDirection = "right-cage" } = {}) {
+  const isFull = normalizeCourtMode(courtMode) === "full";
+  const isGoalMouth = (x, y) =>
+    isFull
+      ? (x <= 10 || x >= 90) && y >= 24 && y <= 44
+      : y <= 14 && x >= 34 && x <= 66;
+  const gkRef = isFull
+    ? { x: attackDirection === "left-cage" ? 6 : 94, y: 34 }
+    : { x: 50, y: 7 };
   let bestBall = null;
   const gkCandidates = [];
   const offRaw = [];
@@ -1553,12 +1693,12 @@ function normalizeProjectedBeatDetections(rawProjected) {
     }
   }
 
-  // Pick single GK closest to goal mouth (50, 7)
+  // Pick single GK closest to goal mouth
   let gk = null;
   if (gkCandidates.length > 0) {
     gkCandidates.sort(
       (a, b) =>
-        Math.hypot(a.poolX - 50, a.poolY - 7) - Math.hypot(b.poolX - 50, b.poolY - 7)
+        Math.hypot(a.poolX - gkRef.x, a.poolY - gkRef.y) - Math.hypot(b.poolX - gkRef.x, b.poolY - gkRef.y)
     );
     const chosen = gkCandidates[0];
     gk = { ...chosen, id: "GK", team: "gk", label: "GK" };
@@ -1568,7 +1708,7 @@ function normalizeProjectedBeatDetections(rawProjected) {
   const remainingDefRaw = [];
   for (const d of defRaw) {
     const explicitDefMatch = /^X([1-6])$/.exec(d.rawId);
-    if (!gk && !explicitDefMatch && isGoalMouth(d.poolX, d.poolY) && d.poolY <= 12) {
+    if (!gk && !explicitDefMatch && isGoalMouth(d.poolX, d.poolY) && (isFull || d.poolY <= 12)) {
       gk = { ...d, id: "GK", team: "gk", label: "GK" };
     } else {
       remainingDefRaw.push(d);
@@ -1703,13 +1843,27 @@ function normalizeProjectedBeatDetections(rawProjected) {
 export function projectKeyBeatDetectionsToPool(
   keyBeatDetections,
   courtCalibration,
-  { formation = "6-on-6 Half-Court", defenseScheme = "Half-Court Defense", ballHolder = "O3" } = {}
+  {
+    formation = "6-on-6 Half-Court",
+    defenseScheme = "Half-Court Defense",
+    ballHolder = "O3",
+    courtMode: requestedCourtMode
+  } = {}
 ) {
-  const template = buildVerified2DFromPlayMeta({ formation, defenseScheme, ballHolder });
+  const courtMode = normalizeCourtMode(requestedCourtMode ?? courtCalibration?.courtMode);
+  const attackDirection = courtCalibration?.attackDirection === "left-cage" ? "left-cage" : "right-cage";
+  const template = buildVerified2DFromPlayMeta({
+    formation,
+    defenseScheme,
+    ballHolder,
+    courtMode,
+    attackDirection
+  });
   const rawBeats = Array.isArray(keyBeatDetections) ? keyBeatDetections : [];
 
   if (!isValidCourtQuad(courtCalibration) || rawBeats.length === 0) {
     return {
+      courtMode,
       enrichedBeats: rawBeats,
       offense: template.offense,
       defense: template.defense,
@@ -1729,16 +1883,18 @@ export function projectKeyBeatDetectionsToPool(
   let sr = readCorner(courtCalibration.sixRight);
   let sl = readCorner(courtCalibration.sixLeft);
 
-  // Enforce consistent non-mirrored water-plane winding so Left Wing is always x < 30 & Right Wing x > 70
+  // Enforce consistent non-mirrored water-plane winding so Left/Near stays oriented consistently
   const crossOrient = (gr.x - gl.x) * (sl.y - gl.y) - (gr.y - gl.y) * (sl.x - gl.x);
   if (crossOrient < 0) {
     [gl, gr] = [gr, gl];
     [sl, sr] = [sr, sl];
   }
 
-  const H = solveHomographyDLT([gl, gr, sr, sl], CANONICAL_HALF_POOL_DST);
+  const dstQuad = courtMode === "full" ? CANONICAL_FULL_POOL_DST : CANONICAL_HALF_POOL_DST;
+  const H = solveHomographyDLT([gl, gr, sr, sl], dstQuad);
   if (!H) {
     return {
+      courtMode,
       enrichedBeats: rawBeats,
       offense: template.offense,
       defense: template.defense,
@@ -1750,8 +1906,14 @@ export function projectKeyBeatDetectionsToPool(
   }
 
   const clampPoolX = (v) => Math.round(Math.max(4, Math.min(96, v)) * 10) / 10;
-  const clampPoolY = (v) => Math.round(Math.max(4, Math.min(78, v)) * 10) / 10;
-  const isGoalMouth = (x, y) => y <= 14 && x >= 34 && x <= 66;
+  const clampPoolY = (v) =>
+    courtMode === "full"
+      ? Math.round(Math.max(4, Math.min(64, v)) * 10) / 10
+      : Math.round(Math.max(4, Math.min(78, v)) * 10) / 10;
+  const isGoalMouth = (x, y) =>
+    courtMode === "full"
+      ? (x <= 10 || x >= 90) && y >= 24 && y <= 44
+      : y <= 14 && x >= 34 && x <= 66;
 
   // Sort beats chronologically while preserving relative order on equal timestamps
   const orderedBeats = rawBeats
@@ -1778,7 +1940,10 @@ export function projectKeyBeatDetectionsToPool(
       });
     }
 
-    const { normalized, offenseList, gk, ball } = normalizeProjectedBeatDetections(projectedRaw);
+    const { normalized, offenseList, gk, ball } = normalizeProjectedBeatDetections(projectedRaw, {
+      courtMode,
+      attackDirection
+    });
 
     // Resolve ballCarrierId for this beat
     const rawCarrier = String(beat?.ballCarrierId || "").toUpperCase().trim();
@@ -1808,7 +1973,7 @@ export function projectKeyBeatDetectionsToPool(
     enrichedBeats.push({
       ...beat,
       timestampSec: Number(beat?.timestampSec) || 0,
-      beatLabel: String(beat?.beatLabel || "Beat").slice(0, 32),
+      beatLabel: normalizeBeatLabel(beat?.beatLabel, "Beat"),
       ...(resolvedCarrier ? { ballCarrierId: resolvedCarrier } : {}),
       detections: normalized
     });
@@ -1820,6 +1985,7 @@ export function projectKeyBeatDetectionsToPool(
   );
   if (!setupBeat) {
     return {
+      courtMode,
       enrichedBeats,
       offense: template.offense,
       defense: template.defense,
@@ -1909,7 +2075,11 @@ export function projectKeyBeatDetectionsToPool(
     lastKnownPos.set(p.id, { x: p.x, y: p.y });
   }
   const setupGk = setupBeat.detections.find((d) => d.team === "gk");
-  lastKnownPos.set("GK", setupGk ? { x: setupGk.poolX, y: setupGk.poolY } : { x: 50, y: 9.5 });
+  const defaultGk =
+    courtMode === "full"
+      ? { x: attackDirection === "left-cage" ? 6 : 94, y: 34 }
+      : { x: 50, y: 9.5 };
+  lastKnownPos.set("GK", setupGk ? { x: setupGk.poolX, y: setupGk.poolY } : defaultGk);
 
   let lastOffenseCarrier = resolvedBallHolder;
   let nextBeatNum = 1;
@@ -1971,7 +2141,13 @@ export function projectKeyBeatDetectionsToPool(
         ? { x: toDet.poolX, y: toDet.poolY }
         : lastKnownPos.get(currCarrier) || { x: 50, y: 24 };
       const passType =
-        currCarrier === "O6" || (toPt.y <= 20 && toPt.x >= 32 && toPt.x <= 68)
+        courtMode === "full"
+          ? ((toPt.x <= 15 || toPt.x >= 85) && toPt.y >= 22 && toPt.y <= 46
+              ? "wet"
+              : Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) >= 34
+              ? "skip"
+              : "dry")
+          : currCarrier === "O6" || (toPt.y <= 20 && toPt.x >= 32 && toPt.x <= 68)
           ? "wet"
           : Math.abs(toPt.x - fromPt.x) >= 38
           ? "skip"
@@ -2033,6 +2209,7 @@ export function projectKeyBeatDetectionsToPool(
   }
 
   return {
+    courtMode,
     enrichedBeats,
     offense,
     defense,
@@ -2048,13 +2225,13 @@ export function projectKeyBeatDetectionsToPool(
  * (explicit override -> manual coach view -> video metadata -> prior Pass-2 keyframe -> non-preset AI trace view/frame).
  */
 export function resolveSavedCourtCalibration({ overrideCal = null, video = null, keyframes = null, traceEntry = null } = {}) {
-  const trySanitize = (raw, dirHint) => {
+  const trySanitize = (raw, dirHint, modeHint) => {
     if (!raw || typeof raw !== "object") return null;
     const corners = raw.corners && typeof raw.corners === "object" ? raw.corners : raw;
-    return sanitizeCourtCalibration(corners, raw.attackDirection || dirHint);
+    return sanitizeCourtCalibration(corners, raw.attackDirection || dirHint, raw.courtMode ?? modeHint);
   };
 
-  const fromOverride = trySanitize(overrideCal, overrideCal?.attackDirection);
+  const fromOverride = trySanitize(overrideCal, overrideCal?.attackDirection, overrideCal?.courtMode);
   if (fromOverride) return fromOverride;
 
   const views = Array.isArray(traceEntry?.views) ? traceEntry.views : [];
@@ -2062,16 +2239,16 @@ export function resolveSavedCourtCalibration({ overrideCal = null, video = null,
     .filter((v) => v && v.source === "manual" && !v.cornersFromPreset && v.corners)
     .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   for (const v of manualViews) {
-    const cal = trySanitize(v, v.attackDirection);
+    const cal = trySanitize(v, v.attackDirection, v.courtMode);
     if (cal) return cal;
   }
 
-  const fromVideo = trySanitize(video?.courtCalibration, video?.courtCalibration?.attackDirection);
+  const fromVideo = trySanitize(video?.courtCalibration, video?.courtCalibration?.attackDirection, video?.courtCalibration?.courtMode);
   if (fromVideo) return fromVideo;
 
   const kfs = Array.isArray(keyframes) ? keyframes : [];
   for (let i = kfs.length - 1; i >= 0; i--) {
-    const cal = trySanitize(kfs[i]?.courtCalibration, kfs[i]?.courtCalibration?.attackDirection);
+    const cal = trySanitize(kfs[i]?.courtCalibration, kfs[i]?.courtCalibration?.attackDirection, kfs[i]?.courtCalibration?.courtMode);
     if (cal) return cal;
   }
 
@@ -2079,7 +2256,7 @@ export function resolveSavedCourtCalibration({ overrideCal = null, video = null,
     .filter((v) => v && !v.cornersFromPreset && v.corners)
     .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   for (const v of aiViews) {
-    const cal = trySanitize(v, v.attackDirection);
+    const cal = trySanitize(v, v.attackDirection, v.courtMode);
     if (cal) return cal;
   }
 
@@ -2088,7 +2265,7 @@ export function resolveSavedCourtCalibration({ overrideCal = null, video = null,
     .filter((f) => f && !f.cornersFromPreset && f.corners)
     .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   for (const f of validFrames) {
-    const cal = trySanitize(f, f.attackDirection);
+    const cal = trySanitize(f, f.attackDirection, f.courtMode);
     if (cal) return cal;
   }
 
@@ -2098,7 +2275,7 @@ export function resolveSavedCourtCalibration({ overrideCal = null, video = null,
 /**
  * Helper to validate & normalize court corners + player/ball detections (shared by Pass-2 unified extractor and Trace frame detector).
  */
-function sanitizeCourtCalibration(cIn, attackDirRaw) {
+function sanitizeCourtCalibration(cIn, attackDirRaw, courtModeRaw) {
   const clampUV = (n, fallback) => {
     let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
@@ -2106,6 +2283,7 @@ function sanitizeCourtCalibration(cIn, attackDirRaw) {
     return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
   };
   const attackDirection = attackDirRaw === "right-cage" ? "right-cage" : "left-cage";
+  const courtMode = normalizeCourtMode(cIn?.courtMode ?? courtModeRaw);
   const presetCorners = attackDirection === "right-cage"
     ? {
         goalSideLeft: { u: 0.68, v: 0.24 },
@@ -2141,7 +2319,7 @@ function sanitizeCourtCalibration(cIn, attackDirRaw) {
     }
   };
   if (!isValidCourtQuad(candidate)) return null;
-  return { attackDirection, ...candidate };
+  return { attackDirection, courtMode, ...candidate };
 }
 
 function sanitizeDetectedPins(rawList) {
@@ -2274,7 +2452,8 @@ export async function deepAnalyzePlayClip(
 
   const priorCal = sanitizeCourtCalibration(
     savedCourtCalibration,
-    savedCourtCalibration?.attackDirection
+    savedCourtCalibration?.attackDirection,
+    savedCourtCalibration?.courtMode
   );
   const priorCalBlock = priorCal
     ? `
@@ -2294,23 +2473,26 @@ STRICT VISUAL-FIRST EXTRACTION RULE (MANDATORY):
   * "outcomeSec": exact absolute second within [${startSec}, ${endSec}] when the goal/save/exclusion/penalty whistle visibly occurs.
 ${priorCalBlock}
 VISUAL EXTRACTION REQUIREMENTS (watch ALL frames carefully, do NOT guess):
-1. COURT HOMOGRAPHY ("courtCalibration"):
+1. COURT MODE & HOMOGRAPHY ("courtMode" + "courtCalibration"):
+   - Set "courtMode" to "full" whenever the possession or counter-attack spans beyond the 6m perimeter across the half-tank line toward the far cage (or cage-to-cage transition). Otherwise set "courtMode" to "half".
    - Determine which cage offense is visibly attacking ("left-cage" or "right-cage").
-   - Return the 4 visible half-court water-surface corners in normalized 16:9 UV coordinates (u=0 left, u=1 right, v=0 top, v=1 bottom) from OFFENSE'S perspective facing the cage:
+   - When "courtMode" is "full", use horizontal full-tank 2D board coordinates: x: 4..96 (Left Cage at x=4 <-> HALF at x=50 <-> Right Cage at x=96) and y: 4..64 (Far Sideline y=4 <-> Near Sideline y=64), and return the 4 full-tank corners in "courtCalibration" (goalSideLeft = Left Goal x Near Sideline, goalSideRight = Left Goal x Far Sideline, sixLeft = Right Goal x Near Sideline, sixRight = Right Goal x Far Sideline).
+   - When "courtMode" is "half", return the 4 half-court water-surface corners in normalized 16:9 UV coordinates (u=0 left, u=1 right, v=0 top, v=1 bottom) from OFFENSE'S perspective facing the cage:
      * "goalSideLeft": goal line x offense's LEFT sideline
      * "goalSideRight": goal line x offense's RIGHT sideline
      * "sixLeft": 6m line x offense's LEFT sideline
      * "sixRight": 6m line x offense's RIGHT sideline
 2. DENSE CHRONOLOGICAL KEY-BEAT PLAYER TRACKING ("keyBeatDetections"):
-   - Extract 4 to 6 chronological snapshots across the possession ("Setup", "Action 1", "Action 2", "Trigger Pass", "Shot / Outcome").
+   - Extract 4 to 6 chronological snapshots across the possession.
    - For EACH snapshot, provide:
      * "timestampSec": exact second inside [${startSec}, ${endSec}]
-     * "beatLabel": concise label ("Setup", "Action 1", "Action 2", "Trigger Pass", "Shot / Outcome")
+     * "beatLabel": crisp, short broadcast-style tactical label (2-4 words max, e.g., "Setup", "GK Outlet Pass", "Lead Counter Pass", "Weak-Side Drive", "Cross-Cage Finish")
      * "ballCarrierId": exact visible cap holding the yellow ball ("O1".."O6" | "GK" | "IN_FLIGHT")
      * "detections": every visible offense cap ("O1".."O6"), defense cap ("X1".."X6"), goalie ("GK"), and the yellow "BALL" with normalized image coordinates (u, v), optional bbox [ymin, xmin, ymax, xmax], and confidence.
    - Map Left Wing (O1) / Left Flat (O2) / Point (O3) / Right Flat (O4) / Right Wing (O5) / Center (O6) consistently across ALL beats from offense's perspective facing the cage.
-3. GROUNDED TACTICAL SEQUENCE ("playSequence"):
+3. GROUNDED TACTICAL SEQUENCE ("playSequence") & PLAY-BY-PLAY CUES ("stepDescriptions"):
    - Every pass, drive, and shot in "playSequence" MUST match the actual visual ball-carrier transfers and swimmer movements seen across "keyBeatDetections".
+   - Emit "stepDescriptions": an array of concise 1-sentence broadcast play-by-play cues per beat matching "playSequence" (for the voice play-by-play engine), alongside "description" / "verifiedCallout".
    - IMPORTANT FOR 5m PENALTIES: If a 5m penalty shot occurs, diagram the LIVE PLAY RIGHT BEFORE THE WHISTLE that DREW the 5m penalty and label verifiedOutcome "5m Penalty Drawn -> Goal" (or "Save").
    - IMPORTANT FOR 6-ON-5 EXCLUSIONS: Show the sequence that drew or executed the man-up.
    - Identify TRUE quarter ("Q1"|"Q2"|"Q3"|"Q4"|"OT1"|"OT2"|"SHOOTOUT"), TRUE live formation, and TRUE defense scheme from the visual frames/scoreboard.
@@ -2318,6 +2500,7 @@ VISUAL EXTRACTION REQUIREMENTS (watch ALL frames carefully, do NOT guess):
 Return STRICT JSON (no markdown fences):
 {
   "attackDirection": "left-cage | right-cage",
+  "courtMode": "half | full",
   "quarter": "Q1",
   "playStartSec": ${defaultPlayStartExample},
   "outcomeSec": ${defaultOutcomeExample},
@@ -2326,13 +2509,18 @@ Return STRICT JSON (no markdown fences):
   "verifiedOutcome": "Goal | 5m Penalty Drawn -> Goal | 5m Penalty Drawn -> Save | Exclusion Drawn (6-on-5) | 6-on-5 Goal | 6-on-5 Stop | Save / Block | Steal / Counter | Key Play",
   "offenseCapColor": "white | dark",
   "ballHolder": "O1 | O2 | O3 | O4 | O5 | O6",
+  "description": "1-2 accurate broadcast play-by-play sentences describing what visibly happened.",
   "verifiedCallout": "1-2 accurate coaching sentences describing what visibly happened.",
+  "stepDescriptions": [
+    "Concise 1-sentence play-by-play cue for beat 1."
+  ],
   "confidence": "high | medium | low",
   "playSequence": [
     { "beat": 1, "kind": "pass | move | shot", "from": "O1..O6 | X1..X6 | GK", "to": "O1..O6 | GOAL", "toX": 50, "toY": 24, "passType": "dry | wet | skip | lob | shot | drive | swim" }
   ],
   "courtCalibration": {
     "attackDirection": "left-cage | right-cage",
+    "courtMode": "half | full",
     "goalSideLeft": { "u": 0.06, "v": 0.58 },
     "goalSideRight": { "u": 0.32, "v": 0.24 },
     "sixLeft": { "u": 0.58, "v": 0.72 },
@@ -2434,16 +2622,34 @@ Return STRICT JSON (no markdown fences):
       ? Math.round(rawOutcome)
       : fallbackOutcome;
 
+  const resolvedAttackDir =
+    (parsed.courtCalibration?.attackDirection || parsed.attackDirection) === "right-cage"
+      ? "right-cage"
+      : "left-cage";
   const detectedCal = sanitizeCourtCalibration(
     parsed.courtCalibration,
-    parsed.courtCalibration?.attackDirection || parsed.attackDirection
+    parsed.courtCalibration?.attackDirection || parsed.attackDirection,
+    parsed.courtCalibration?.courtMode ?? parsed.courtMode ?? parsed.tactical2D?.courtMode
   );
-  const courtCalibration =
-    detectedCal ||
-    sanitizeCourtCalibration(
-      savedCourtCalibration,
-      savedCourtCalibration?.attackDirection || parsed.attackDirection
-    );
+  const resolvedCourtMode = normalizeCourtMode(
+    parsed.courtMode ??
+      parsed.tactical2D?.courtMode ??
+      detectedCal?.courtMode ??
+      (!detectedCal ? savedCourtCalibration?.courtMode : undefined)
+  );
+  const fallbackSavedCal =
+    !detectedCal &&
+    savedCourtCalibration &&
+    normalizeCourtMode(savedCourtCalibration.courtMode) === resolvedCourtMode
+      ? sanitizeCourtCalibration(
+          savedCourtCalibration,
+          savedCourtCalibration?.attackDirection || parsed.attackDirection,
+          resolvedCourtMode
+        )
+      : null;
+  const courtCalibration = detectedCal
+    ? { ...detectedCal, courtMode: resolvedCourtMode }
+    : fallbackSavedCal;
 
   const rawKeyBeatDetections = (Array.isArray(parsed.keyBeatDetections) ? parsed.keyBeatDetections : [])
     .slice(0, 6)
@@ -2455,7 +2661,7 @@ Return STRICT JSON (no markdown fences):
       const ballCarrierId = /^(O[1-7]|GK|IN_FLIGHT)$/.test(rawCarrier) ? rawCarrier : undefined;
       return {
         timestampSec: ts,
-        beatLabel: String(b?.beatLabel || "Beat").slice(0, 32),
+        beatLabel: normalizeBeatLabel(b?.beatLabel, "Beat"),
         ...(ballCarrierId ? { ballCarrierId } : {}),
         detections
       };
@@ -2466,7 +2672,8 @@ Return STRICT JSON (no markdown fences):
   const projection = projectKeyBeatDetectionsToPool(rawKeyBeatDetections, courtCalibration, {
     formation: parsed.verifiedFormation,
     defenseScheme: parsed.verifiedDefenseScheme,
-    ballHolder: parsed.ballHolder
+    ballHolder: parsed.ballHolder,
+    courtMode: resolvedCourtMode
   });
 
   const useProjected = Boolean(projection.usedHomography && projection.projectedCount >= 3);
@@ -2479,7 +2686,9 @@ Return STRICT JSON (no markdown fences):
     : buildVerified2DFromPlayMeta({
         formation: parsed.verifiedFormation,
         defenseScheme: parsed.verifiedDefenseScheme,
-        ballHolder: parsed.ballHolder
+        ballHolder: parsed.ballHolder,
+        courtMode: resolvedCourtMode,
+        attackDirection: resolvedAttackDir
       });
 
   const keyBeatDetections = useProjected ? projection.enrichedBeats : rawKeyBeatDetections;
@@ -2492,6 +2701,8 @@ Return STRICT JSON (no markdown fences):
     : null;
   const gkObj = projectedGk
     ? { id: "GK", num: "GK", x: projectedGk.poolX, y: projectedGk.poolY }
+    : resolvedCourtMode === "full"
+    ? { id: "GK", num: "GK", x: resolvedAttackDir === "left-cage" ? 6 : 94, y: 34 }
     : { id: "GK", num: "GK", x: 50, y: 9.5 };
   const allCaps = [...geo.offense, ...geo.defense, gkObj];
 
@@ -2505,7 +2716,10 @@ Return STRICT JSON (no markdown fences):
       const isGoal = rawTo === "GOAL" || String(step.kind || "").toLowerCase() === "shot";
       const toCap = !isGoal && rawTo ? allCaps.find((p) => p.id.toUpperCase() === rawTo) : null;
       const toPt = isGoal
-        ? pickShotCornerForShooter(fromP.x, parsed.verifiedCallout)
+        ? pickShotCornerForShooter(fromP.x, parsed.verifiedCallout || parsed.description, {
+            courtMode: resolvedCourtMode,
+            attackDirection: resolvedAttackDir
+          })
         : toCap
         ? { x: toCap.x, y: toCap.y }
         : Number.isFinite(Number(step.toX)) && Number.isFinite(Number(step.toY))
@@ -2568,12 +2782,51 @@ Return STRICT JSON (no markdown fences):
         : synthesizeActionsFromPlayMeta(
             {
               outcome: parsed.verifiedOutcome,
-              callout: parsed.verifiedCallout,
-              formation: parsed.verifiedFormation
+              callout: parsed.verifiedCallout || parsed.description,
+              formation: parsed.verifiedFormation,
+              courtMode: resolvedCourtMode,
+              attackDirection: resolvedAttackDir
             },
             geo
           );
   }
+
+  const descriptionText = String(parsed.description || parsed.verifiedCallout || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const calloutText = String(parsed.verifiedCallout || parsed.description || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parsedStepDescriptions = sanitizeStepDescriptions(parsed.stepDescriptions);
+  const stepDescriptions =
+    parsedStepDescriptions.length > 0
+      ? parsedStepDescriptions
+      : synthesizeStepDescriptionsFromActions(actions, keyBeatDetections, descriptionText);
+
+  const tactical2D = {
+    courtMode: resolvedCourtMode,
+    formation: String(parsed.verifiedFormation || "6-on-6 Half-Court"),
+    players: [
+      ...geo.offense.map((p) => ({
+        id: p.id,
+        label: p.num || String(p.id || "").replace(/^O/i, ""),
+        team: "offense",
+        x: p.x,
+        y: p.y,
+        ...(p.id === geo.ballHolder ? { hasBall: true } : {})
+      })),
+      ...geo.defense.map((p) => ({
+        id: p.id,
+        label: p.num || p.id,
+        team: "defense",
+        x: p.x,
+        y: p.y
+      })),
+      { id: "GK", label: "GK", team: "gk", x: gkObj.x, y: gkObj.y }
+    ],
+    actions,
+    ...(stepDescriptions.length ? { stepDescriptions } : {})
+  };
 
   return {
     ...(parsed.quarter ? { quarter: normalizeQuarterLabel(parsed.quarter, validPlayStart, Number(video.durationSec) || 0, { trustedSegment: true }) } : {}),
@@ -2585,16 +2838,20 @@ Return STRICT JSON (no markdown fences):
     clipWindow: `${startSec}s-${endSec}s`,
     extractedRange: { startSec, endSec },
     fpsUsed,
+    courtMode: resolvedCourtMode,
     formation: String(parsed.verifiedFormation || "6-on-6 Half-Court"),
     defenseScheme: String(parsed.verifiedDefenseScheme || "Half-Court Defense"),
     outcome: String(parsed.verifiedOutcome || "Key Play"),
     offenseCapColor: String(parsed.offenseCapColor || "unknown"),
-    callout: String(parsed.verifiedCallout || ""),
+    description: descriptionText,
+    callout: calloutText,
+    stepDescriptions,
     confidence: String(parsed.confidence || "medium"),
     ballHolder: geo.ballHolder,
     offense: geo.offense,
     defense: geo.defense,
     actions,
+    tactical2D,
     ...(courtCalibration ? { courtCalibration } : {}),
     ...(keyBeatDetections.length ? { keyBeatDetections } : {}),
     projectionSource,

@@ -10,6 +10,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { createDatabase, hydrateDrillWith2D } from "./db.js";
@@ -80,6 +81,26 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
 const activeAutoHdJobs = new Set();
+const playVoiceCache = new Map();
+
+function pcmToWavBuffer(pcmBuf, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const dataLen = pcmBuf.byteLength;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + dataLen, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28);
+  header.writeUInt16LE(channels * (bitsPerSample / 8), 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(dataLen, 40);
+  return Buffer.concat([header, pcmBuf]);
+}
 
 function buildFilmTactical2DSnapshot(k) {
   if (!k) return undefined;
@@ -160,9 +181,24 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
   const nextMatchedPlayId = patch.matchedPlayId !== undefined
     ? (String(patch.matchedPlayId).trim() || undefined)
     : cur.matchedPlayId;
-  const nextTactical2D = patch.tactical2D !== undefined
+  const rawCourtMode = patch.courtMode ?? body.courtMode ?? patch.tactical2D?.courtMode ?? cur.courtMode ?? cur.tactical2D?.courtMode;
+  const nextCourtMode = rawCourtMode === "full" ? "full" : rawCourtMode === "half" ? "half" : undefined;
+  const rawStepDescriptions = Array.isArray(patch.stepDescriptions)
+    ? patch.stepDescriptions
+    : Array.isArray(body.stepDescriptions)
+      ? body.stepDescriptions
+      : Array.isArray(cur.stepDescriptions)
+        ? cur.stepDescriptions
+        : undefined;
+  const nextStepDescriptions = rawStepDescriptions
+    ? rawStepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+    : undefined;
+  const baseTactical2D = patch.tactical2D !== undefined
     ? patch.tactical2D
     : (cur.tactical2D || aiOriginal?.tactical2D);
+  const nextTactical2D = baseTactical2D
+    ? { ...baseTactical2D, ...(nextCourtMode && !baseTactical2D.courtMode ? { courtMode: nextCourtMode } : {}) }
+    : undefined;
   const source = ["playbook", "ai-voice", "manual"].includes(patch.source) ? patch.source : "manual";
 
   const rawStart = patch.playStartSec !== undefined ? patch.playStartSec : patch.tSec;
@@ -246,6 +282,8 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
     ...(nextFormation ? { formation: nextFormation } : {}),
     description: nextDesc,
     ...(resolvedEnd !== undefined ? { endSec: resolvedEnd } : {}),
+    ...(nextCourtMode ? { courtMode: nextCourtMode } : {}),
+    ...(nextStepDescriptions?.length ? { stepDescriptions: nextStepDescriptions } : {}),
     ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
     ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
     source,
@@ -265,6 +303,8 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
     label: nextLabel,
     ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
     ...(nextFormation ? { formation: nextFormation } : {}),
+    ...(nextCourtMode ? { courtMode: nextCourtMode } : {}),
+    ...(nextStepDescriptions?.length ? { stepDescriptions: nextStepDescriptions } : {}),
     callout: nextDesc,
     ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
     ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
@@ -287,7 +327,14 @@ function createUserFilmKeyframe(body) {
   const playCall = body.playCall ? String(body.playCall).trim() : undefined;
   const formation = String(body.formation || body.tactical2D?.formation || "6-on-6 Half-Court").trim();
   const callout = String(body.callout ?? body.description ?? "").trim();
-  const tactical2D = body.tactical2D || undefined;
+  const rawCourtMode = body.courtMode ?? body.tactical2D?.courtMode;
+  const courtMode = rawCourtMode === "full" ? "full" : rawCourtMode === "half" ? "half" : undefined;
+  const stepDescriptions = Array.isArray(body.stepDescriptions)
+    ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+    : undefined;
+  const tactical2D = body.tactical2D
+    ? { ...body.tactical2D, ...(courtMode && !body.tactical2D.courtMode ? { courtMode } : {}) }
+    : undefined;
   const matchedPlayId = body.matchedPlayId ? String(body.matchedPlayId).trim() : undefined;
   const source = ["playbook", "ai-voice", "manual"].includes(body.source) ? body.source : "manual";
   const id = String(body.id || `kf-user-${now}-${Math.random().toString(36).slice(2, 6)}`);
@@ -299,6 +346,8 @@ function createUserFilmKeyframe(body) {
     label,
     ...(playCall ? { playCall } : {}),
     ...(formation ? { formation } : {}),
+    ...(courtMode ? { courtMode } : {}),
+    ...(stepDescriptions?.length ? { stepDescriptions } : {}),
     description: callout,
     endSec,
     ...(tactical2D ? { tactical2D } : {}),
@@ -319,6 +368,8 @@ function createUserFilmKeyframe(body) {
     label,
     ...(playCall ? { playCall } : {}),
     formation,
+    ...(courtMode ? { courtMode } : {}),
+    ...(stepDescriptions?.length ? { stepDescriptions } : {}),
     callout,
     ...(tactical2D ? { tactical2D } : {}),
     ...(matchedPlayId ? { matchedPlayId } : {}),
@@ -1476,17 +1527,32 @@ export function createAppServer({ dbPath } = {}) {
       if (req.method === "POST" && p === "/api/playbook") {
         const body = await readJsonBody(req);
         if (!Array.isArray(db.data.playbookPlays)) db.data.playbookPlays = [];
+        const courtMode =
+          body.courtMode === "full" || body.tactical2D?.courtMode === "full"
+            ? "full"
+            : body.courtMode === "half" || body.tactical2D?.courtMode === "half"
+              ? "half"
+              : undefined;
+        const tactical2D = body.tactical2D
+          ? { ...body.tactical2D, ...(courtMode && !body.tactical2D.courtMode ? { courtMode } : {}) }
+          : undefined;
+        const stepDescriptions = Array.isArray(body.stepDescriptions)
+          ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+          : undefined;
         const newPlay = {
           id: body.id || `pb-coach-${Date.now()}`,
           traditionalName: String(body.traditionalName || body.title || "Coach Play").trim(),
           teamCallName: String(body.teamCallName || "Team Call").trim(),
           category: String(body.category || "half-court"),
           side: body.side === "defense" ? "defense" : "offense",
+          ...(courtMode ? { courtMode } : {}),
           formation: String(body.formation || "3-3"),
-          overallDescription: String(body.overallDescription || "Custom play created on the Coach Whiteboard.").trim(),
+          overallDescription: String(body.overallDescription || body.overview || "Custom play created on the Coach Whiteboard.").trim(),
           whenToUse: String(body.whenToUse || "Use in game situations matching this formation and shot-clock window.").trim(),
           bestAgainst: String(body.bestAgainst || "Opposing defenses that over-commit or lose weak-side spacing.").trim(),
           steps: Array.isArray(body.steps) && body.steps.length ? body.steps : [],
+          ...(stepDescriptions?.length ? { stepDescriptions } : {}),
+          ...(tactical2D ? { tactical2D } : {}),
           positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
           isCoachCustom: true,
           isStandard: false,
@@ -2336,6 +2402,101 @@ export function createAppServer({ dbPath } = {}) {
         }
       }
 
+      // ---------- UNIFIED CACHED PLAY-VOICE SYNTHESIS ----------
+      const playVoiceGetMatch = p.match(/^\/api\/ai\/play-voice\/([a-f0-9]{32,64})\.(?:mp3|wav)$/i);
+      if ((req.method === "GET" || req.method === "HEAD") && playVoiceGetMatch) {
+        const hash = String(playVoiceGetMatch[1] || "").toLowerCase();
+        const hit = playVoiceCache.get(hash);
+        if (!hit) return sendJson(res, 404, { error: "Play voice audio not found." });
+        res.writeHead(200, {
+          "Content-Type": hit.mimeType || "audio/mpeg",
+          "Content-Length": hit.buffer.byteLength,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=86400"
+        });
+        return req.method === "HEAD" ? res.end() : res.end(hit.buffer);
+      }
+
+      if (req.method === "POST" && p === "/api/ai/play-voice") {
+        const body = await readJsonBody(req);
+        const rawScript = String(body.script || "").trim();
+        if (!rawScript) return sendJson(res, 400, { error: "script is required." });
+        const script = rawScript.slice(0, 900);
+        const playKey = String(body.playKey || "play").trim().slice(0, 120);
+        const hash = crypto.createHash("sha256").update(`${playKey}::${script}`).digest("hex");
+
+        const existing = playVoiceCache.get(hash);
+        if (existing) {
+          return sendJson(res, 200, {
+            ok: true,
+            audioUrl: `/api/ai/play-voice/${hash}.mp3`,
+            cached: true,
+            mimeType: existing.mimeType
+          });
+        }
+
+        const geminiKey = getActiveGeminiKey(body.apiKey);
+        if (!geminiKey) {
+          return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
+        }
+
+        try {
+          const ttsRes = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": geminiKey
+              },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: script }] }],
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: "Charon" }
+                    }
+                  }
+                }
+              })
+            }
+          );
+
+          if (!ttsRes.ok) {
+            return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
+          }
+          const ttsJson = await ttsRes.json();
+          const part = ttsJson?.candidates?.[0]?.content?.parts?.find((pt) => pt?.inlineData?.data);
+          const rawB64 = part?.inlineData?.data;
+          if (!rawB64) {
+            return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
+          }
+
+          const rawMime = String(part?.inlineData?.mimeType || "audio/L16;codec=pcm;rate=24000");
+          const rawBuf = Buffer.from(rawB64, "base64");
+          let finalBuf = rawBuf;
+          let finalMime = rawMime;
+
+          if (/audio\/(?:l16|pcm)/i.test(rawMime)) {
+            const rateMatch = rawMime.match(/rate=(\d+)/i);
+            const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+            finalBuf = pcmToWavBuffer(rawBuf, sampleRate, 1, 16);
+            finalMime = "audio/wav";
+          }
+
+          playVoiceCache.set(hash, { buffer: finalBuf, mimeType: finalMime });
+          return sendJson(res, 200, {
+            ok: true,
+            audioUrl: `/api/ai/play-voice/${hash}.mp3`,
+            cached: false,
+            mimeType: finalMime
+          });
+        } catch {
+          return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
+        }
+      }
+
       // ---------- STREAMING VOICE NARRATION -> INCREMENTAL 2D BEAT ----------
       if (req.method === "POST" && p === "/api/ai/narrate-step") {
         const body = await readJsonBody(req);
@@ -2839,13 +3000,15 @@ export function createAppServer({ dbPath } = {}) {
           ".wasm": "application/wasm",
           ".mp4": "video/mp4",
           ".webm": "video/webm",
+          ".mp3": "audio/mpeg",
+          ".wav": "audio/wav",
           ".ico": "image/x-icon"
         })[ext] || "application/octet-stream";
 
-        // Support HTTP Byte Ranges for smooth iOS/Safari HTML5 <video> streaming
+        // Support HTTP Byte Ranges for smooth iOS/Safari HTML5 <video>/<audio> streaming
         const stat = fs.statSync(filePath);
         const range = req.headers.range;
-        if (range && (ext === ".mp4" || ext === ".webm")) {
+        if (range && (ext === ".mp4" || ext === ".webm" || ext === ".mp3" || ext === ".wav")) {
           const parts = range.replace(/bytes=/, "").split("-");
           const start = parseInt(parts[0], 10);
           const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
@@ -2862,7 +3025,7 @@ export function createAppServer({ dbPath } = {}) {
         res.writeHead(200, {
           "Content-Type": mime,
           "Content-Length": stat.size,
-          ...(ext === ".mp4" || ext === ".webm" ? { "Accept-Ranges": "bytes" } : {})
+          ...(ext === ".mp4" || ext === ".webm" || ext === ".mp3" || ext === ".wav" ? { "Accept-Ranges": "bytes" } : {})
         });
         return fs.createReadStream(filePath).pipe(res);
       }

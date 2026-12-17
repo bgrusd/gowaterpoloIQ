@@ -1009,6 +1009,424 @@ const BASE_PLAYBOOK_PLAYS = [
         { id: "X2", label: "X2 (Lane Hawk)", positioning: "Shaded between #1 and #2.", assignment: "Read #1's eyes and explode through the pass the instant they wind up.", technique: "Push off hard with hips already turned up-pool." }
       ]
     }
+  },
+  {
+    id: "fc-4v3-counter",
+    isStandard: true,
+    courtMode: "full",
+    traditionalName: "4-on-3 Counter Attack",
+    teamCallName: "Outlet Sweep",
+    category: "Counter",
+    side: "offense",
+    formation: "4-on-3 Counter",
+    overallDescription: "Four-on-three full-court transition attack triggered by a defensive stop. An early outlet sweeps across half-tank to the sprinting weak-side lane, forcing the three recovering defenders to collapse toward the goal and opening a back-post tap-in.",
+    whenToUse: "Immediately after a shot block, steal, or goalkeeper save when four attackers outnumber three recovering defenders up the pool.",
+    bestAgainst: "Teams whose perimeter shooters crash too deep on offense and leave weak-side transition lanes uncovered.",
+    steps: [
+      {
+        title: "Step 1: Secure Outlet & Fill Four Lanes",
+        description: "#1 secures the outlet in the backcourt while #2, #3, and #5 sprint wide into four distinct transition lanes across half-tank.",
+        ballHolder: "O1",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O1", num: "1", x: 12, y: 24 },
+          { id: "O2", num: "2", x: 28, y: 16 },
+          { id: "O3", num: "3", x: 34, y: 34 },
+          { id: "O5", num: "5", x: 42, y: 52 }
+        ],
+        defense: [
+          { id: "X2", num: "X2", x: 46, y: 22 },
+          { id: "X3", num: "X3", x: 54, y: 34 },
+          { id: "X4", num: "X4", x: 48, y: 44 }
+        ]
+      },
+      {
+        title: "Step 2: Cross-Tank Outlet Sweep (#1 → #5)",
+        description: "#1 snaps a crisp outlet sweep past half-tank to #5 sprinting the wide right lane while #2 and #3 push ahead of the recovering defenders.",
+        ballHolder: "O5",
+        passFrom: "O1",
+        passTo: "O5",
+        passType: "dry",
+        gk: { x: 92, y: 35.5 },
+        offense: [
+          { id: "O1", num: "1", x: 36, y: 26 },
+          { id: "O2", num: "2", x: 58, y: 16 },
+          { id: "O3", num: "3", x: 60, y: 34 },
+          { id: "O5", num: "5", x: 64, y: 51 }
+        ],
+        defense: [
+          { id: "X2", num: "X2", x: 66, y: 24 },
+          { id: "X3", num: "X3", x: 70, y: 35 },
+          { id: "X4", num: "X4", x: 62, y: 44 }
+        ]
+      },
+      {
+        title: "Step 3: Drive Post & Weak-Side Feed (#5 → #2)",
+        description: "#5 drives hard toward the right post to commit X4 and X3, then drops a soft wet feed across to #2 finishing at the weak post.",
+        ballHolder: "O2",
+        passFrom: "O5",
+        passTo: "O2",
+        passType: "wet",
+        shotTo: { x: 95.5, y: 31.2 },
+        gk: { x: 92, y: 35 },
+        options: [
+          { from: "O5", to: "O3", passType: "dry", note: "If X3 drops early onto #2, slip the ball back to #3 trailing at the 5m center slot." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 62, y: 28 },
+          { id: "O2", num: "2", x: 84, y: 23 },
+          { id: "O3", num: "3", x: 76, y: 35 },
+          { id: "O5", num: "5", x: 82, y: 43 }
+        ],
+        defense: [
+          { id: "X2", num: "X2", x: 77, y: 22 },
+          { id: "X3", num: "X3", x: 80, y: 32 },
+          { id: "X4", num: "X4", x: 83, y: 39 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Backcourt Outlet", positioning: "Left backcourt near 8m.", assignment: "Elevate cleanly and hit #5 across half-tank before defenders recover.", technique: "Look weak side early and release a flat wrist pass." },
+        { id: "O2", label: "#2 Weak-Side Post", positioning: "Top lane sprinting to back post.", assignment: "Stay wide until 5m, then angle inside X2 for the one-touch finish.", technique: "Show a high target hand above the water." },
+        { id: "O3", label: "#3 Center Trailer", positioning: "Middle lane trailing at 5m.", assignment: "Freeze X3 in the middle and stay ready for the slot kickout.", technique: "Keep hips high on eggbeater in the 5m pocket." },
+        { id: "O5", label: "#5 Right Sprint Wing", positioning: "Wide bottom lane.", assignment: "Attack the right post aggressively to draw X4 and feed #2.", technique: "Threaten the near shot with eyes up before dropping the wet pass." }
+      ],
+      defense: [
+        { id: "X2", label: "X2 (Left Recovering)", positioning: "Chasing #2 on inside line.", assignment: "Sprint to inside water between #2 and the goal.", technique: "Swim on your stomach until 5m, then turn hips up." },
+        { id: "X3", label: "X3 (Middle Protector)", positioning: "Center 5m lane.", assignment: "Slow the ball without fouling and communicate the weak-side switch.", technique: "Keep hips light to drop into the cross-goal lane." },
+        { id: "X4", label: "X4 (Ball-Side Defender)", positioning: "Closing out on #5.", assignment: "Force #5 to the outside angle and protect the near post.", technique: "Zone-block the near corner with your inside arm high." }
+      ]
+    }
+  },
+  {
+    id: "fc-3v2-release",
+    isStandard: true,
+    courtMode: "full",
+    traditionalName: "3-on-2 Release Counter",
+    teamCallName: "Early Wing Release",
+    category: "Counter",
+    side: "offense",
+    formation: "3-on-2 Counter",
+    overallDescription: "Rapid three-on-two counterattack built on an early wing release. The releasing wing sprints ahead of the ball, collects the long wet lead pass past half-tank, and draws the top defender to set up an uncontested far-post finish.",
+    whenToUse: "On a perimeter steal or goalkeeper read when a wing leaves half a second early as the opponent shoots.",
+    bestAgainst: "Half-court offenses that fail to drop their safety defender back to half-tank on perimeter shots.",
+    steps: [
+      {
+        title: "Step 1: Early Release & Backcourt Gather",
+        description: "#3 gathers the loose ball in the backcourt while #1 sprints early up the top sideline and #5 fills the wide right lane.",
+        ballHolder: "O3",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O1", num: "1", x: 40, y: 14 },
+          { id: "O3", num: "3", x: 16, y: 34 },
+          { id: "O5", num: "5", x: 30, y: 52 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 52, y: 32 },
+          { id: "X4", num: "X4", x: 44, y: 44 }
+        ]
+      },
+      {
+        title: "Step 2: Wet Lead Pass Over Half-Tank (#3 → #1)",
+        description: "#3 lofts a clean wet lead pass over half-tank into #1's sprint lane while #3 and #5 race into the middle and right slots.",
+        ballHolder: "O1",
+        passFrom: "O3",
+        passTo: "O1",
+        passType: "wet",
+        gk: { x: 91.5, y: 31.5 },
+        offense: [
+          { id: "O1", num: "1", x: 68, y: 15 },
+          { id: "O3", num: "3", x: 56, y: 34 },
+          { id: "O5", num: "5", x: 64, y: 50 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 72, y: 26 },
+          { id: "X4", num: "X4", x: 74, y: 40 }
+        ]
+      },
+      {
+        title: "Step 3: Draw Near Post & Cross-Goal Finish (#1 → #5)",
+        description: "#1 attacks the left post to commit X3 and the goalkeeper, then snaps a crisp cross-goal pass to #5 for an open right-corner finish.",
+        ballHolder: "O5",
+        passFrom: "O1",
+        passTo: "O5",
+        passType: "dry",
+        shotTo: { x: 95.5, y: 36.8 },
+        gk: { x: 91.5, y: 31.8 },
+        options: [
+          { from: "O1", to: "O3", passType: "wet", note: "If X4 drops wide onto #5 early, dump back inside to #3 driving the center seam." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 84, y: 21 },
+          { id: "O3", num: "3", x: 76, y: 33 },
+          { id: "O5", num: "5", x: 85, y: 45 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 83, y: 24 },
+          { id: "X4", num: "X4", x: 79, y: 37 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Early Release Wing", positioning: "Top sideline releasing across half-tank.", assignment: "Win the sprint lane, pick up the wet lead pass, and commit X3 at 4m.", technique: "Keep ball on outside hip until ready to pass across." },
+        { id: "O3", label: "#3 Center Passer", positioning: "Middle lane trailer.", assignment: "Deliver the long wet lead pass ahead of #1, then crash the center seam.", technique: "Drop the ball two meters in front of #1's hand." },
+        { id: "O5", label: "#5 Weak-Side Finisher", positioning: "Wide bottom lane cutting to 3m.", assignment: "Hold width until 5m, then finish one-touch into the far corner.", technique: "Keep hips high on the catch before the goalkeeper slides." }
+      ],
+      defense: [
+        { id: "X3", label: "X3 (Top Safety)", positioning: "Half-tank -> left post.", assignment: "Delay #1's drive without conceding an exclusion foul.", technique: "Angle hips toward the ball and middle lane." },
+        { id: "X4", label: "X4 (Recovering Defender)", positioning: "Sprinting back to center 4m.", assignment: "Split the passing lane between #3 and #5.", technique: "Look over your inside shoulder to locate #5 early." }
+      ]
+    }
+  },
+  {
+    id: "fc-2v1-breakaway",
+    isStandard: true,
+    courtMode: "full",
+    traditionalName: "2-on-1 Breakaway Counter",
+    teamCallName: "Lane Commit & Tap-In",
+    category: "Counter",
+    side: "offense",
+    formation: "2-on-1 Breakaway",
+    overallDescription: "Pure two-on-one full-pool breakaway emphasizing wide lane separation across half-tank before angling in at 5 meters. The ball carrier attacks the lone defender straight on to force a commit, then pops a gentle wet tap-in pass to the weak-side partner.",
+    whenToUse: "After an interception or goalie outlet when two attackers break free up-pool against one trailing defender.",
+    bestAgainst: "Aggressive pressing defenses that gamble for perimeter steals and lose backside coverage.",
+    steps: [
+      {
+        title: "Step 1: Break Out & Stretch Both Lanes",
+        description: "#2 breaks out up the left lane while #4 sprints wide down the right lane, stretching lone defender X3 across the middle.",
+        ballHolder: "O2",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O2", num: "2", x: 18, y: 24 },
+          { id: "O4", num: "4", x: 24, y: 46 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 48, y: 34 }
+        ]
+      },
+      {
+        title: "Step 2: Hold Width Past Half-Tank",
+        description: "Crossing half-tank, #2 and #4 hold wide spacing past X3 so the lone defender cannot cover both lanes simultaneously.",
+        ballHolder: "O2",
+        gk: { x: 92, y: 32.5 },
+        offense: [
+          { id: "O2", num: "2", x: 62, y: 20 },
+          { id: "O4", num: "4", x: 64, y: 50 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 70, y: 32 }
+        ]
+      },
+      {
+        title: "Step 3: Commit X3 & Wet Tap-In (#2 → #4)",
+        description: "#2 drives straight at the left post to commit X3 and pull the goalkeeper left, then pops a soft wet tap-in pass to #4 for an easy right-corner goal.",
+        ballHolder: "O4",
+        passFrom: "O2",
+        passTo: "O4",
+        passType: "wet",
+        shotTo: { x: 95.5, y: 36.5 },
+        gk: { x: 91.5, y: 31.8 },
+        options: [
+          { from: "O4", to: "O2", passType: "dry", note: "If the goalkeeper over-commits early to #4, slip a late give-and-go back to #2." }
+        ],
+        offense: [
+          { id: "O2", num: "2", x: 84, y: 24 },
+          { id: "O4", num: "4", x: 86, y: 42 }
+        ],
+        defense: [
+          { id: "X3", num: "X3", x: 83, y: 27 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O2", label: "#2 Left Carrier", positioning: "Left lane driving to 4m.", assignment: "Force X3 to commit fully to the ball before releasing the wet tap-in pass.", technique: "Pick up the ball cleanly at 5m with head up." },
+        { id: "O4", label: "#4 Right Finisher", positioning: "Right lane cutting at 45 degrees.", assignment: "Stay wide through half-tank, then angle inside for a one-touch tap-in.", technique: "Keep hips high on eggbeater — never sink on the catch." }
+      ],
+      defense: [
+        { id: "X3", label: "X3 (Lone Back Defender)", positioning: "Center 5m lane.", assignment: "Stunt at #2 to slow the drive while guarding the cross-lane pass.", technique: "Never foul from behind on a 2-on-1 breakaway." }
+      ]
+    }
+  },
+  {
+    id: "fc-press-break",
+    isStandard: true,
+    courtMode: "full",
+    traditionalName: "Full-Court Press Break",
+    teamCallName: "Back-Pick Release",
+    category: "Counter",
+    side: "offense",
+    formation: "Full-Court Press Break",
+    overallDescription: "Structured press-breaker against a tight full-pool man-to-man press. A midfield back-pick frees the weak-side driver across half-tank for a safe wet release pass, turning pressure into an immediate front-court scoring opportunity.",
+    whenToUse: "When the opponent locks into a full-pool press after a goal or timeout to deny your outlet and bleed the shot clock.",
+    bestAgainst: "Aggressive man-to-man presses that over-play the ball side and fail to switch midfield picks.",
+    steps: [
+      {
+        title: "Step 1: Protect Outlet & Set Midfield Pick",
+        description: "#1 protects the ball from X1 in the backcourt while #2 establishes inside position near half-tank as #4 sets up X4 for a back-pick.",
+        ballHolder: "O1",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O1", num: "1", x: 12, y: 20 },
+          { id: "O2", num: "2", x: 38, y: 32 },
+          { id: "O4", num: "4", x: 34, y: 46 },
+          { id: "O6", num: "6", x: 74, y: 34 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 18, y: 22 },
+          { id: "X2", num: "X2", x: 42, y: 31 },
+          { id: "X4", num: "X4", x: 38, y: 46 },
+          { id: "X6", num: "X6", x: 78, y: 34 }
+        ]
+      },
+      {
+        title: "Step 2: Back-Pick Screen & Wet Release (#1 → #4)",
+        description: "#2 sets a clean midfield pick on X4 so #4 breaks open past half-tank, receiving a safe wet release pass from #1.",
+        ballHolder: "O4",
+        passFrom: "O1",
+        passTo: "O4",
+        passType: "wet",
+        gk: { x: 91.5, y: 35 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 21 },
+          { id: "O2", num: "2", x: 44, y: 40 },
+          { id: "O4", num: "4", x: 64, y: 44 },
+          { id: "O6", num: "6", x: 78, y: 34 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 24, y: 23 },
+          { id: "X2", num: "X2", x: 54, y: 34 },
+          { id: "X4", num: "X4", x: 45, y: 43 },
+          { id: "X6", num: "X6", x: 82, y: 35 }
+        ]
+      },
+      {
+        title: "Step 3: Attack Front Court & Feed Center (#4 → #6)",
+        description: "#4 drives into the right flat to pull X6 off two meters, then drops a wet entry pass to #6 sealing inside water for a quick sweep shot.",
+        ballHolder: "O6",
+        passFrom: "O4",
+        passTo: "O6",
+        passType: "wet",
+        shotTo: { x: 95.5, y: 32.5 },
+        gk: { x: 91.5, y: 33.2 },
+        options: [
+          { from: "O4", to: "O2", passType: "dry", note: "If X2 stays collapsed inside on #6, swing across to #2 stepping into the left flat." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 48, y: 24 },
+          { id: "O2", num: "2", x: 70, y: 24 },
+          { id: "O4", num: "4", x: 80, y: 45 },
+          { id: "O6", num: "6", x: 86, y: 31 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 55, y: 25 },
+          { id: "X2", num: "X2", x: 72, y: 27 },
+          { id: "X4", num: "X4", x: 74, y: 44 },
+          { id: "X6", num: "X6", x: 82, y: 38 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Pressed Outlet", positioning: "Backcourt left wing.", assignment: "Create separation with a leg-drive away from X1 and deliver the wet release to #4.", technique: "Keep the ball shielded on your outside hip." },
+        { id: "O2", label: "#2 Midfield Screener", positioning: "Center lane near half-tank.", assignment: "Set a stationary legal screen on X4, then release to the weak flat.", technique: "Hold horizontal body alignment without grabbing." },
+        { id: "O4", label: "#4 Release Driver", positioning: "Right lane breaking past half-tank.", assignment: "Sprint off #2's pick, collect the wet release, and attack the right flat.", technique: "Explode with two hard strokes as soon as X4 touches the pick." },
+        { id: "O6", label: "#6 Deep Center", positioning: "2m center spot.", assignment: "Hold inside position on X6 and show a clear target hand as #4 attacks.", technique: "Seal with your outside hip and finish on the turn." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Ball Presser)", positioning: "Chest-to-chest on #1.", assignment: "Force a high lob or sideline pass without reaching in.", technique: "Mirror hips and keep active hands." },
+        { id: "X2", label: "X2 (Midfield Help)", positioning: "Near half-tank center.", assignment: "Call out the back-pick early and switch onto #4.", technique: "Communicate the switch before #4 clears the screen." },
+        { id: "X4", label: "X4 (Chasing Defender)", positioning: "Pressing #4.", assignment: "Fight over the top of #2's pick or switch cleanly with X2.", technique: "Turn hips early to avoid getting sealed." },
+        { id: "X6", label: "X6 (Center Guard)", positioning: "Fronting or riding #6 at 2m.", assignment: "Hold center position until perimeter help arrives.", technique: "Keep inside arm high to contest the wet entry." }
+      ]
+    }
+  },
+  {
+    id: "fc-transition-drop",
+    isStandard: true,
+    courtMode: "full",
+    traditionalName: "Transition Drop & Recovery",
+    teamCallName: "Mid-Lane Stunt",
+    category: "Defense",
+    side: "defense",
+    formation: "Transition Drop",
+    overallDescription: "Coordinated transition defense against a fast-breaking counterattack. The center defender stunts at the ball handler near half-tank to delay the advance, buying time for trailing defenders to sprint back inside water and lock into a compact 5m shell.",
+    whenToUse: "Whenever your team loses possession in the front court and faces an even or outnumbered transition rush.",
+    bestAgainst: "Middle-lane transition attacks that depend on drawing one defender early to hit streaking wings.",
+    steps: [
+      {
+        title: "Step 1: Middle Containment & Inside Sprint Angles",
+        description: "As #3 pushes across half-tank flanked by #1 and #5, X3 contains the middle lane while X1, X5, and X2 sprint back on inside-water angles.",
+        ballHolder: "O3",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O1", num: "1", x: 44, y: 16 },
+          { id: "O2", num: "2", x: 28, y: 28 },
+          { id: "O3", num: "3", x: 40, y: 34 },
+          { id: "O5", num: "5", x: 44, y: 52 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 40, y: 22 },
+          { id: "X2", num: "X2", x: 64, y: 34 },
+          { id: "X3", num: "X3", x: 54, y: 34 },
+          { id: "X5", num: "X5", x: 42, y: 46 }
+        ]
+      },
+      {
+        title: "Step 2: Mid-Lane Stunt Delays Ball Carrier",
+        description: "X3 stunts aggressively at #3 near half-tank without fouling, forcing #3 to pick up the ball while X1 and X5 recover inside #1 and #5.",
+        ballHolder: "O3",
+        gk: { x: 92, y: 34 },
+        offense: [
+          { id: "O1", num: "1", x: 66, y: 16 },
+          { id: "O2", num: "2", x: 52, y: 29 },
+          { id: "O3", num: "3", x: 58, y: 34 },
+          { id: "O5", num: "5", x: 66, y: 52 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 70, y: 22 },
+          { id: "X2", num: "X2", x: 78, y: 34 },
+          { id: "X3", num: "X3", x: 64, y: 34 },
+          { id: "X5", num: "X5", x: 70, y: 46 }
+        ]
+      },
+      {
+        title: "Step 3: Flatten into 5m Shell & Zone Block (#3 → #1)",
+        description: "Forced to swing wide to #1, the offense runs into a set 5m shell as X1 closes out with a high zone-block arm and the goalkeeper owns the far corner.",
+        ballHolder: "O1",
+        passFrom: "O3",
+        passTo: "O1",
+        passType: "dry",
+        gk: { x: 92, y: 31.5 },
+        offense: [
+          { id: "O1", num: "1", x: 78, y: 18 },
+          { id: "O2", num: "2", x: 68, y: 29 },
+          { id: "O3", num: "3", x: 70, y: 34 },
+          { id: "O5", num: "5", x: 80, y: 48 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 83, y: 21 },
+          { id: "X2", num: "X2", x: 86, y: 34 },
+          { id: "X3", num: "X3", x: 77, y: 32 },
+          { id: "X5", num: "X5", x: 82, y: 44 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Counter Wing", positioning: "Top lane attacking 5m.", assignment: "Hold width until the defense flattens, then attack X1's closeout.", technique: "Keep hips high on catch to threaten the quick skip." },
+        { id: "O3", label: "#3 Middle Ball Handler", positioning: "Center lane crossing half-tank.", assignment: "Read X3's stunt early before picking up the ball.", technique: "Keep head up on every second stroke." },
+        { id: "O5", label: "#5 Right Counter Wing", positioning: "Bottom lane.", assignment: "Sprint wide to stretch X5 away from the 2m lane.", technique: "Be ready for the cross-pool skip if X5 over-helps." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Left Wing Recover)", positioning: "Inside lane recovering to left 5m.", assignment: "Beat #1 to inside water, then pop straight up to block near corner.", technique: "Two hard strokes inside, then lock your block arm at 12 o'clock." },
+        { id: "X2", label: "X2 (2m Safety)", positioning: "Center 2m pocket.", assignment: "Protect the front of the goal until X3 and X1 settle the perimeter.", technique: "Keep hips light and direct traffic loudly." },
+        { id: "X3", label: "X3 (Point Stunt Defender)", positioning: "Half-tank middle lane.", assignment: "Fake at #3 to force an early pickup, then drop into the 6m passing lane.", technique: "Stunt with hips back — never reach or foul in transition." },
+        { id: "X5", label: "X5 (Right Wing Recover)", positioning: "Inside lane recovering to right 5m.", assignment: "Sprint inside #5 and seal the weak-side post.", technique: "Check over your inside shoulder to track #5's cut." }
+      ]
+    }
   }
 ];
 

@@ -218,9 +218,24 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
   const nextMatchedPlayId = patch.matchedPlayId !== undefined
     ? (String(patch.matchedPlayId).trim() || undefined)
     : cur.matchedPlayId;
-  const nextTactical2D = patch.tactical2D !== undefined
+  const rawCourtMode = patch.courtMode ?? body.courtMode ?? patch.tactical2D?.courtMode ?? cur.courtMode ?? cur.tactical2D?.courtMode;
+  const nextCourtMode = rawCourtMode === "full" ? "full" : rawCourtMode === "half" ? "half" : undefined;
+  const rawStepDescriptions = Array.isArray(patch.stepDescriptions)
+    ? patch.stepDescriptions
+    : Array.isArray(body.stepDescriptions)
+      ? body.stepDescriptions
+      : Array.isArray(cur.stepDescriptions)
+        ? cur.stepDescriptions
+        : undefined;
+  const nextStepDescriptions = rawStepDescriptions
+    ? rawStepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+    : undefined;
+  const baseTactical2D = patch.tactical2D !== undefined
     ? patch.tactical2D
     : (cur.tactical2D || aiOriginal?.tactical2D);
+  const nextTactical2D = baseTactical2D
+    ? { ...baseTactical2D, ...(nextCourtMode && !baseTactical2D.courtMode ? { courtMode: nextCourtMode } : {}) }
+    : undefined;
   const source = ["playbook", "ai-voice", "manual"].includes(patch.source) ? patch.source : "manual";
 
   const rawStart = patch.playStartSec !== undefined ? patch.playStartSec : patch.tSec;
@@ -310,6 +325,8 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
     ...(nextFormation ? { formation: nextFormation } : {}),
     description: nextDesc,
     ...(resolvedEnd !== undefined ? { endSec: resolvedEnd } : {}),
+    ...(nextCourtMode ? { courtMode: nextCourtMode } : {}),
+    ...(nextStepDescriptions?.length ? { stepDescriptions: nextStepDescriptions } : {}),
     ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
     ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
     source,
@@ -329,6 +346,8 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
     label: nextLabel,
     ...(nextPlayCall ? { playCall: nextPlayCall } : {}),
     ...(nextFormation ? { formation: nextFormation } : {}),
+    ...(nextCourtMode ? { courtMode: nextCourtMode } : {}),
+    ...(nextStepDescriptions?.length ? { stepDescriptions: nextStepDescriptions } : {}),
     callout: nextDesc,
     ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
     ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
@@ -351,7 +370,14 @@ function createUserFilmKeyframe(body) {
   const playCall = body.playCall ? String(body.playCall).trim() : undefined;
   const formation = String(body.formation || body.tactical2D?.formation || "6-on-6 Half-Court").trim();
   const callout = String(body.callout ?? body.description ?? "").trim();
-  const tactical2D = body.tactical2D || undefined;
+  const rawCourtMode = body.courtMode ?? body.tactical2D?.courtMode;
+  const courtMode = rawCourtMode === "full" ? "full" : rawCourtMode === "half" ? "half" : undefined;
+  const stepDescriptions = Array.isArray(body.stepDescriptions)
+    ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+    : undefined;
+  const tactical2D = body.tactical2D
+    ? { ...body.tactical2D, ...(courtMode && !body.tactical2D.courtMode ? { courtMode } : {}) }
+    : undefined;
   const matchedPlayId = body.matchedPlayId ? String(body.matchedPlayId).trim() : undefined;
   const source = ["playbook", "ai-voice", "manual"].includes(body.source) ? body.source : "manual";
   const id = String(body.id || `kf-user-${now}-${Math.random().toString(36).slice(2, 6)}`);
@@ -366,6 +392,8 @@ function createUserFilmKeyframe(body) {
     label,
     ...(playCall ? { playCall } : {}),
     ...(formation ? { formation } : {}),
+    ...(courtMode ? { courtMode } : {}),
+    ...(stepDescriptions?.length ? { stepDescriptions } : {}),
     description: callout,
     endSec,
     ...(tactical2D ? { tactical2D } : {}),
@@ -389,6 +417,8 @@ function createUserFilmKeyframe(body) {
     label,
     ...(playCall ? { playCall } : {}),
     formation,
+    ...(courtMode ? { courtMode } : {}),
+    ...(stepDescriptions?.length ? { stepDescriptions } : {}),
     callout,
     ...(tactical2D ? { tactical2D } : {}),
     ...(matchedPlayId ? { matchedPlayId } : {}),
@@ -669,6 +699,49 @@ function base64ToBytes(b64) {
     bytes[i] = bin.charCodeAt(i);
   }
   return bytes;
+}
+
+async function sha256Hex(input) {
+  const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(String(input || "")));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function pcmToWavBytes(pcmBytes, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const dataLen = pcmBytes.byteLength;
+  const wav = new Uint8Array(44 + dataLen);
+  const view = new DataView(wav.buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataLen, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * (bitsPerSample / 8), true);
+  view.setUint16(32, channels * (bitsPerSample / 8), true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataLen, true);
+  wav.set(pcmBytes, 44);
+  return wav;
+}
+
+async function buildSignedPlayVoiceUrl(hash, expSec = 21600, secret = "") {
+  const expMs = Date.now() + expSec * 1000;
+  const sig = secret ? await signMediaToken(hash, "playvoice", expMs, secret) : "";
+  const qp = new URLSearchParams();
+  if (sig) {
+    qp.set("exp", String(expMs));
+    qp.set("sig", sig);
+  }
+  const qs = qp.toString();
+  return `/api/ai/play-voice/${encodeURIComponent(hash)}.mp3${qs ? `?${qs}` : ""}`;
 }
 
 async function hydratePlaysWithVoiceNotes(env, fbCfg, kv, plays, secret) {
@@ -1490,6 +1563,93 @@ export default {
       return jsonRes({ error: "R2 storage binding (FILM_MEDIA) is not configured." }, 500);
     };
 
+    // Public static playbook voice MP3s (served cleanly to both authenticated web and native expo-audio)
+    if (p.startsWith("/audio/playbook/") && p.endsWith(".mp3") && (request.method === "GET" || request.method === "HEAD") && env.ASSETS) {
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes && assetRes.status < 400) {
+        const headers = new Headers(assetRes.headers);
+        Object.entries(CORS_HEADERS).forEach(([k, v]) => headers.set(k, v));
+        if (!headers.get("Content-Type")) headers.set("Content-Type", "audio/mpeg");
+        if (!headers.get("Cache-Control")) headers.set("Cache-Control", "public, max-age=604800");
+        return new Response(request.method === "HEAD" ? null : assetRes.body, {
+          status: assetRes.status,
+          headers
+        });
+      }
+    }
+
+    const playVoiceMatch = p.match(/^\/api\/ai\/play-voice\/([a-f0-9]{32,64})\.(?:mp3|wav)$/i);
+    const serveCachedPlayVoice = async (hash) => {
+      const bucket = env.MEDIA_BUCKET || env.FILM_MEDIA;
+      const r2Key = `play-voice/${hash}.mp3`;
+      const rangeHeader = request.headers.get("Range") || "";
+      if (bucket) {
+        const headObj = await bucket.head(r2Key);
+        if (!headObj) {
+          return new Response("Play voice audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+        const totalSize = Number(headObj.size || 0);
+        const contentType = headObj.httpMetadata?.contentType || "audio/mpeg";
+        const byteRange = parseByteRangeHeader(rangeHeader, totalSize);
+        if (request.method === "HEAD") {
+          const headers = {
+            ...CORS_HEADERS,
+            "Content-Type": contentType,
+            "Accept-Ranges": "bytes",
+            "Content-Length": String(byteRange ? byteRange.length : totalSize),
+            "Cache-Control": "public, max-age=86400"
+          };
+          if (byteRange) headers["Content-Range"] = `bytes ${byteRange.start}-${byteRange.end}/${totalSize}`;
+          return new Response(null, { status: byteRange ? 206 : 200, headers });
+        }
+        const obj = byteRange
+          ? await bucket.get(r2Key, { range: { offset: byteRange.offset, length: byteRange.length } })
+          : await bucket.get(r2Key);
+        if (!obj) {
+          return new Response("Play voice audio not found", { status: 404, headers: CORS_HEADERS });
+        }
+        const headers = {
+          ...CORS_HEADERS,
+          "Content-Type": obj.httpMetadata?.contentType || contentType,
+          "Accept-Ranges": "bytes",
+          "Content-Length": String(byteRange ? byteRange.length : totalSize),
+          "Cache-Control": "public, max-age=86400"
+        };
+        if (byteRange) headers["Content-Range"] = `bytes ${byteRange.start}-${byteRange.end}/${totalSize}`;
+        return new Response(obj.body, { status: byteRange ? 206 : 200, headers });
+      }
+      const kvAudio = await kvGetOptional(env, `playVoice:${hash}`);
+      if (!kvAudio?.base64) {
+        return new Response("Play voice audio not found", { status: 404, headers: CORS_HEADERS });
+      }
+      const allBytes = base64ToBytes(kvAudio.base64);
+      const totalSize = allBytes.byteLength;
+      const byteRange = parseByteRangeHeader(rangeHeader, totalSize);
+      const slice = byteRange ? allBytes.subarray(byteRange.start, byteRange.end + 1) : allBytes;
+      const headers = {
+        ...CORS_HEADERS,
+        "Content-Type": kvAudio.mimeType || "audio/mpeg",
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(slice.byteLength),
+        "Cache-Control": "public, max-age=86400"
+      };
+      if (byteRange) headers["Content-Range"] = `bytes ${byteRange.start}-${byteRange.end}/${totalSize}`;
+      return new Response(request.method === "HEAD" ? null : slice, { status: byteRange ? 206 : 200, headers });
+    };
+
+    if (playVoiceMatch && (request.method === "GET" || request.method === "HEAD")) {
+      const hash = String(playVoiceMatch[1] || "").toLowerCase();
+      const expParam = url.searchParams.get("exp");
+      const sigParam = url.searchParams.get("sig");
+      if (sigParam !== null || expParam !== null) {
+        const sigOk = await verifyMediaToken(hash, "playvoice", expParam, sigParam, signingSecret);
+        if (!sigOk) {
+          return jsonRes({ error: "Invalid or expired play voice signature." }, 403, { "Cache-Control": "no-store" });
+        }
+        return serveCachedPlayVoice(hash);
+      }
+    }
+
     if (voiceAudioMatch && (request.method === "GET" || request.method === "HEAD")) {
       const noteId = decodeURIComponent(voiceAudioMatch[1] || "").trim();
       const expParam = url.searchParams.get("exp");
@@ -1577,6 +1737,11 @@ export default {
         return jsonRes({ error: "Access denied for this film." }, 403);
       }
       return serveSignedR2Media(targetVid, meta);
+    }
+
+    if (playVoiceMatch && (request.method === "GET" || request.method === "HEAD")) {
+      const hash = String(playVoiceMatch[1] || "").toLowerCase();
+      return serveCachedPlayVoice(hash);
     }
 
     if (voiceAudioMatch && (request.method === "GET" || request.method === "HEAD")) {
@@ -2371,12 +2536,25 @@ export default {
         return jsonRes({ error: "Coach access required to publish team plays." }, 403);
       }
       const visibility = body.visibility === "private" ? "private" : "team";
+      const courtMode =
+        body.courtMode === "full" || body.tactical2D?.courtMode === "full"
+          ? "full"
+          : body.courtMode === "half" || body.tactical2D?.courtMode === "half"
+            ? "half"
+            : undefined;
+      const tactical2D = body.tactical2D
+        ? { ...body.tactical2D, ...(courtMode && !body.tactical2D.courtMode ? { courtMode } : {}) }
+        : undefined;
+      const stepDescriptions = Array.isArray(body.stepDescriptions)
+        ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
+        : undefined;
       const newPlay = {
         id: `pb-team-${Date.now()}`,
         teamCallName: String(body.teamCallName || "Team Call").trim(),
         traditionalName: String(body.traditionalName || "Coach Play").trim(),
         category: String(body.category || "6-on-6 Offense").trim(),
         side: body.side === "defense" ? "defense" : "offense",
+        ...(courtMode ? { courtMode } : {}),
         isStandard: false,
         isCoachCustom: true,
         visibility,
@@ -2387,8 +2565,8 @@ export default {
         whenToUse: String(body.whenToUse || "").trim(),
         bestAgainst: String(body.bestAgainst || "").trim(),
         steps: Array.isArray(body.steps) ? body.steps : [],
-        stepDescriptions: Array.isArray(body.stepDescriptions) ? body.stepDescriptions : undefined,
-        tactical2D: body.tactical2D || undefined,
+        ...(stepDescriptions?.length ? { stepDescriptions } : {}),
+        tactical2D,
         positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
         createdAt: Date.now()
       };
@@ -3618,6 +3796,119 @@ export default {
         });
       } catch (err) {
         return jsonRes({ error: err?.message || "AI frame detection failed. Please try again." }, 502);
+      }
+    }
+
+    if (p === "/api/ai/play-voice" && request.method === "POST") {
+      const body = await readJson(request);
+      const rawScript = String(body.script || "").trim();
+      if (!rawScript) {
+        return jsonRes({ error: "script is required." }, 400);
+      }
+      const script = rawScript.slice(0, 900);
+      const playKey = String(body.playKey || "play").trim().slice(0, 120);
+      const hash = await sha256Hex(`${playKey}::${script}`);
+      const bucket = env.MEDIA_BUCKET || env.FILM_MEDIA;
+      const r2Key = `play-voice/${hash}.mp3`;
+
+      try {
+        if (bucket) {
+          const hit = await bucket.head(r2Key);
+          if (hit) {
+            const audioUrl = await buildSignedPlayVoiceUrl(hash, 21600, signingSecret);
+            return jsonRes({
+              ok: true,
+              audioUrl,
+              cached: true,
+              mimeType: hit.httpMetadata?.contentType || "audio/mpeg"
+            });
+          }
+        } else {
+          const kvHit = await kvGetOptional(env, `playVoice:${hash}`);
+          if (kvHit?.base64) {
+            const audioUrl = await buildSignedPlayVoiceUrl(hash, 21600, signingSecret);
+            return jsonRes({
+              ok: true,
+              audioUrl,
+              cached: true,
+              mimeType: kvHit.mimeType || "audio/mpeg"
+            });
+          }
+        }
+      } catch {
+        // fall through to synthesis
+      }
+
+      const geminiKey = String(env.GEMINI_API_KEY || "").trim();
+      if (!geminiKey) {
+        return jsonRes({ ok: true, fallback: "web-speech", script });
+      }
+
+      try {
+        const ttsRes = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": geminiKey
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: script }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: "Charon" }
+                  }
+                }
+              }
+            })
+          }
+        );
+
+        if (!ttsRes.ok) {
+          return jsonRes({ ok: true, fallback: "web-speech", script });
+        }
+        const ttsJson = await ttsRes.json();
+        const part = ttsJson?.candidates?.[0]?.content?.parts?.find((pt) => pt?.inlineData?.data);
+        const rawB64 = part?.inlineData?.data;
+        if (!rawB64) {
+          return jsonRes({ ok: true, fallback: "web-speech", script });
+        }
+
+        const rawMime = String(part?.inlineData?.mimeType || "audio/L16;codec=pcm;rate=24000");
+        const rawBytes = base64ToBytes(rawB64);
+        let finalBytes = rawBytes;
+        let finalMime = rawMime;
+
+        if (/audio\/(?:l16|pcm)/i.test(rawMime)) {
+          const rateMatch = rawMime.match(/rate=(\d+)/i);
+          const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+          finalBytes = pcmToWavBytes(rawBytes, sampleRate, 1, 16);
+          finalMime = "audio/wav";
+        }
+
+        if (bucket) {
+          await bucket.put(r2Key, finalBytes, {
+            httpMetadata: { contentType: finalMime }
+          });
+        } else {
+          await kvPut(env, `playVoice:${hash}`, {
+            base64: bytesToBase64(finalBytes),
+            mimeType: finalMime
+          });
+        }
+
+        const audioUrl = await buildSignedPlayVoiceUrl(hash, 21600, signingSecret);
+        return jsonRes({
+          ok: true,
+          audioUrl,
+          cached: false,
+          mimeType: finalMime
+        });
+      } catch {
+        return jsonRes({ ok: true, fallback: "web-speech", script });
       }
     }
 
