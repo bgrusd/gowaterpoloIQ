@@ -20,6 +20,7 @@ import {
   searchYouTubeVideos
 } from "../server/services/youtubeService.js";
 import {
+  applyBeatMarkersToKeyframe,
   applyFilmMetaPatch,
   applyFilmTraceMutation,
   buildMergedFilmLibrary,
@@ -33,11 +34,13 @@ import {
   findCachedAiFrame,
   findOverlappingExtractedPlay,
   formatCachedAiDetection,
+  hasPlayContentFieldsInPatch,
   mergeAiUpgradePreservingUserWork,
   mergeRescanTimelinePreservingUserWork,
   normalizeFilmVisibility,
   recordAiFrameDetection,
   recordPass2UnifiedTraceData,
+  sanitizeBeatMarkers,
   subscribeFilmPlaylist,
   syncFilmPlaylists,
   upsertFilmMetaOnAnalyze
@@ -181,6 +184,16 @@ function buildFilmAiOriginalSnapshot(k) {
 
 function applyFilmKeyframePatch(cur, body, fallbackIdx) {
   const patch = body.patch || body;
+  const hasBeatMarkersPatch = Array.isArray(patch.beatMarkers) || Array.isArray(body.beatMarkers);
+  if (hasBeatMarkersPatch && !hasPlayContentFieldsInPatch(patch)) {
+    return applyBeatMarkersToKeyframe(cur, body, fallbackIdx);
+  }
+  const rawBeatMarkers = Array.isArray(patch.beatMarkers) ? patch.beatMarkers : body.beatMarkers;
+  const nextBeatMarkers = hasBeatMarkersPatch
+    ? sanitizeBeatMarkers(rawBeatMarkers)
+    : Array.isArray(cur.beatMarkers)
+    ? sanitizeBeatMarkers(cur.beatMarkers)
+    : undefined;
   const now = Date.now();
   const isUserOrigin = cur.origin === "user";
   const aiOriginal = isUserOrigin ? cur.aiOriginal : (cur.aiOriginal || buildFilmAiOriginalSnapshot(cur));
@@ -319,6 +332,7 @@ function applyFilmKeyframePatch(cur, body, fallbackIdx) {
     callout: nextDesc,
     ...(nextTactical2D ? { tactical2D: nextTactical2D } : {}),
     ...(nextMatchedPlayId ? { matchedPlayId: nextMatchedPlayId } : {}),
+    ...(nextBeatMarkers !== undefined ? { beatMarkers: nextBeatMarkers } : {}),
     revisions: existingRevs,
     coachVerified: authorRole === "coach" ? true : Boolean(cur.coachVerified)
   };
@@ -341,6 +355,7 @@ function createUserFilmKeyframe(body) {
   const matchedPlayId = body.matchedPlayId ? String(body.matchedPlayId).trim() : undefined;
   const source = ["playbook", "ai-voice", "manual"].includes(body.source) ? body.source : "manual";
   const id = String(body.id || `kf-user-${now}-${Math.random().toString(36).slice(2, 6)}`);
+  const beatMarkers = Array.isArray(body.beatMarkers) ? sanitizeBeatMarkers(body.beatMarkers) : undefined;
   const initialRev = {
     id: `rev-${now}-${Math.random().toString(36).slice(2, 6)}`,
     ...(body.authorUid ? { authorUid: String(body.authorUid) } : {}),
@@ -377,6 +392,7 @@ function createUserFilmKeyframe(body) {
     callout,
     ...(tactical2D ? { tactical2D } : {}),
     ...(matchedPlayId ? { matchedPlayId } : {}),
+    ...(beatMarkers !== undefined ? { beatMarkers } : {}),
     authorName,
     authorRole,
     coachVerified: authorRole === "coach",

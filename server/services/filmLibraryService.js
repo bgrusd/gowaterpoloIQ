@@ -1045,25 +1045,171 @@ export function buildAiSnapshotFromPlay(kf = {}) {
 }
 
 /**
+ * Sanitizes and normalizes click-to-seek beat markers for a film play clip.
+ */
+export function sanitizeBeatMarkers(rawMarkers) {
+  if (!Array.isArray(rawMarkers)) return [];
+  const seenSemantic = new Set();
+  const seenIds = new Set();
+  const out = [];
+
+  for (let i = 0; i < rawMarkers.length; i += 1) {
+    const m = rawMarkers[i];
+    if (!m || typeof m !== "object") continue;
+
+    const rawTs = m.timestampSec !== undefined && m.timestampSec !== null ? m.timestampSec : m.tSec;
+    if (rawTs === undefined || rawTs === null || rawTs === "" || !Number.isFinite(Number(rawTs))) {
+      continue;
+    }
+    const timestampSec = Math.max(0, Math.round(Number(rawTs) * 10) / 10) || 0;
+
+    const cleanedLabel = String(m.label ?? m.beatLabel ?? "")
+      .replace(/[\u0000-\u001F\u007F]/g, " ")
+      .replace(/[<>]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 48)
+      .trim();
+    if (!cleanedLabel) continue;
+
+    const source = m.source === "coach" ? "coach" : "ai";
+    const semanticKey = `${Math.round(timestampSec * 10)}:${cleanedLabel.toLowerCase()}`;
+    if (seenSemantic.has(semanticKey)) continue;
+    seenSemantic.add(semanticKey);
+
+    const rawId = String(m.id ?? "")
+      .replace(/[\u0000-\u001F\u007F<>]/g, "")
+      .trim()
+      .slice(0, 64);
+    const baseId = rawId || `${source}-beat-${Math.round(timestampSec * 10)}`;
+    let id = baseId;
+    let suffix = 2;
+    while (seenIds.has(id)) {
+      id = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    seenIds.add(id);
+
+    out.push({
+      id,
+      timestampSec,
+      label: cleanedLabel,
+      source
+    });
+  }
+
+  out.sort((a, b) => a.timestampSec - b.timestampSec);
+  return out.slice(0, 24);
+}
+
+/**
+ * Derives clean AI beat markers from Pass-2 `keyBeatDetections`.
+ */
+export function deriveBeatMarkersFromKeyBeats(keyBeatDetections, fallbackStartSec = 0) {
+  if (!Array.isArray(keyBeatDetections) || keyBeatDetections.length === 0) return [];
+  const safeFallback = Number.isFinite(Number(fallbackStartSec))
+    ? Math.max(0, Number(fallbackStartSec))
+    : 0;
+
+  const raw = [];
+  for (let i = 0; i < keyBeatDetections.length; i += 1) {
+    const b = keyBeatDetections[i];
+    if (!b || typeof b !== "object") continue;
+    const hasTs =
+      b.timestampSec !== undefined &&
+      b.timestampSec !== null &&
+      b.timestampSec !== "" &&
+      Number.isFinite(Number(b.timestampSec));
+    const ts = hasTs ? Math.max(0, Math.round(Number(b.timestampSec) * 10) / 10) || 0 : safeFallback;
+    const cleanedLabel = String(b.beatLabel ?? b.label ?? "")
+      .replace(/[\u0000-\u001F\u007F]/g, " ")
+      .replace(/[<>]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const label = cleanedLabel || (i === 0 ? "Setup" : `Beat ${i + 1}`);
+    raw.push({
+      id: `ai-beat-${i}-${Math.round(ts * 10)}`,
+      timestampSec: ts,
+      label,
+      source: "ai"
+    });
+  }
+
+  return sanitizeBeatMarkers(raw);
+}
+
+/**
+ * Returns true if a film play patch contains tactical/play metadata fields beyond beatMarkers.
+ */
+export function hasPlayContentFieldsInPatch(patch = {}) {
+  if (!patch || typeof patch !== "object") return false;
+  return Boolean(
+    patch.label !== undefined ||
+      patch.outcome !== undefined ||
+      patch.playCall !== undefined ||
+      patch.formation !== undefined ||
+      patch.callout !== undefined ||
+      patch.description !== undefined ||
+      patch.tactical2D !== undefined ||
+      patch.matchedPlayId !== undefined ||
+      patch.tSec !== undefined ||
+      patch.playStartSec !== undefined ||
+      patch.endSec !== undefined ||
+      patch.outcomeSec !== undefined ||
+      patch.quarter !== undefined ||
+      patch.saveMode !== undefined ||
+      patch.revisionId !== undefined
+  );
+}
+
+/**
+ * Applies sanitized beatMarkers onto a keyframe without creating an empty coach revision.
+ */
+export function applyBeatMarkersToKeyframe(cur = {}, body = {}, fallbackIdx = 0) {
+  const patch = body?.patch && typeof body.patch === "object" ? body.patch : body || {};
+  const hasBeatMarkersPatch = Array.isArray(patch.beatMarkers) || Array.isArray(body?.beatMarkers);
+  const rawBeatMarkers = Array.isArray(patch.beatMarkers) ? patch.beatMarkers : body?.beatMarkers;
+  const nextBeatMarkers = hasBeatMarkersPatch
+    ? sanitizeBeatMarkers(rawBeatMarkers)
+    : Array.isArray(cur?.beatMarkers)
+    ? sanitizeBeatMarkers(cur.beatMarkers)
+    : undefined;
+  return {
+    ...cur,
+    id: cur?.id || `kf-${fallbackIdx}-${Math.round(Number(cur?.playStartSec ?? cur?.tSec ?? 0))}`,
+    ...(nextBeatMarkers !== undefined ? { beatMarkers: nextBeatMarkers } : {})
+  };
+}
+
+/**
  * Merges an upgraded AI analysis onto an existing keyframe while unconditionally protecting
  * user-created plays, coach/player revisions, and coach-verified edits.
  */
 export function mergeAiUpgradePreservingUserWork(existingKf, upgradedAi) {
   const up = upgradedAi && typeof upgradedAi === "object" ? upgradedAi : {};
+  const hasExplicitBeatMarkers = Array.isArray(existingKf?.beatMarkers);
   const hasUserWork = Boolean(
     existingKf &&
       (existingKf.origin === "user" ||
         (Array.isArray(existingKf.revisions) && existingKf.revisions.length > 0) ||
-        existingKf.coachVerified === true)
+        existingKf.coachVerified === true ||
+        hasExplicitBeatMarkers)
   );
   if (!hasUserWork) {
-    return { ...(existingKf || {}), ...up };
+    const next = { ...(existingKf || {}), ...up };
+    if (hasExplicitBeatMarkers && !Array.isArray(up.beatMarkers)) {
+      next.beatMarkers = sanitizeBeatMarkers(existingKf.beatMarkers);
+    }
+    return next;
   }
   const merged = {
     ...existingKf,
     aiOriginal: buildAiSnapshotFromPlay(up),
     hdVerified: up.hdVerified === false ? Boolean(existingKf.hdVerified) : true
   };
+  if (hasExplicitBeatMarkers) {
+    merged.beatMarkers = sanitizeBeatMarkers(existingKf.beatMarkers);
+  }
   for (const field of ["courtCalibration", "keyBeatDetections", "extractedRange", "fpsUsed", "modelUsed"]) {
     if (up[field] !== undefined) {
       merged[field] = up[field];
@@ -1085,7 +1231,8 @@ export function mergeRescanTimelinePreservingUserWork(existingKeyframes = [], fr
       k &&
         (k.origin === "user" ||
           (Array.isArray(k.revisions) && k.revisions.length > 0) ||
-          k.coachVerified === true)
+          k.coachVerified === true ||
+          Array.isArray(k.beatMarkers))
     );
 
   const protectedSlots = [];
@@ -1094,7 +1241,8 @@ export function mergeRescanTimelinePreservingUserWork(existingKeyframes = [], fr
     if (!isProtected(k)) continue;
     protectedSlots.push({
       ...k,
-      ...(Array.isArray(k.revisions) ? { revisions: k.revisions.map((r) => (r ? { ...r } : r)) } : {})
+      ...(Array.isArray(k.revisions) ? { revisions: k.revisions.map((r) => (r ? { ...r } : r)) } : {}),
+      ...(Array.isArray(k.beatMarkers) ? { beatMarkers: sanitizeBeatMarkers(k.beatMarkers) } : {})
     });
   }
 
