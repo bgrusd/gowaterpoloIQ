@@ -6053,6 +6053,28 @@ export async function detectFramePlayersAndCourt(
   } = {}
 ) {
   const key = resolveGeminiApiKey(apiKey);
+  if (resolvedMode === "guide") {
+    const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
+    if (instantGuide) {
+      return {
+        aiMode: "instant-guide-router",
+        mode: "guide",
+        reply: instantGuide.reply,
+        whiteboard: null,
+        guideAction: {
+          route: instantGuide.route,
+          targetId: instantGuide.targetId,
+          spotlightTitle: instantGuide.spotlightTitle,
+          spotlightBody: instantGuide.spotlightBody
+        },
+        followUpChips:
+          userRole === "coach"
+            ? ["How do I share a playbook?", "Show me voice AI on Board", "Where do I message my roster?"]
+            : ["Where do I start Shot-Clock Blitz?", "How do I open Team Playbooks?", "Where is 2D Film Sync?"]
+      };
+    }
+  }
+
   if (!key) {
     throw new Error("GEMINI_API_KEY is missing. Please configure Gemini API credentials.");
   }
@@ -6416,6 +6438,28 @@ export async function narratePlayBeat({
   model = DEFAULT_GEMINI_MODEL
 } = {}) {
   const key = resolveGeminiApiKey(apiKey);
+  if (resolvedMode === "guide") {
+    const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
+    if (instantGuide) {
+      return {
+        aiMode: "instant-guide-router",
+        mode: "guide",
+        reply: instantGuide.reply,
+        whiteboard: null,
+        guideAction: {
+          route: instantGuide.route,
+          targetId: instantGuide.targetId,
+          spotlightTitle: instantGuide.spotlightTitle,
+          spotlightBody: instantGuide.spotlightBody
+        },
+        followUpChips:
+          userRole === "coach"
+            ? ["How do I share a playbook?", "Show me voice AI on Board", "Where do I message my roster?"]
+            : ["Where do I start Shot-Clock Blitz?", "How do I open Team Playbooks?", "Where is 2D Film Sync?"]
+      };
+    }
+  }
+
   if (!key) {
     throw new Error("Tactical AI service key is not configured.");
   }
@@ -6684,4 +6728,541 @@ Rules:
     ...(outTime !== undefined ? { videoTimeSec: outTime } : {}),
     modelUsed: res.resolvedModel || chosenModel
   };
+}
+
+const ASSISTANT_GUIDE_TARGETS = [
+  { role: "both", route: "/(tabs)/playbook", targetId: "playbook-modes", title: "Playbook Filters", desc: "Switch between Team Playbooks, My Plays, Library, and From Film." },
+  { role: "both", route: "/(tabs)/playbook", targetId: "playbook-cards", title: "Playbook Library", desc: "Tap any play card to study or animate it." },
+  { role: "coach", route: "/(tabs)/playbook", targetId: "play-access-btn", title: "Share & Access Lock", desc: "Control which athletes can view a shared play." },
+  { role: "both", route: "/(tabs)/film", targetId: "film-upload", title: "Add Game Film", desc: "Paste a YouTube match link or upload video clips here." },
+  { role: "both", route: "/(tabs)/film", targetId: "film-playlists", title: "Playlists", desc: "Browse curated YouTube and uploaded game film folders." },
+  { role: "both", route: "/(tabs)/film", targetId: "film-filters", title: "Filter Film", desc: "Filter match clips by team, opponent, or status." },
+  { role: "both", route: "/(tabs)/film", targetId: "film-narrate", title: "AI Film Narration", desc: "Play or record voice breakdown while watching film." },
+  { role: "both", route: "/(tabs)/film", targetId: "film-ar", title: "2D Sync View", desc: "Inspect the synchronized 2D tactical pool diagram alongside video." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-whiteboard", title: "Board Format Bar", desc: "Switch Blank/formations, Half or Full court, Caps, and Clean mode." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-narrate", title: "Voice AI Play Builder", desc: "Tap the mic to speak a play into live animation or record audio." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-plays", title: "Plays Drawer", desc: "Open your last 10 drawn plays or search your Playbook." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-rail", title: "Drawing & Cap Tools", desc: "Draw O/X strokes, erase, toggle labels, or add caps & ball." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-play", title: "Animate Play", desc: "Play back all animated steps on the Coach Board." },
+  { role: "coach", route: "/(tabs)/board", targetId: "board-steps", title: "Multi-Step Beats", desc: "Scrub or add sequential beats to your play." },
+  { role: "coach", route: "/(tabs)/team", targetId: "team-roster", title: "Squad Roster & Invite", desc: "Add athletes, assign cap numbers, and share the team join code." },
+  { role: "coach", route: "/(tabs)/team", targetId: "team-squads", title: "Squad Switcher", desc: "Switch between 10U/12U/14U/Varsity teams or create a new squad." },
+  { role: "coach", route: "/(tabs)/team", targetId: "team-board-preview", title: "Squad Playbook Slider", desc: "Swipe assigned team plays and load any onto the Coach Board." },
+  { role: "coach", route: "/(tabs)/team", targetId: "team-message-roster", title: "Message Roster", desc: "Start a team-wide broadcast chat or voice memo." },
+  { role: "player", route: "/(tabs)", targetId: "train-challenge", title: "Today's Challenge", desc: "Start today's focused 5-play IQ set." },
+  { role: "player", route: "/(tabs)", targetId: "train-start", title: "Blitz & Game Modes", desc: "Launch 8-second Shot-Clock Blitz or live tactical labs." },
+  { role: "player", route: "/(tabs)", targetId: "train-worlds", title: "Six Skill Worlds", desc: "Pick Man-Up, Counter, Defense, Center, Perimeter, or Goalie drills." },
+  { role: "player", route: "/(tabs)", targetId: "train-see-all", title: "Browse All Drills", desc: "Search and open any of 250+ tactical drills." },
+  { role: "player", route: "/(tabs)/me", targetId: "me-card", title: "Athlete Profile & XP", desc: "Check your IQ level, daily streak, and division." },
+  { role: "player", route: "/(tabs)/me", targetId: "me-ranks", title: "Leaderboards", desc: "Compare your score across squad and global ranks." },
+  { role: "both", route: null, targetId: "floating-comms-btn", title: "Team Comms", desc: "Open 1-on-1 DMs, group chats, voice memos, and alerts from any screen." }
+];
+
+const VALID_GUIDE_ROUTES = new Set([
+  "/(tabs)",
+  "/(tabs)/board",
+  "/(tabs)/playbook",
+  "/(tabs)/film",
+  "/(tabs)/team",
+  "/(tabs)/me"
+]);
+
+function normalizeAssistantWhiteboard(wb, maxField = 6) {
+  if (!wb || typeof wb !== "object") return null;
+  const rawOffense = sanitizePlayerList(wb.offense, "O", 1);
+  const rawDefense = sanitizePlayerList(wb.defense, "X", 0) || [];
+  if (!rawOffense || !rawOffense.length) return null;
+
+  const offense = maxField < 6 ? capPlayerListToFormat(rawOffense, maxField) : rawOffense;
+  const defense = maxField < 6 ? capPlayerListToFormat(rawDefense, maxField) : rawDefense;
+  const allCaps = new Map([...offense, ...defense].map((p) => [p.id, p]));
+  const clampPt = (pt) => ({
+    x: Number(Math.max(10, Math.min(90, Number(pt?.x ?? 50))).toFixed(1)),
+    y: Number(Math.max(6, Math.min(56, Number(pt?.y ?? 28))).toFixed(1))
+  });
+
+  const actions = (Array.isArray(wb.actions) ? wb.actions : [])
+    .map((a, idx) => {
+      const kind = ["move", "pass", "shot"].includes(a?.kind) ? a.kind : "move";
+      const rawActorId = String(a?.actorId || offense[0].id);
+      const isGkActor = rawActorId.toUpperCase() === "GK";
+      if (maxField < 6 && !isGkActor && !allCaps.has(rawActorId)) return null;
+      const actorId = isGkActor ? "GK" : allCaps.has(rawActorId) ? rawActorId : offense[0].id;
+      const rawToId = a?.toId ? String(a.toId) : (kind === "shot" ? "GOAL" : null);
+      if (maxField < 6 && rawToId && rawToId !== "GOAL" && !allCaps.has(rawToId)) return null;
+      const toId = rawToId;
+      let pts = Array.isArray(a?.points) && a.points.length >= 2 ? a.points.map(clampPt) : null;
+      if (!pts) {
+        const fromCap = isGkActor ? { x: 50, y: 8.5 } : allCaps.get(actorId);
+        const toCap = toId && toId !== "GOAL" ? allCaps.get(toId) : null;
+        if (fromCap) {
+          pts = [
+            { x: fromCap.x, y: fromCap.y },
+            toId === "GOAL" ? { x: 50, y: 6.5 } : toCap ? { x: toCap.x, y: toCap.y } : { x: fromCap.x, y: fromCap.y }
+          ];
+        }
+      }
+      if (!pts) return null;
+      return {
+        id: `ai-wb-${Date.now()}-${idx}`,
+        beat: Math.max(1, Math.min(10, Math.round(Number(a?.beat) || 1))),
+        kind,
+        actorId,
+        toId,
+        passType: a?.passType ? String(a.passType) : (kind === "shot" ? "shot" : kind === "pass" ? "dry" : null),
+        points: pts
+      };
+    })
+    .filter(Boolean);
+
+  const rawHolder = String(wb.initialBallHolder || offense[0].id);
+  const initialBallHolder = allCaps.has(rawHolder) ? rawHolder : offense[0].id;
+  const outCategory = ["6-on-5", "5-on-6", "half-court", "transition"].includes(wb.category)
+    ? wb.category
+    : "half-court";
+  const outFormation = String(wb.formation || "4-2").includes("4-2") ? "4-2" : "3-3";
+  const shiftFormation = outCategory === "6-on-5" && outFormation !== "4-2" ? `${outFormation} 6-on-5` : outFormation;
+  const shiftedActions = applyAutoDefensiveAndGoalieShift({
+    offense,
+    defense,
+    actions,
+    initialBallHolder,
+    formation: shiftFormation
+  });
+
+  return {
+    title: sanitizeCoachingText(wb.title || "AI Coach Diagram") || "AI Coach Diagram",
+    side: wb.side === "defense" ? "defense" : "offense",
+    category: outCategory,
+    formation: outFormation,
+    shotClock: Math.max(4, Math.min(30, Math.round(Number(wb.shotClock) || 18))),
+    initialBallHolder,
+    offense,
+    defense,
+    actions: shiftedActions,
+    coachingNote: sanitizeCoachingText(wb.coachingNote || "")
+  };
+}
+
+function buildDeterministicGuideAction(text, userRole) {
+  const q = String(text || "").toLowerCase();
+  const isCoach = userRole === "coach";
+  if (/(upload|youtube|add clip|add video|add film|clip|video|film|2d sync|ar)/.test(q)) {
+    const wantsAr = /(2d|ar|sync)/.test(q);
+    return {
+      route: "/(tabs)/film",
+      targetId: wantsAr ? "film-ar" : /(filter|search)/.test(q) ? "film-filters" : /(playlist)/.test(q) ? "film-playlists" : "film-upload",
+      spotlightTitle: wantsAr ? "2D Sync Overlay" : "Add Game Film",
+      spotlightBody: wantsAr ? "Toggle the live 2D court overlay over match video here." : "Tap here to paste a YouTube URL or upload match video.",
+      reply: wantsAr
+        ? "Opening the Film tab. Open any clip and tap 2D Sync in the viewer to compare the video against the live pool diagram."
+        : "Taking you to Film. Tap Add / Upload at the top right to paste a YouTube game link or upload a clip."
+    };
+  }
+  if (/(share|playbook|library|my plays|assign|lock|access)/.test(q)) {
+    const wantsLock = isCoach && /(lock|access|remove|hide|private)/.test(q);
+    return {
+      route: "/(tabs)/playbook",
+      targetId: wantsLock ? "play-access-btn" : "playbook-modes",
+      spotlightTitle: wantsLock ? "Player Access Lock" : "Playbook Scopes",
+      spotlightBody: wantsLock ? "Tap this shield/lock button inside a play to show or restrict player access." : "Filter between Team Playbooks, My Plays, Library, and From Film here.",
+      reply: wantsLock
+        ? "Opening Playbook. Open any play card and tap the access shield icon to grant or restrict player visibility."
+        : "Taking you to Playbook. Use the top filter chips to switch between Team Playbooks, My Plays, Library, and From Film."
+    };
+  }
+  if (/(voice|mic|dictate|draw|whiteboard|board|half court|full court|plays drawer|step)/.test(q)) {
+    if (!isCoach) {
+      return {
+        route: "/(tabs)/playbook",
+        targetId: "playbook-cards",
+        spotlightTitle: "Interactive Play Study",
+        spotlightBody: "Coach Board authoring is in Coach mode. Tap your profile avatar to switch roles or study plays here.",
+        reply: "Drawing on the full Coach Board is available when your profile is in Coach mode. You can ask me in Coach Mode to sketch plays right here, or switch role in your Profile."
+      };
+    }
+    const targetId = /(voice|mic|dictate)/.test(q)
+      ? "board-narrate"
+      : /(recent|last 10|saved|search)/.test(q)
+      ? "board-plays"
+      : /(half|full|caps|clean|format)/.test(q)
+      ? "board-whiteboard"
+      : /(step|beat|timeline)/.test(q)
+      ? "board-steps"
+      : "board-rail";
+    const meta = ASSISTANT_GUIDE_TARGETS.find((t) => t.targetId === targetId) || ASSISTANT_GUIDE_TARGETS[8];
+    return {
+      route: "/(tabs)/board",
+      targetId: meta.targetId,
+      spotlightTitle: meta.title,
+      spotlightBody: meta.desc,
+      reply: `Opening Coach Board and highlighting ${meta.title}: ${meta.desc}`
+    };
+  }
+  if (/(roster|squad|player|invite|code|team|message all|broadcast)/.test(q)) {
+    if (isCoach) {
+      const targetId = /(message|broadcast|chat)/.test(q) ? "team-message-roster" : /(squad|12u|14u|create)/.test(q) ? "team-squads" : "team-roster";
+      const meta = ASSISTANT_GUIDE_TARGETS.find((t) => t.targetId === targetId) || ASSISTANT_GUIDE_TARGETS[14];
+      return {
+        route: "/(tabs)/team",
+        targetId: meta.targetId,
+        spotlightTitle: meta.title,
+        spotlightBody: meta.desc,
+        reply: `Opening Team Hub and highlighting ${meta.title}. ${meta.desc}`
+      };
+    }
+    return {
+      route: null,
+      targetId: "floating-comms-btn",
+      spotlightTitle: "Team Comms",
+      spotlightBody: "Tap here to message your coach, teammates, or check team updates.",
+      reply: "Tap the highlighted Team Comms button to message your squad or coach from any screen."
+    };
+  }
+  if (/(message|chat|comms|alert|notification|dm)/.test(q)) {
+    return {
+      route: null,
+      targetId: "floating-comms-btn",
+      spotlightTitle: "Team Comms",
+      spotlightBody: "Open 1-on-1 chats, group threads, voice memos, and alerts here.",
+      reply: "Highlighting the floating Team Comms button. Tap it anytime to open chats, share plays or film clips, or send a voice memo."
+    };
+  }
+  if (/(blitz|train|drill|challenge|game|read|world)/.test(q)) {
+    if (!isCoach) {
+      const targetId = /(world|man-up|counter|goalie|center)/.test(q) ? "train-worlds" : /(all|browse|search)/.test(q) ? "train-see-all" : "train-start";
+      const meta = ASSISTANT_GUIDE_TARGETS.find((t) => t.targetId === targetId) || ASSISTANT_GUIDE_TARGETS[18];
+      return {
+        route: "/(tabs)",
+        targetId: meta.targetId,
+        spotlightTitle: meta.title,
+        spotlightBody: meta.desc,
+        reply: `Taking you to Train and highlighting ${meta.title}. ${meta.desc}`
+      };
+    }
+    return {
+      route: "/(tabs)/playbook",
+      targetId: "playbook-modes",
+      spotlightTitle: "Playbook Learn & Plays",
+      spotlightBody: "Switch to Player mode in your Avatar profile to play Blitz IQ drills, or study here in Playbook.",
+      reply: "You are currently in Coach mode. Tap Playbook to review sets or open your Profile avatar to switch into Player Train & Blitz mode."
+    };
+  }
+  if (/(rank|medal|trophy|xp|streak|profile|leaderboard)/.test(q)) {
+    if (!isCoach) {
+      return {
+        route: "/(tabs)/me",
+        targetId: /(rank|leaderboard)/.test(q) ? "me-ranks" : "me-card",
+        spotlightTitle: /(rank|leaderboard)/.test(q) ? "Team & Global Ranks" : "XP & Daily Streak",
+        spotlightBody: "Track your progression, XP rank, and medals right here.",
+        reply: "Taking you to your Me tab to check your XP rank, streak, and leaderboards."
+      };
+    }
+  }
+  return null;
+}
+
+function buildDeterministicCoachFallback(message, currentPlay, maxField = 6) {
+  const q = String(message || "").toLowerCase();
+  const basePlay = currentPlay && Array.isArray(currentPlay.offense) && currentPlay.offense.length ? currentPlay : null;
+
+  if (basePlay && /(explain|why|should|wrong|what|who|role|read)/.test(q)) {
+    const title = basePlay.title || "this play";
+    return {
+      mode: "coach",
+      reply: `In ${title} (${basePlay.formation || "half-court"}), keep weak-side spacing above the 5M line so help defenders cannot stunt inside early. Attack the side where X help is late—if the post defender drops toward center, snap the skip pass cleanly to the far wing or weak-side post for a quick catch-and-shoot finish.`,
+      whiteboard: null,
+      guideAction: null,
+      followUpChips: ["Draw a skip option", "Show defense drop counter", "Load on Board"]
+    };
+  }
+
+  const isCounter = /(counter|transition|fast break|full)/.test(q);
+  const offenseBase = [
+    { id: "O1", num: "1", x: 14, y: 15 },
+    { id: "O2", num: "2", x: 38, y: 16 },
+    { id: "O3", num: "3", x: 62, y: 16 },
+    { id: "O4", num: "4", x: 33, y: 36 },
+    { id: "O5", num: "5", x: 67, y: 36 },
+    { id: "O6", num: "6", x: 86, y: 15 }
+  ];
+  const defenseBase = [
+    { id: "X1", num: "X1", x: 22, y: 19 },
+    { id: "X2", num: "X2", x: 45, y: 19 },
+    { id: "X3", num: "X3", x: 56, y: 20 },
+    { id: "X4", num: "X4", x: 37, y: 30 },
+    { id: "X5", num: "X5", x: 63, y: 30 }
+  ];
+  const wb = normalizeAssistantWhiteboard(
+    isCounter
+      ? {
+          title: "3v2 Counter Skip Finish",
+          side: "offense",
+          category: "transition",
+          formation: "3-3",
+          initialBallHolder: "O4",
+          offense: offenseBase,
+          defense: defenseBase,
+          actions: [
+            { beat: 1, kind: "move", actorId: "O1", points: [{ x: 14, y: 15 }, { x: 16, y: 13 }] },
+            { beat: 1, kind: "move", actorId: "O6", points: [{ x: 86, y: 15 }, { x: 84, y: 13 }] },
+            { beat: 2, kind: "pass", actorId: "O4", toId: "O5", passType: "dry", points: [{ x: 33, y: 36 }, { x: 67, y: 36 }] },
+            { beat: 3, kind: "pass", actorId: "O5", toId: "O1", passType: "skip", points: [{ x: 67, y: 36 }, { x: 16, y: 13 }] },
+            { beat: 4, kind: "shot", actorId: "O1", toId: "GOAL", passType: "shot", points: [{ x: 16, y: 13 }, { x: 46, y: 6.5 }] }
+          ],
+          coachingNote: "Commit the top defender to ball side first, then hit the weak-side wing skip before help recovers."
+        }
+      : {
+          title: "4-2 Skip to Weak Post",
+          side: "offense",
+          category: "6-on-5",
+          formation: "4-2",
+          initialBallHolder: "O4",
+          offense: offenseBase,
+          defense: defenseBase,
+          actions: [
+            { beat: 1, kind: "pass", actorId: "O4", toId: "O5", passType: "dry", points: [{ x: 33, y: 36 }, { x: 67, y: 36 }] },
+            { beat: 2, kind: "pass", actorId: "O5", toId: "O6", passType: "dry", points: [{ x: 67, y: 36 }, { x: 86, y: 15 }] },
+            { beat: 3, kind: "pass", actorId: "O6", toId: "O2", passType: "skip", points: [{ x: 86, y: 15 }, { x: 38, y: 16 }] },
+            { beat: 4, kind: "shot", actorId: "O2", toId: "GOAL", passType: "shot", points: [{ x: 38, y: 16 }, { x: 45, y: 6.5 }] }
+          ],
+          coachingNote: "Swing the ball across the 5M top to force the bottom-left defender to shift before skipping across to #2 on the weak post."
+        },
+    maxField
+  );
+
+  return {
+    mode: "coach",
+    reply: isCounter
+      ? "Draw the help defender with a sharp lateral exchange above 5M, then hit the weak-side wing in stride for a quick far-side release before the goalie slides across."
+      : "Attack the weak post by swinging #4 to #5 to pull the bottom box defender across. Once X5 commits to #6 on the right wing, #6 skips back across the cage mouth to #2 for the quick one-timer.",
+    whiteboard: wb,
+    guideAction: null,
+    followUpChips: ["Where should X2 shift?", "What if X1 fronts the wing?", "Explain step by step"]
+  };
+}
+
+/**
+ * Unified AI Assistant combining Coach Mode (tactical Q&A + live whiteboard diagramming)
+ * and Guide Mode (natural-language app navigation + live button spotlighting).
+ */
+export async function runAiAssistantWithGemini({
+  apiKey,
+  model,
+  projectId,
+  mode = "auto",
+  message,
+  history = [],
+  appContext = {},
+  tacticalContext = null
+}) {
+  const cleanMsg = sanitizeCoachingText(message || "");
+  if (!cleanMsg) {
+    throw new Error("Ask a question or give a command first.");
+  }
+
+  const resolvedMode = mode === "coach" || mode === "guide" ? mode : "auto";
+  const userRole = appContext?.role === "coach" ? "coach" : "player";
+  const screenName = String(appContext?.screen || (userRole === "coach" ? "board" : "train"));
+  const currentPlay = appContext?.currentPlay && typeof appContext.currentPlay === "object" ? appContext.currentPlay : null;
+  const maxField = getMaxFieldCapsForContext(tacticalContext, currentPlay);
+  const tacticalBlock = formatBlockPrefix(tacticalContext, currentPlay);
+
+  const visibleTargets = ASSISTANT_GUIDE_TARGETS.filter(
+    (t) => t.role === "both" || t.role === userRole
+  );
+
+  const key = resolveGeminiApiKey(apiKey);
+  if (resolvedMode === "guide") {
+    const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
+    if (instantGuide) {
+      return {
+        aiMode: "instant-guide-router",
+        mode: "guide",
+        reply: instantGuide.reply,
+        whiteboard: null,
+        guideAction: {
+          route: instantGuide.route,
+          targetId: instantGuide.targetId,
+          spotlightTitle: instantGuide.spotlightTitle,
+          spotlightBody: instantGuide.spotlightBody
+        },
+        followUpChips:
+          userRole === "coach"
+            ? ["How do I share a playbook?", "Show me voice AI on Board", "Where do I message my roster?"]
+            : ["Where do I start Shot-Clock Blitz?", "How do I open Team Playbooks?", "Where is 2D Film Sync?"]
+      };
+    }
+  }
+
+  if (!key) {
+    if (resolvedMode === "guide") {
+      const g = buildDeterministicGuideAction(cleanMsg, userRole);
+      return {
+        aiMode: "deterministic-fallback",
+        mode: "guide",
+        reply: g?.reply || "Tell me which feature you're looking for (Playbook sharing, Film upload, Coach Board voice builder, or Team Comms) and I'll take you right to it.",
+        whiteboard: null,
+        guideAction: g ? { route: g.route, targetId: g.targetId, spotlightTitle: g.spotlightTitle, spotlightBody: g.spotlightBody } : null,
+        followUpChips: ["Where do I add game film?", "How do I share a playbook?", "Open Team Comms"]
+      };
+    }
+    return {
+      aiMode: "deterministic-fallback",
+      ...buildDeterministicCoachFallback(cleanMsg, currentPlay, maxField)
+    };
+  }
+
+  const playContextBlock = currentPlay
+    ? `CURRENTLY VIEWED PLAY (${currentPlay.title || "Untitled"}, formation: ${currentPlay.formation || "unknown"}):\n${JSON.stringify({
+        title: currentPlay.title,
+        formation: currentPlay.formation,
+        side: currentPlay.side,
+        category: currentPlay.category,
+        offense: Array.isArray(currentPlay.offense) ? currentPlay.offense.slice(0, 8) : [],
+        defense: Array.isArray(currentPlay.defense) ? currentPlay.defense.slice(0, 8) : [],
+        actions: Array.isArray(currentPlay.actions) ? currentPlay.actions.slice(0, 18) : [],
+        coachingNote: currentPlay.coachingNote || ""
+      })}`
+    : "No specific play is currently open.";
+
+  const filmContextBlock = appContext?.currentFilm?.title
+    ? `CURRENTLY VIEWED FILM: "${appContext.currentFilm.title}" @ ${Math.round(Number(appContext.currentFilm.timestampSec || 0))}s`
+    : "";
+
+  const historyText = (Array.isArray(history) ? history.slice(-6) : [])
+    .map((h) => `${h?.role === "assistant" ? "Assistant" : "User"}: ${String(h?.text || "").slice(0, 260)}`)
+    .join("\n");
+
+  const modeDirective =
+    resolvedMode === "coach"
+      ? "The user selected COACH MODE. Answer tactically like an elite water polo coach. Include a live `whiteboard` diagram whenever illustrating a play, counter, tweak, spacing fix, or whenever the user asks you to show/draw a play or scenario (`whiteboard: null` ONLY if a brief verbal answer with no diagram clearly fits better)."
+      : resolvedMode === "guide"
+      ? "The user selected GUIDE MODE. Help them navigate the GoWaterPoloIQ app and highlight the exact UI button/region to tap using ONLY routes and targetIds from ALLOWED GUIDE TARGETS below (`guideAction`). Keep `whiteboard: null`."
+      : "Choose `mode`: use `guide` if the user is asking where to find something or how to use an app feature; otherwise use `coach`.";
+
+  const prompt = `
+${tacticalBlock}You are the built-in GoWaterPoloIQ AI Assistant serving BOTH Coaches and Players inside a live floating assistant panel.
+ACTIVE USER ROLE: ${userRole}
+ACTIVE SCREEN: ${screenName}
+${playContextBlock}
+${filmContextBlock}
+${historyText ? `\nRECENT CHAT:\n${historyText}` : ""}
+
+USER MESSAGE: "${cleanMsg}"
+
+MODE RULE:
+${modeDirective}
+
+ALLOWED GUIDE TARGETS (ONLY use exact route and targetId from this list when returning guideAction):
+${visibleTargets.map((t) => `- route: ${t.route || "null (current screen)"}, targetId: "${t.targetId}", title: "${t.title}" (${t.desc})`).join("\n")}
+
+WHITEBOARD COORDINATES (when including "whiteboard", use up to ${maxField} field players O1..O${maxField} and X1..X${maxField}):
+- x: 12..88, y: 12..54 (2M is y=12, 5M is y=30, 6M is y=36, Goal is x=50, y=6.5).
+- Include 2 to 5 clean beats in "actions" with "kind": "move" | "pass" | "shot", and "passType": "dry" | "wet" | "skip" | "lob" | "shot".
+
+Return STRICT JSON (no markdown, no emojis, NEVER say "cage" — say "goal"):
+{
+  "mode": "coach" | "guide",
+  "reply": "Clear, helpful 2-4 sentence answer or coaching explanation.",
+  "followUpChips": ["2-3 concise follow-up prompts (< 36 chars each)"],
+  "whiteboard": null | {
+    "title": "Play diagram title",
+    "side": "offense" | "defense",
+    "category": "6-on-5" | "5-on-6" | "half-court" | "transition",
+    "formation": "4-2" | "3-3",
+    "initialBallHolder": "O1",
+    "offense": [{ "id": "O1", "num": "1", "x": 14, "y": 15 }],
+    "defense": [{ "id": "X1", "num": "X1", "x": 22, "y": 19 }],
+    "actions": [{ "beat": 1, "kind": "pass", "actorId": "O1", "toId": "O6", "passType": "dry", "points": [{ "x": 14, "y": 15 }, { "x": 86, "y": 15 }] }],
+    "coachingNote": "1 short key coaching cue."
+  },
+  "guideAction": null | {
+    "route": "/(tabs)" | "/(tabs)/board" | "/(tabs)/playbook" | "/(tabs)/film" | "/(tabs)/team" | "/(tabs)/me" | null,
+    "targetId": "exact targetId from ALLOWED GUIDE TARGETS",
+    "spotlightTitle": "2-4 word callout title",
+    "spotlightBody": "1 short sentence explaining what to tap next."
+  }
+}
+`.trim();
+
+  try {
+    const targetModel = resolvedMode === "guide" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
+    const { data } = await callGeminiGenerateContent({
+      apiKey: key,
+      model: targetModel,
+      tier: "LITE_WORKHORSE",
+      projectId,
+      timeoutMs: 8500,
+      payload: {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.35, maxOutputTokens: 2048 }
+      }
+    });
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const parsed = safeParseJson(raw);
+    if (!parsed || !parsed.reply) {
+      throw new Error("Assistant returned incomplete JSON.");
+    }
+
+    const outMode = parsed.mode === "guide" || parsed.mode === "coach" ? parsed.mode : (resolvedMode === "guide" ? "guide" : "coach");
+    const whiteboard = outMode === "coach" ? normalizeAssistantWhiteboard(parsed.whiteboard, maxField) : null;
+
+    let guideAction = null;
+    if (outMode === "guide" && parsed.guideAction && typeof parsed.guideAction === "object") {
+      const candTarget = String(parsed.guideAction.targetId || "").trim();
+      const validMeta = visibleTargets.find((t) => t.targetId === candTarget);
+      const rawRoute = parsed.guideAction.route ? String(parsed.guideAction.route).trim() : null;
+      const safeRoute = rawRoute && VALID_GUIDE_ROUTES.has(rawRoute) ? rawRoute : (validMeta?.route || null);
+      if (validMeta || safeRoute) {
+        guideAction = {
+          route: safeRoute,
+          targetId: validMeta ? validMeta.targetId : null,
+          spotlightTitle: sanitizeCoachingText(parsed.guideAction.spotlightTitle || validMeta?.title || "Here it is"),
+          spotlightBody: sanitizeCoachingText(parsed.guideAction.spotlightBody || validMeta?.desc || "")
+        };
+      }
+    }
+
+    if (outMode === "guide" && !guideAction) {
+      const g = buildDeterministicGuideAction(cleanMsg, userRole);
+      if (g) {
+        guideAction = {
+          route: g.route,
+          targetId: g.targetId,
+          spotlightTitle: g.spotlightTitle,
+          spotlightBody: g.spotlightBody
+        };
+      }
+    }
+
+    const followUpChips = Array.isArray(parsed.followUpChips)
+      ? parsed.followUpChips.map((c) => sanitizeCoachingText(c)).filter(Boolean).slice(0, 3)
+      : [];
+
+    return {
+      aiMode: "live-gemini",
+      mode: outMode,
+      reply: sanitizeCoachingText(parsed.reply),
+      whiteboard,
+      guideAction,
+      followUpChips
+    };
+  } catch {
+    if (resolvedMode === "guide") {
+      const g = buildDeterministicGuideAction(cleanMsg, userRole);
+      return {
+        aiMode: "fallback-error",
+        mode: "guide",
+        reply: g?.reply || "Tell me which screen or tool you want—Playbook sharing, Film upload, Coach Board voice notes, or Team Comms—and I'll highlight it for you.",
+        whiteboard: null,
+        guideAction: g ? { route: g.route, targetId: g.targetId, spotlightTitle: g.spotlightTitle, spotlightBody: g.spotlightBody } : null,
+        followUpChips: ["Where do I add game film?", "How do I share a playbook?", "Open Team Comms"]
+      };
+    }
+    return {
+      aiMode: "fallback-error",
+      ...buildDeterministicCoachFallback(cleanMsg, currentPlay, maxField)
+    };
+  }
 }

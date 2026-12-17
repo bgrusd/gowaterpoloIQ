@@ -145,6 +145,7 @@ import {
   sliceCoachPlayToDrillsWithGemini,
   detectFramePlayersAndCourt,
   narratePlayBeat,
+  runAiAssistantWithGemini,
   uploadR2StreamToGeminiFiles
 } from "../server/services/geminiVideoService.js";
 import {
@@ -5538,6 +5539,26 @@ export default {
       await saveTimelineByVideo(env, fbCfg, kv, tl);
       const hydratedPatch = await hydrateClipAndKeyframesWithVoiceNotes(env, fbCfg, kv, next, tl.keyframes, signingSecret);
       return jsonRes({ ok: true, keyframeIdx: nextIdx, play: hydratedPatch.play, keyframes: hydratedPatch.keyframes });
+    }
+
+    if (p === "/api/ai/assistant" && request.method === "POST") {
+      const body = await readJson(request);
+      try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
+        const result = await runAiAssistantWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          mode: body.mode || "auto",
+          message: body.message || "",
+          history: Array.isArray(body.history) ? body.history : [],
+          appContext: body.appContext && typeof body.appContext === "object" ? body.appContext : {},
+          tacticalContext
+        });
+        return jsonRes(result);
+      } catch (err) {
+        return jsonRes({ error: err.message || "AI Assistant could not respond right now." }, 400);
+      }
     }
 
     if (p === "/api/ai/youtube-to-drills" && request.method === "POST") {
