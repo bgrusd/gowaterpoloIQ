@@ -128,6 +128,7 @@ import {
   firebaseSignUp,
   fsDeleteDoc,
   getUserFromFirestore,
+  listPlaybookPlaysFromFirestore,
   upsertUserInFirestore
 } from "../server/services/firebaseService.js";
 
@@ -1764,6 +1765,22 @@ export default {
         if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
           return jsonRes({ error: "Access denied for this voice note." }, 403);
         }
+      } else if (note.targetType === "play" && !actor.isAdmin && note.authorUid !== actor.uid) {
+        const [fsPlays, kvPlays] = await Promise.all([
+          listPlaybookPlaysFromFirestore(fbCfg),
+          kvGet(env, "playbookCustomPlays", () => [])
+        ]);
+        const customSource = Array.isArray(fsPlays) && fsPlays.length
+          ? fsPlays
+          : (Array.isArray(kvPlays) ? kvPlays.filter(x => x && (x.isCoachCustom || x.isStandard === false)) : []);
+        const customPlay = customSource.find(pl => pl && pl.id === note.targetId);
+        if (customPlay) {
+          const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
+          const canSeePlay = (pb?.plays || []).some(pl => pl && pl.id === note.targetId);
+          if (!canSeePlay) {
+            return jsonRes({ error: "Access denied for this voice note." }, 403);
+          }
+        }
       }
       return serveVoiceNoteAudio(noteId, note);
     }
@@ -2170,9 +2187,55 @@ export default {
       }
 
       if (request.method === "DELETE") {
+        const removedPlayer = (team.players || []).find(x => x.id === playerId);
         team.players = (team.players || []).filter(x => x.id !== playerId);
+        const removedUid = String(removedPlayer?.uid || "").trim();
+        const stillCoach =
+          Boolean(removedUid) &&
+          (team.coachUid === removedUid ||
+            (Array.isArray(team.assistantCoachUids) && team.assistantCoachUids.includes(removedUid)));
+        if (removedUid && !stillCoach && Array.isArray(team.memberUids)) {
+          team.memberUids = team.memberUids.filter(u => u !== removedUid);
+        }
         await persistTeamUpdate(env, fbCfg, kv, team, teams);
-        return jsonRes({ ok: true, team });
+
+        if (removedUid && !stillCoach) {
+          const [fsRemovedUser, kvRemovedUser] = await Promise.all([
+            getUserFromFirestore(removedUid, fbCfg),
+            kv.kvGetOptional(env, `user:${removedUid}`)
+          ]);
+          const targetUser = fsRemovedUser || kvRemovedUser;
+          if (targetUser) {
+            const nextTeamIds = Array.isArray(targetUser.teamIds)
+              ? targetUser.teamIds.filter(tid => tid && tid !== teamId)
+              : [];
+            const nextActiveTeamId = targetUser.activeTeamId === teamId ? (nextTeamIds[0] || null) : targetUser.activeTeamId;
+            const nextLegacyTeamId = targetUser.teamId === teamId ? (nextTeamIds[0] || null) : targetUser.teamId;
+            const userPatch = {
+              teamIds: nextTeamIds,
+              activeTeamId: nextActiveTeamId ?? null,
+              teamId: nextLegacyTeamId ?? null
+            };
+            const upsertRes = await upsertUserInFirestore(
+              removedUid,
+              userPatch,
+              fbCfg,
+              "",
+              { mergeFields: ["teamIds", "activeTeamId", "teamId"] }
+            );
+            if (!upsertRes?.synced) {
+              await kvPut(env, `user:${removedUid}`, {
+                ...targetUser,
+                ...userPatch,
+                uid: removedUid,
+                updatedAt: Date.now()
+              });
+            }
+          }
+          invalidateCache(`user:${removedUid}`);
+        }
+        invalidateCache("playbook:");
+        return jsonRes({ ok: true, team, removedUid: removedUid || null });
       }
     }
 
@@ -2426,6 +2489,22 @@ export default {
         ]);
         if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
           return jsonRes({ error: "Access denied for this voice note." }, 403);
+        }
+      } else if (note.targetType === "play" && !actor.isAdmin && note.authorUid !== actor.uid) {
+        const [fsPlays, kvPlays] = await Promise.all([
+          listPlaybookPlaysFromFirestore(fbCfg),
+          kvGet(env, "playbookCustomPlays", () => [])
+        ]);
+        const customSource = Array.isArray(fsPlays) && fsPlays.length
+          ? fsPlays
+          : (Array.isArray(kvPlays) ? kvPlays.filter(x => x && (x.isCoachCustom || x.isStandard === false)) : []);
+        const customPlay = customSource.find(pl => pl && pl.id === note.targetId);
+        if (customPlay) {
+          const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
+          const canSeePlay = (pb?.plays || []).some(pl => pl && pl.id === note.targetId);
+          if (!canSeePlay) {
+            return jsonRes({ error: "Access denied for this voice note." }, 403);
+          }
         }
       }
       const audioUrl = await buildSignedVoiceAudioUrl(note.id, 21600, signingSecret);
