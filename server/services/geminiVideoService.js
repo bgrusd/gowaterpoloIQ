@@ -3481,21 +3481,20 @@ function computePolylineMetrics(pts = []) {
 
 function inferSketchShapeHint(pts, metrics = computePolylineMetrics(pts)) {
   if (pts.length <= 1) return "dot";
-  const { bboxW, bboxH, diag, totalLen, straightDist, startPt, endPt, maxPerpDist } = metrics;
+  const { minX, maxX, minY, maxY, bboxW, bboxH, diag, totalLen, straightDist, startPt, maxPerpDist } = metrics;
 
   if (diag < 2.2 && totalLen < 4.5) return "dot";
 
-  // Closed loop / oval detection for hand-drawn offensive "O" markers
+  // Permissive thumb-friendly closed loop / C-loop oval detection for hand-drawn offensive "O" markers
   const maxDim = Math.max(bboxW, bboxH);
   const minDim = Math.min(bboxW, bboxH);
   if (
-    pts.length >= 5 &&
-    diag >= 2.0 &&
+    pts.length >= 4 &&
+    diag >= 1.8 &&
     maxDim <= 20 &&
-    minDim >= 1.2 &&
-    minDim / Math.max(maxDim, 0.001) >= 0.35 &&
-    straightDist <= Math.max(3.0, diag * 0.45) &&
-    totalLen >= diag * 1.65
+    minDim >= 1.1 &&
+    minDim / Math.max(maxDim, 0.001) >= 0.34 &&
+    totalLen >= 4.2
   ) {
     // Reject straight out-and-back lines by verifying points curve onto both sides of the diameter
     let farPt = startPt;
@@ -3504,7 +3503,9 @@ function inferSketchShapeHint(pts, metrics = computePolylineMetrics(pts)) {
       const d = Math.hypot(p.x - startPt.x, p.y - startPt.y);
       if (d > farDist) { farDist = d; farPt = p; }
     }
-    if (farDist >= diag * 0.45) {
+    let twoSided = false;
+    let spanPerp = 0;
+    if (farDist >= Math.max(1.0, diag * 0.35)) {
       const ax = farPt.x - startPt.x;
       const ay = farPt.y - startPt.y;
       let maxPos = 0, minNeg = 0;
@@ -3513,9 +3514,30 @@ function inferSketchShapeHint(pts, metrics = computePolylineMetrics(pts)) {
         if (signedPerp > maxPos) maxPos = signedPerp;
         if (signedPerp < minNeg) minNeg = signedPerp;
       }
-      if (maxPos >= farDist * 0.18 && Math.abs(minNeg) >= farDist * 0.18) {
-        return "circle-o";
-      }
+      spanPerp = maxPos + Math.abs(minNeg);
+      twoSided = maxPos >= farDist * 0.14 && Math.abs(minNeg) >= farDist * 0.14;
+    }
+
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    let totalSweepRad = 0;
+    let prevAngle = Math.atan2(pts[0].y - cy, pts[0].x - cx);
+    for (let i = 1; i < pts.length; i++) {
+      const ang = Math.atan2(pts[i].y - cy, pts[i].x - cx);
+      let delta = ang - prevAngle;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      totalSweepRad += delta;
+      prevAngle = ang;
+    }
+    const sweptLoop = Math.abs(totalSweepRad) >= Math.PI * 1.10;
+    const closedEnough =
+      straightDist <= Math.max(4.5, 0.68 * totalLen) &&
+      totalLen >= 1.50 * Math.max(straightDist, 0.01);
+    const hasLoopThickness = twoSided || spanPerp >= farDist * 0.28;
+
+    if (hasLoopThickness && (closedEnough || sweptLoop)) {
+      return "circle-o";
     }
   }
 
