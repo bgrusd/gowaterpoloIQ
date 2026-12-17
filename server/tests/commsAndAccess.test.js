@@ -844,3 +844,175 @@ test("Co-coach add/remove and dual-team athlete (Club vs High School) siloing ac
   const rmCoData = await rmCoRes.json();
   assert.deepEqual(rmCoData.team.assistantCoachUids, []);
 });
+
+test("Firestore-only Comms in production: inbox, threads, messages, and notifications execute zero KV ops when Firestore is active", async () => {
+  invalidateCache();
+  const kvOps = [];
+  const fsDocs = new Map();
+
+  const spyAppStore = {
+    async get(key) {
+      kvOps.push({ op: "get", key });
+      return null;
+    },
+    async put(key) {
+      kvOps.push({ op: "put", key });
+    },
+    async delete(key) {
+      kvOps.push({ op: "delete", key });
+    },
+    async list(opts = {}) {
+      kvOps.push({ op: "list", prefix: opts.prefix || "" });
+      return { keys: [] };
+    }
+  };
+
+  const toFsVal = (v) => {
+    if (v === null || v === undefined) return { nullValue: null };
+    if (typeof v === "boolean") return { booleanValue: v };
+    if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+    if (typeof v === "string") return { stringValue: v };
+    if (Array.isArray(v)) return { arrayValue: { values: v.map(toFsVal) } };
+    if (typeof v === "object") {
+      const fields = {};
+      for (const [k, val] of Object.entries(v)) {
+        if (val !== undefined) fields[k] = toFsVal(val);
+      }
+      return { mapValue: { fields } };
+    }
+    return { stringValue: String(v) };
+  };
+  const toFsDoc = (name, obj) => ({ name: `projects/gwp-iq/databases/(default)/documents/${name}`, fields: toFsVal(obj).mapValue.fields });
+
+  const seedTeam = {
+    id: "team-fs-comms",
+    name: "Firestore Comms Squad",
+    coachUid: "uid-fs-coach",
+    memberUids: ["uid-fs-coach", "uid-fs-player"],
+    players: [
+      { id: "p1", uid: "uid-fs-player", name: "Jordan Lee", capNum: "6", position: "Center" }
+    ]
+  };
+  fsDocs.set("users/uid-fs-coach", { uid: "uid-fs-coach", email: "fscoach@club.org", role: "coach", name: "Coach Kim" });
+  fsDocs.set("users/uid-fs-player", { uid: "uid-fs-player", email: "fsplayer@club.org", role: "player", name: "Jordan Lee", teamIds: ["team-fs-comms"], activeTeamId: "team-fs-comms" });
+  fsDocs.set("teams/team-fs-comms", seedTeam);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes("firestore.googleapis.com")) return origFetch(url, init);
+    const method = (init.method || "GET").toUpperCase();
+    if (u.includes(":runQuery")) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (u.includes(":commit")) {
+      return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+    }
+    const pathPart = u.split("/documents/")[1]?.split("?")[0] || "";
+    if (method === "GET") {
+      if (fsDocs.has(pathPart)) {
+        return new Response(JSON.stringify(toFsDoc(pathPart, fsDocs.get(pathPart))), { status: 200 });
+      }
+      const prefix = pathPart.endsWith("/") ? pathPart : `${pathPart}/`;
+      const depth = prefix.split("/").length;
+      const matching = [];
+      for (const [k, v] of fsDocs.entries()) {
+        if (k.startsWith(prefix) && k.split("/").length === depth) {
+          matching.push(toFsDoc(k, v));
+        }
+      }
+      return new Response(JSON.stringify({ documents: matching }), { status: 200 });
+    }
+    if (method === "PATCH") {
+      const parsed = JSON.parse(init.body || "{}");
+      const fromFs = (fv) => {
+        if (!fv || typeof fv !== "object") return null;
+        if ("stringValue" in fv) return fv.stringValue;
+        if ("integerValue" in fv) return Number(fv.integerValue);
+        if ("doubleValue" in fv) return Number(fv.doubleValue);
+        if ("booleanValue" in fv) return fv.booleanValue;
+        if ("nullValue" in fv) return null;
+        if ("arrayValue" in fv) return (fv.arrayValue.values || []).map(fromFs);
+        if ("mapValue" in fv) {
+          const out = {};
+          for (const [k, v] of Object.entries(fv.mapValue.fields || {})) out[k] = fromFs(v);
+          return out;
+        }
+        return null;
+      };
+      const obj = {};
+      for (const [k, v] of Object.entries(parsed.fields || {})) obj[k] = fromFs(v);
+      fsDocs.set(pathPart, obj);
+      return new Response(JSON.stringify(toFsDoc(pathPart, obj)), { status: 200 });
+    }
+    if (method === "DELETE") {
+      fsDocs.delete(pathPart);
+      return new Response("{}", { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    const env = {
+      APP_ACCESS_KEY: "test-access-key",
+      SESSION_SIGNING_SECRET: "fs-comms-secret",
+      FIREBASE_PROJECT_ID: "gwp-iq",
+      FIREBASE_API_KEY: "mock-firebase-api-key",
+      APP_STORE: spyAppStore
+    };
+    const coachToken = await signBearerToken({
+      email: "fscoach@club.org",
+      uid: "uid-fs-coach",
+      role: "coach",
+      secret: env.SESSION_SIGNING_SECRET
+    });
+
+    const threadRes = await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+        body: JSON.stringify({ teamId: "team-fs-comms", kind: "broadcast", text: "Firestore only broadcast" })
+      }),
+      env
+    );
+    assert.equal(threadRes.status, 201);
+    const { thread } = await threadRes.json();
+
+    const msgRes = await workerApp.fetch(
+      new Request(`https://iq.gowaterpolo.com/api/messages/threads/${encodeURIComponent(thread.id)}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+        body: JSON.stringify({ text: "Follow-up from Firestore" })
+      }),
+      env
+    );
+    assert.equal(msgRes.status, 201);
+
+    const inboxRes = await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/messages/inbox", {
+        headers: { Authorization: `Bearer ${coachToken}` }
+      }),
+      env
+    );
+    assert.equal(inboxRes.status, 200);
+
+    const notifRes = await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/notifications", {
+        headers: { Authorization: `Bearer ${coachToken}` }
+      }),
+      env
+    );
+    assert.equal(notifRes.status, 200);
+
+    const commsOrListOps = kvOps.filter(
+      (x) =>
+        x.op === "list" ||
+        String(x.key || "").startsWith("notifications:") ||
+        String(x.key || "").startsWith("teamMessages:") ||
+        x.key === "teamThreads"
+    );
+    assert.deepEqual(commsOrListOps, []);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

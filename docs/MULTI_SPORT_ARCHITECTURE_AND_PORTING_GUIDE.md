@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph Edge["Cloudflare Edge: worker/index.js (wrangler.toml)"]
         Gate["Auth & Beta Gate\nHMAC gwp_session Cookie / Bearer / X-GWP-App-Key / 6h Media Sig"]
-        KV["Cloudflare KV (APP_STORE)\nHot Mirror + Fallback Store"]
+        KV["Cloudflare KV (APP_STORE)\nNon-Comms Cache + Local Fallback (0 Comms Ops in Prod)"]
         R2["Cloudflare R2 (FILM_MEDIA: gwpiq-film)\nVideos, Proxies, Thumbs, Voice Notes, TTS MP3s"]
         Assets["Static ASSETS (public/)\nWeb App (/app/), Playbook MP3s, Video"]
     end

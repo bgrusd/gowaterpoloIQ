@@ -69,8 +69,8 @@ flowchart TB
   iOS -->|"HTTPS JSON + Multipart"| AuthMW
   Web -->|"HTTPS JSON + Multipart"| AuthMW
 
-  IsolateCache <-->|"REST v1 + Service Account JWT"| FS
-  IsolateCache <-->|"Read-through cache & fallback"| KV
+  IsolateCache <-->|"REST v1 + Service Account JWT (Comms & Primary Data)"| FS
+  IsolateCache <-->|"Non-Comms fallback & offline mirror"| KV
   Signer <-->|"Put / Head / Range Get"| R2
   AuthMW -->|"Static assets"| Assets
 
@@ -116,8 +116,8 @@ Every concrete piece of data created or read in goWaterPoloIQ is mapped below to
 | **Player Play Study Logs** | Firestore `teams/{teamId}/studyLogs/{logId}` | KV `playbookStudyLog` | Included in `/api/playbook` | `POST /api/playbook/:id/study` | Players log own study; coaches read team progress |
 | **Named Playbook Collections (`12U`, `14U`, `Varsity`)** | Firestore `playbookCollections/{collectionId}` | KV `playbookCollections` + Isolate `playbook:` | Cached inside `gwpiq_playbook_cache_v1` | `POST/DELETE /api/playbook/collections` | Owner coach / admin creates & assigns `assignedTeamIds[]`, optional `allowedPlayerUids[]` / `revokedPlayerUids[]`; authorized team members read |
 | **Custom, Team & Personal Playbook Plays (`filmLink`, `courtMode`, ACLs)** | Firestore `playbookPlays/{playId}` | KV `playbookCustomPlays` + Isolate `playbook:` | `gwpiq_playbook_cache_v1` | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `PATCH /api/playbook/:id/access`, `POST /api/playbook/:id/film-link` | Public plays read by all; `team` plays enforce `assignedTeamIds` + `allowedPlayerUids` + `revokedPlayerUids`; coaches can unshare (`private`) or delete anytime |
-| **In-App Notifications (`play_shared`, `playbook_shared`, `coach_message`, `player_question`, `voice_note`)** | Firestore `notifications/{notificationId}` | KV `notifications:{uid}` + Isolate `notifications:{uid}` | Live state in `CommsProvider` | `GET /api/notifications`, `POST /api/notifications/read`, `DELETE /api/notifications/:id` | Recipient-isolated read/mark-read/delete; emitted on playbook/play shares & team messages |
-| **Coach <-> Player Threads & Messages (`broadcast \| group \| direct`, Play/Film Links & Voice Memos)** | Firestore `teamThreads/{threadId}` + `teamThreads/{threadId}/messages/{messageId}` | KV `teamThreads`, `teamMessages:{threadId}` | Live state in `CommsProvider` | `GET /api/messages/inbox`, `POST /api/messages/threads`, `GET/DELETE /api/messages/threads/:id`, `POST /api/messages/threads/:id/messages` | Broadcast/Group coaches-write & team/subset read; Direct 1-on-1 Coach <-> Player; R2 voice notes via `targetType: "message"` |
+| **In-App Notifications (`play_shared`, `playbook_shared`, `coach_message`, `player_question`, `voice_note`)** | **Firestore Only (Prod):** `notifications/{notificationId}` | **None in Prod** (Isolate `notifications:{uid}` 30s TTL; KV fallback only when Firestore disabled) | Live state in `CommsProvider` (60s poll, paused in hidden web tabs) | `GET /api/notifications`, `POST /api/notifications/read`, `DELETE /api/notifications/:id` | Recipient-isolated read/mark-read/delete; emitted on playbook/play shares & team messages |
+| **Coach <-> Player Threads & Messages (`broadcast \| group \| direct`, Play/Film Links & Voice Memos)** | **Firestore Only (Prod):** `teamThreads/{threadId}` + `teamThreads/{threadId}/messages/{messageId}` | **None in Prod** (Isolate `teamThreads:all` 30s / `teamMessages:{id}` 20s; KV fallback only when Firestore disabled) | Live state in `CommsProvider` (15s open / 60s closed) | `GET /api/messages/inbox`, `POST /api/messages/threads`, `GET/DELETE /api/messages/threads/:id`, `POST /api/messages/threads/:id/messages` | Broadcast/Group coaches-write & team/subset read; Direct 1-on-1 Coach <-> Player; R2 voice notes via `targetType: "message"` |
 | **Personal Athlete Notes on a Play** | Firestore `users/{uid}/playNotes/{playId}` | Included on `/api/playbook` merge | Step explanations cached at `gwpiq_play_explanations_v1:{playId}` | `POST/PATCH /api/playbook/:id` (`scope: "personal"` / `playerNotes`) | Owner read/write only |
 | **Coach Whiteboard / Quickboard Drafts** | Firestore `coachDrafts/{draftId}` | KV `coachDrafts` | Editor auto-save + `/api/coach/drafts` | `GET/POST /api/coach/drafts` | Owner coach / admin read & write |
 | **Built-in Playbook Coach Brief Audio (25 Plays)** | Worker Static Assets `public/audio/playbook/{playId}.mp3` | Cloudflare Edge CDN (`max-age=604800`) | Browser / AVPlayer HTTP cache | `GET /audio/playbook/:id.mp3` | Public static asset (works seamlessly in web & native `expo-audio`) |
@@ -599,8 +599,9 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 
 ### 7.3 Cloudflare KV (`APP_STORE` -> Namespace `10977e7cf2314c33ad0d592c10f59202`)
 
-Used as a fast edge cache and fallback/local-test mirror (Firestore remains the primary database in production):
-- **Identity & Teams:** `user:{uid}`, `activeProfile`, `teams`, `attempts`, `betaAllowlistExtra`, `betaRevokedEmails`
+Used as a fast edge cache and fallback/local-test mirror (Firestore remains the authoritative database in production; **Comms & Notifications skip KV completely in production** when Firestore is enabled to prevent KV `put`/`list` quota exhaustion on polling):
+- **Identity & Teams (KV skipped for `list("user:")` when Firestore returns users):** `user:{uid}`, `activeProfile`, `teams`, `attempts`, `betaAllowlistExtra`, `betaRevokedEmails`
+- **Comms & Notifications (Offline / Test Fallback Only):** `notifications:{uid}`, `teamThreads`, `teamMessages:{threadId}` *(never read or written in production when Firestore is configured)*
 - **Playbooks & Board:** `playbookCollections`, `playbookCustomPlays`, `playbookGlossary`, `playbookGamePlans`, `playbookStrategies`, `playbookStudyLog`, `coachDrafts`
 - **Film & Drills:** `customDrills`, `tacticalTimelines`, `timeline:{videoId}`, `filmMeta`, `filmTraceStore`, `filmTrace:{videoId}`, `filmPlaylists`
 - **Voice, Avatars & Leaderboard:** `voice-note:{targetType}:{targetId}`, `voice-note:id:{noteId}`, `voice-note:audio:{noteId}` *(local-test audio fallback)*, `playVoice:{hash}` *(fallback if no R2 binding)*, `leaderboard:global`, `avatar:{avatarId}`

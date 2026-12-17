@@ -35,6 +35,7 @@ import {
   fsListDocs,
   fsSetDoc,
   getAvatarFromFirestore,
+  getFirebaseConfig,
   getSystemConfigFromFirestore,
   getTeamThreadFromFirestore,
   getUserFromFirestore,
@@ -78,6 +79,10 @@ const ISOLATE_CACHE = new Map();
 const GLOBAL_LB_TTL_MS = 60_000;
 const MAX_GLOBAL_LB_ENTRIES = 200;
 let globalLbCache = { data: null, fetchedAt: 0 };
+
+function isFirestoreLive(fbCfg) {
+  return Boolean(getFirebaseConfig(fbCfg).enabled);
+}
 
 function collapseSpaces(val) {
   return String(val ?? "").trim().replace(/\s+/g, " ");
@@ -2468,6 +2473,7 @@ export {
   fsGetDoc,
   fsSetDoc,
   getAvatarFromFirestore,
+  getFirebaseConfig,
   getSystemConfigFromFirestore,
   listCoachDraftsFromFirestore,
   listCustomDrillsFromFirestore,
@@ -2828,7 +2834,13 @@ export function resolveTeamCoachRecipientUids(team, excludeUid = "") {
 export async function loadUserNotifications(env, fbCfg, kv, uid) {
   const cleanUid = String(uid || "").trim();
   if (!cleanUid) return [];
-  return getCached(`notifications:${cleanUid}`, 20_000, async () => {
+  return getCached(`notifications:${cleanUid}`, 30_000, async () => {
+    if (isFirestoreLive(fbCfg)) {
+      const fsRows = await listUserNotificationsFromFirestore(cleanUid, fbCfg);
+      return (Array.isArray(fsRows) ? fsRows : [])
+        .filter((r) => r?.id && !r.deleted)
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    }
     const [fsRows, kvRows] = await Promise.all([
       listUserNotificationsFromFirestore(cleanUid, fbCfg),
       kv.kvGet(env, `notifications:${cleanUid}`, () => [])
@@ -2886,21 +2898,28 @@ export async function emitNotificationsForUsers(env, fbCfg, kv, rawItems = []) {
 
   if (batchDocs.length === 0) return [];
 
-  await Promise.all([
-    saveNotificationsBatchToFirestore(batchDocs, fbCfg),
-    ...Array.from(byUser.entries()).map(async ([recipientUid, added]) => {
-      const existing = await kv.kvGet(env, `notifications:${recipientUid}`, () => []);
-      const combined = new Map();
-      for (const item of [...added, ...(Array.isArray(existing) ? existing : [])]) {
-        if (item?.id && !item.deleted) combined.set(item.id, item);
-      }
-      const next = Array.from(combined.values())
-        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-        .slice(0, 100);
-      await kv.kvPut(env, `notifications:${recipientUid}`, next);
+  if (isFirestoreLive(fbCfg)) {
+    await saveNotificationsBatchToFirestore(batchDocs, fbCfg);
+    for (const recipientUid of byUser.keys()) {
       invalidateCache(`notifications:${recipientUid}`);
-    })
-  ]);
+    }
+  } else {
+    await Promise.all([
+      saveNotificationsBatchToFirestore(batchDocs, fbCfg),
+      ...Array.from(byUser.entries()).map(async ([recipientUid, added]) => {
+        const existing = await kv.kvGet(env, `notifications:${recipientUid}`, () => []);
+        const combined = new Map();
+        for (const item of [...added, ...(Array.isArray(existing) ? existing : [])]) {
+          if (item?.id && !item.deleted) combined.set(item.id, item);
+        }
+        const next = Array.from(combined.values())
+          .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+          .slice(0, 100);
+        await kv.kvPut(env, `notifications:${recipientUid}`, next);
+        invalidateCache(`notifications:${recipientUid}`);
+      })
+    ]);
+  }
 
   return batchDocs;
 }
@@ -2920,10 +2939,14 @@ export async function markUserNotificationsRead(env, fbCfg, kv, uid, ids = []) {
     return updated;
   });
   if (changed.length > 0) {
-    await Promise.all([
-      saveNotificationsBatchToFirestore(changed, fbCfg),
-      kv.kvPut(env, `notifications:${cleanUid}`, next)
-    ]);
+    if (isFirestoreLive(fbCfg)) {
+      await saveNotificationsBatchToFirestore(changed, fbCfg);
+    } else {
+      await Promise.all([
+        saveNotificationsBatchToFirestore(changed, fbCfg),
+        kv.kvPut(env, `notifications:${cleanUid}`, next)
+      ]);
+    }
     invalidateCache(`notifications:${cleanUid}`);
   }
   return next;
@@ -2933,12 +2956,16 @@ export async function deleteUserNotification(env, fbCfg, kv, uid, notificationId
   const cleanUid = String(uid || "").trim();
   const cleanId = String(notificationId || "").trim();
   if (!cleanUid || !cleanId) return { deleted: false };
-  const current = await loadUserNotifications(env, fbCfg, kv, cleanUid);
-  const next = current.filter((n) => n && n.id !== cleanId);
-  await Promise.all([
-    deleteNotificationFromFirestore(cleanId, fbCfg),
-    kv.kvPut(env, `notifications:${cleanUid}`, next)
-  ]);
+  if (isFirestoreLive(fbCfg)) {
+    await deleteNotificationFromFirestore(cleanId, fbCfg);
+  } else {
+    const current = await loadUserNotifications(env, fbCfg, kv, cleanUid);
+    const next = current.filter((n) => n && n.id !== cleanId);
+    await Promise.all([
+      deleteNotificationFromFirestore(cleanId, fbCfg),
+      kv.kvPut(env, `notifications:${cleanUid}`, next)
+    ]);
+  }
   invalidateCache(`notifications:${cleanUid}`);
   return { deleted: true, id: cleanId };
 }
@@ -2969,7 +2996,13 @@ export function sanitizeMessageAttachment(raw) {
 }
 
 export async function loadAllTeamThreads(env, fbCfg, kv) {
-  return getCached("teamThreads:all", 20_000, async () => {
+  return getCached("teamThreads:all", 30_000, async () => {
+    if (isFirestoreLive(fbCfg)) {
+      const fsRows = await listTeamThreadsFromFirestore(fbCfg);
+      return (Array.isArray(fsRows) ? fsRows : [])
+        .filter((t) => t && t.id)
+        .sort((a, b) => Number(b.lastMessageAt || b.updatedAt || b.createdAt || 0) - Number(a.lastMessageAt || a.updatedAt || a.createdAt || 0));
+    }
     const [fsRows, kvRows] = await Promise.all([
       listTeamThreadsFromFirestore(fbCfg),
       kv.kvGet(env, "teamThreads", () => [])
@@ -3022,15 +3055,19 @@ export async function loadTeamThreadsForActor(env, fbCfg, kv, actor, teams = [])
 
 export async function saveTeamThread(env, fbCfg, kv, thread) {
   if (!thread?.id || !thread?.teamId) return null;
-  const existing = await kv.kvGet(env, "teamThreads", () => []);
-  const list = Array.isArray(existing) ? [...existing] : [];
-  const idx = list.findIndex((t) => t && t.id === thread.id);
-  if (idx >= 0) list[idx] = thread;
-  else list.unshift(thread);
-  await Promise.all([
-    kv.kvPut(env, "teamThreads", list),
-    saveTeamThreadToFirestore(thread, fbCfg)
-  ]);
+  if (isFirestoreLive(fbCfg)) {
+    await saveTeamThreadToFirestore(thread, fbCfg);
+  } else {
+    const existing = await kv.kvGet(env, "teamThreads", () => []);
+    const list = Array.isArray(existing) ? [...existing] : [];
+    const idx = list.findIndex((t) => t && t.id === thread.id);
+    if (idx >= 0) list[idx] = thread;
+    else list.unshift(thread);
+    await Promise.all([
+      kv.kvPut(env, "teamThreads", list),
+      saveTeamThreadToFirestore(thread, fbCfg)
+    ]);
+  }
   invalidateCache("teamThreads:");
   return thread;
 }
@@ -3038,7 +3075,13 @@ export async function saveTeamThread(env, fbCfg, kv, thread) {
 export async function loadThreadMessagesRaw(env, fbCfg, kv, threadId) {
   const cleanId = String(threadId || "").trim();
   if (!cleanId) return [];
-  return getCached(`teamMessages:${cleanId}`, 15_000, async () => {
+  return getCached(`teamMessages:${cleanId}`, 20_000, async () => {
+    if (isFirestoreLive(fbCfg)) {
+      const fsRows = await listTeamMessagesFromFirestore(cleanId, fbCfg);
+      return (Array.isArray(fsRows) ? fsRows : [])
+        .filter((m) => m?.id && !m.deleted)
+        .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+    }
     const [fsRows, kvRows] = await Promise.all([
       listTeamMessagesFromFirestore(cleanId, fbCfg),
       kv.kvGet(env, `teamMessages:${cleanId}`, () => [])
@@ -3060,10 +3103,6 @@ export async function appendMessageToThread(env, fbCfg, kv, thread, message) {
   if (!thread?.id || !message?.id) return { thread, message };
   const cleanThreadId = thread.id;
   const now = Number(message.createdAt) || Date.now();
-  const currentMsgs = await loadThreadMessagesRaw(env, fbCfg, kv, cleanThreadId);
-  const nextMsgs = [...currentMsgs.filter((m) => m.id !== message.id), message]
-    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
-    .slice(-250);
 
   const previewText =
     String(message.text || "").trim().slice(0, 180) ||
@@ -3086,11 +3125,22 @@ export async function appendMessageToThread(env, fbCfg, kv, thread, message) {
     updatedAt: now
   };
 
-  await Promise.all([
-    kv.kvPut(env, `teamMessages:${cleanThreadId}`, nextMsgs),
-    saveTeamMessageToFirestore(cleanThreadId, message, fbCfg),
-    saveTeamThread(env, fbCfg, kv, nextThread)
-  ]);
+  if (isFirestoreLive(fbCfg)) {
+    await Promise.all([
+      saveTeamMessageToFirestore(cleanThreadId, message, fbCfg),
+      saveTeamThread(env, fbCfg, kv, nextThread)
+    ]);
+  } else {
+    const currentMsgs = await loadThreadMessagesRaw(env, fbCfg, kv, cleanThreadId);
+    const nextMsgs = [...currentMsgs.filter((m) => m.id !== message.id), message]
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+      .slice(-250);
+    await Promise.all([
+      kv.kvPut(env, `teamMessages:${cleanThreadId}`, nextMsgs),
+      saveTeamMessageToFirestore(cleanThreadId, message, fbCfg),
+      saveTeamThread(env, fbCfg, kv, nextThread)
+    ]);
+  }
   invalidateCache(`teamMessages:${cleanThreadId}`);
   return { thread: nextThread, message };
 }
@@ -3113,13 +3163,17 @@ export async function markThreadReadForUser(env, fbCfg, kv, thread, uid) {
 export async function deleteTeamThreadRecord(env, fbCfg, kv, threadId) {
   const cleanId = String(threadId || "").trim();
   if (!cleanId) return { deleted: false };
-  const existing = await kv.kvGet(env, "teamThreads", () => []);
-  const next = (Array.isArray(existing) ? existing : []).filter((t) => t && t.id !== cleanId);
-  await Promise.all([
-    kv.kvPut(env, "teamThreads", next),
-    typeof kv.kvDelete === "function" ? kv.kvDelete(env, `teamMessages:${cleanId}`) : Promise.resolve(),
-    deleteTeamThreadFromFirestore(cleanId, fbCfg)
-  ]);
+  if (isFirestoreLive(fbCfg)) {
+    await deleteTeamThreadFromFirestore(cleanId, fbCfg);
+  } else {
+    const existing = await kv.kvGet(env, "teamThreads", () => []);
+    const next = (Array.isArray(existing) ? existing : []).filter((t) => t && t.id !== cleanId);
+    await Promise.all([
+      kv.kvPut(env, "teamThreads", next),
+      typeof kv.kvDelete === "function" ? kv.kvDelete(env, `teamMessages:${cleanId}`) : Promise.resolve(),
+      deleteTeamThreadFromFirestore(cleanId, fbCfg)
+    ]);
+  }
   invalidateCache("teamThreads:");
   invalidateCache(`teamMessages:${cleanId}`);
   return { deleted: true, id: cleanId };
