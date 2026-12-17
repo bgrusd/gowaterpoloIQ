@@ -37,6 +37,8 @@ rules_version = '2';
 //   - playmakerClears: int (optional, 0..1000000)
 //   - blitzClears: int (optional, 0..1000000)
 //   - level: string (optional, 0..60 chars)
+//   - division: string (optional, enum: 'Girls' | 'Boys' | 'Women' | 'Men' | 'Co-Ed' | '')
+//   - ageGroup: string (optional, 0..40 chars)
 //   - rankTitle: string (optional, 0..80 chars)
 //   - club: string (optional, 0..100 chars)
 //   - joinCode: string (optional, 0..32 chars)
@@ -101,7 +103,9 @@ rules_version = '2';
 //   - name: string (required, 1..100 chars)
 //   - club: string (optional, 0..100 chars)
 //   - ageGroup: string (optional, 0..60 chars)
+//   - division: string (optional, enum: 'Girls' | 'Boys' | 'Women' | 'Men' | 'Co-Ed' | '')
 //   - level: string (optional, 0..80 chars)
+//   - playersPerSide: int (optional, 5..7) - 5 = 4+GK (10U), 6 = 5+GK (12U), 7 = 6+GK (14U+)
 //   - season: string (optional, 0..40 chars)
 //   - joinCode: string (optional, 0..32 chars)
 //   - inviteCode: string (optional, 0..32 chars)
@@ -189,6 +193,8 @@ rules_version = '2';
 //   - title: string (optional, 0..150 chars)
 //   - teamCallName: string (optional, 0..150 chars)
 //   - category: string (optional, 0..60 chars)
+//   - ageGroup: string (optional, 0..40 chars)
+//   - playersPerSide: int (optional, 5..7) - 5 = 4+GK (10U), 6 = 5+GK (12U), 7 = 6+GK (14U+)
 //   - side: string (optional, enum: 'offense' | 'defense')
 //   - courtMode: string (optional, enum: 'half' | 'full')
 //   - formation: string (optional, 0..60 chars)
@@ -225,6 +231,8 @@ rules_version = '2';
 //   - id: string (optional, 1..128 chars)
 //   - name: string (required, 1..150 chars)
 //   - ageGroup: string (optional, 0..60 chars)
+//   - division: string (optional, enum: 'Girls' | 'Boys' | 'Women' | 'Men' | 'Co-Ed' | '')
+//   - playersPerSide: int (optional, 5..7) - 5 = 4+GK (10U), 6 = 5+GK (12U), 7 = 6+GK (14U+)
 //   - description: string (optional, 0..1000 chars)
 //   - accent: string (optional, 0..40 chars)
 //   - coachUid: string (required, 1..128 chars, immutable)
@@ -451,6 +459,11 @@ service cloud.firestore {
       return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
     }
 
+    function isValidOptionalDivision(data) {
+      return !('division' in data) ||
+        (data.division is string && data.division in ['Girls', 'Boys', 'Women', 'Men', 'Co-Ed', '']);
+    }
+
     function isValidOptionalNumber(data, field, minVal, maxVal) {
       return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
     }
@@ -674,10 +687,10 @@ service cloud.firestore {
           'teamIds', 'activeTeamId', 'showOnGlobalLeaderboard', 'xp', 'streak',
           'bestStreak', 'iqRating', 'accuracy', 'avgRtMs', 'fastestReadMs',
           'totalAttempts', 'correctAttempts', 'totalReactionMs', 'olympicClears',
-          'playmakerClears', 'blitzClears', 'level', 'rankTitle', 'club',
-          'joinCode', 'achievements', 'personalRecords', 'categoryStats',
-          'gameModeStats', 'completedDrills', 'preferences', 'createdAt',
-          'updatedAt'
+          'playmakerClears', 'blitzClears', 'level', 'division', 'ageGroup',
+          'rankTitle', 'club', 'joinCode', 'achievements', 'personalRecords',
+          'categoryStats', 'gameModeStats', 'completedDrills', 'preferences',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         uidUnchanged(uid) &&
@@ -714,6 +727,8 @@ service cloud.firestore {
         isValidOptionalInt(data, 'playmakerClears', 0, 1000000) &&
         isValidOptionalInt(data, 'blitzClears', 0, 1000000) &&
         isValidOptionalString(data, 'level', 0, 60) &&
+        isValidOptionalDivision(data) &&
+        isValidOptionalString(data, 'ageGroup', 0, 40) &&
         isValidOptionalString(data, 'rankTitle', 0, 80) &&
         isValidOptionalString(data, 'club', 0, 100) &&
         isValidOptionalString(data, 'joinCode', 0, 32) &&
@@ -789,15 +804,18 @@ service cloud.firestore {
     function isValidTeam(data) {
       return hasRequiredFields(['name', 'coachUid', 'memberUids']) &&
         hasOnlyAllowedFields([
-          'id', 'name', 'club', 'ageGroup', 'level', 'season', 'joinCode',
-          'inviteCode', 'coachUid', 'coachName', 'assistantCoachUids',
-          'memberUids', 'players', 'createdAt', 'updatedAt'
+          'id', 'name', 'club', 'ageGroup', 'division', 'level',
+          'playersPerSide', 'season', 'joinCode', 'inviteCode', 'coachUid',
+          'coachName', 'assistantCoachUids', 'memberUids', 'players',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         isValidString(data.name, 1, 100) &&
         isValidOptionalString(data, 'club', 0, 100) &&
         isValidOptionalString(data, 'ageGroup', 0, 60) &&
+        isValidOptionalDivision(data) &&
         isValidOptionalString(data, 'level', 0, 80) &&
+        isValidOptionalInt(data, 'playersPerSide', 5, 7) &&
         isValidOptionalString(data, 'season', 0, 40) &&
         isValidOptionalString(data, 'joinCode', 0, 32) &&
         isValidOptionalString(data, 'inviteCode', 0, 32) &&
@@ -907,12 +925,13 @@ service cloud.firestore {
          ('name' in data && isValidString(data.name, 1, 150))) &&
         hasOnlyAllowedFields([
           'id', 'traditionalName', 'name', 'title', 'teamCallName', 'category',
-          'side', 'courtMode', 'formation', 'summary', 'overallDescription',
-          'overview', 'whenToUse', 'bestAgainst', 'coachNotes', 'steps',
-          'stepDescriptions', 'phases', 'markers', 'paths', 'tactical2D',
-          'positionBreakdown', 'filmLink', 'isStandard', 'isCoachCustom',
-          'visibility', 'coachUid', 'ownerUid', 'authorRole', 'authorName',
-          'teamId', 'assignedTeamIds', 'playbookIds', 'createdAt', 'updatedAt'
+          'ageGroup', 'playersPerSide', 'side', 'courtMode', 'formation',
+          'summary', 'overallDescription', 'overview', 'whenToUse',
+          'bestAgainst', 'coachNotes', 'steps', 'stepDescriptions', 'phases',
+          'markers', 'paths', 'tactical2D', 'positionBreakdown', 'filmLink',
+          'isStandard', 'isCoachCustom', 'visibility', 'coachUid', 'ownerUid',
+          'authorRole', 'authorName', 'teamId', 'assignedTeamIds',
+          'playbookIds', 'createdAt', 'updatedAt'
         ]) &&
         (data.isStandard == true ||
           ('coachUid' in data && isValidString(data.coachUid, 1, 128)) ||
@@ -923,6 +942,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'title', 0, 150) &&
         isValidOptionalString(data, 'teamCallName', 0, 150) &&
         isValidOptionalString(data, 'category', 0, 60) &&
+        isValidOptionalString(data, 'ageGroup', 0, 40) &&
+        isValidOptionalInt(data, 'playersPerSide', 5, 7) &&
         (!('side' in data) || data.side in ['offense', 'defense']) &&
         (!('courtMode' in data) || data.courtMode in ['half', 'full']) &&
         isValidOptionalString(data, 'formation', 0, 60) &&
@@ -961,12 +982,15 @@ service cloud.firestore {
     function isValidPlaybookCollection(data) {
       return hasRequiredFields(['name', 'coachUid']) &&
         hasOnlyAllowedFields([
-          'id', 'name', 'ageGroup', 'description', 'accent', 'coachUid',
-          'coachName', 'assignedTeamIds', 'playIds', 'createdAt', 'updatedAt'
+          'id', 'name', 'ageGroup', 'division', 'playersPerSide',
+          'description', 'accent', 'coachUid', 'coachName', 'assignedTeamIds',
+          'playIds', 'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         isValidString(data.name, 1, 150) &&
         isValidOptionalString(data, 'ageGroup', 0, 60) &&
+        isValidOptionalDivision(data) &&
+        isValidOptionalInt(data, 'playersPerSide', 5, 7) &&
         isValidOptionalString(data, 'description', 0, 1000) &&
         isValidOptionalString(data, 'accent', 0, 40) &&
         isValidString(data.coachUid, 1, 128) &&

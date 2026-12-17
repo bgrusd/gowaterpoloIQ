@@ -1427,6 +1427,575 @@ const BASE_PLAYBOOK_PLAYS = [
         { id: "X5", label: "X5 (Right Wing Recover)", positioning: "Inside lane recovering to right 5m.", assignment: "Sprint inside #5 and seal the weak-side post.", technique: "Check over your inside shoulder to track #5's cut." }
       ]
     }
+  },
+  {
+    id: "pb-10u-4v4-box-drive",
+    traditionalName: "10U 4v4 Box & Backdoor Drive",
+    teamCallName: "Box Drive",
+    category: "10U 4-on-4",
+    side: "offense",
+    formation: "4v4 Box",
+    ageGroup: "10U",
+    playersPerSide: 5,
+    overallDescription: "Simple 10U 4-on-4 spacing in a wide 2-2 box. When defenders press tight at five meters, swinging the ball from #3 to #4 opens a clean backdoor lane for #1 to drive inside and catch a wet pass in front of the goal.",
+    whenToUse: "Early in the shot clock against tight 10U press defense when all four field players start spaced wide.",
+    bestAgainst: "Aggressive defenders who overplay the passing lanes and lose sight of the weak-side wing.",
+    steps: [
+      {
+        title: "Step 1: Set Wide 4v4 Box (#3 Ball)",
+        description: "All four attackers hold wide box spacing while #3 threatens the goal at 5m to keep X3 honest.",
+        ballHolder: "O3",
+        gk: { x: 47, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 18 },
+          { id: "O2", num: "2", x: 82, y: 18 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 67, y: 36 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 23, y: 20 },
+          { id: "X2", num: "X2", x: 77, y: 20 },
+          { id: "X3", num: "X3", x: 35, y: 31 },
+          { id: "X4", num: "X4", x: 65, y: 31 }
+        ]
+      },
+      {
+        title: "Step 2: Swing Across & Backdoor Cut (#3 → #4)",
+        description: "#3 snaps a crisp dry pass across to #4 while #1 sells a step out toward the perimeter, then seals X1's hip and sprints backdoor toward 2m.",
+        ballHolder: "O4",
+        passFrom: "O3",
+        passTo: "O4",
+        passType: "dry",
+        gk: { x: 53, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 35, y: 15.5 },
+          { id: "O2", num: "2", x: 83, y: 19 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 67, y: 35 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 25, y: 23 },
+          { id: "X2", num: "X2", x: 77, y: 21 },
+          { id: "X3", num: "X3", x: 40, y: 30 },
+          { id: "X4", num: "X4", x: 65, y: 29 }
+        ]
+      },
+      {
+        title: "Step 3: Wet Entry & Inside Finish (#4 → #1 → Left Corner)",
+        description: "#4 drops a soft wet pass into open water ahead of #1's driving hand, and #1 collects and finishes cleanly into the near left corner.",
+        ballHolder: "O1",
+        passFrom: "O4",
+        passTo: "O1",
+        passType: "wet",
+        shotTo: { x: 41.5, y: 3.8 },
+        gk: { x: 51, y: 9.2 },
+        options: [
+          { from: "O4", to: "O2", passType: "dry", note: "If X2 pinches inside to help on the drive, dump wide to #2 on the right wing." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 41, y: 13.5 },
+          { id: "O2", num: "2", x: 82, y: 19 },
+          { id: "O3", num: "3", x: 34, y: 36 },
+          { id: "O4", num: "4", x: 65, y: 34 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 32, y: 20 },
+          { id: "X2", num: "X2", x: 75, y: 21 },
+          { id: "X3", num: "X3", x: 44, y: 28 },
+          { id: "X4", num: "X4", x: 63, y: 28 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Wing", positioning: "Wide left at 2.5m, cutting across the post.", assignment: "Take two steps toward #3, seal X1's outside hip, and sprint inside for the wet pass.", technique: "Keep your head up on the drive so you see the ball land in front of you." },
+        { id: "O2", label: "#2 Right Wing", positioning: "Wide right wing near the lane line.", assignment: "Hold width to keep X2 out of the middle lane and stay ready for a dump pass.", technique: "Keep hips high and eyes on #4." },
+        { id: "O3", label: "#3 Left Flat", positioning: "5m left perimeter.", assignment: "Threaten a shot to freeze X3, then deliver a flat dry pass to #4.", technique: "Pick the ball up underneath and snap a crisp wrist pass." },
+        { id: "O4", label: "#4 Right Flat", positioning: "5m right perimeter.", assignment: "Catch ready to feed #1's backdoor cut into open water ahead of their lane.", technique: "Put the wet pass one meter in front of #1, away from X1." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Left Wing Def)", positioning: "Pressuring #1 on the left wing.", assignment: "Keep your body between #1 and the goal — never let them cross your face.", technique: "Drop your hips fast on the fake before turning inside." },
+        { id: "X2", label: "X2 (Right Wing Def)", positioning: "Between #2 and the center lane.", assignment: "Stay connected to #2 while watching the weak-side cut.", technique: "Keep one hand active in the passing lane." },
+        { id: "X3", label: "X3 (Left Top Def)", positioning: "Pressuring #3 at 5m.", assignment: "Pressure the pass without lunging past #3.", technique: "Slide toward the midline once the pass leaves #3's hand." },
+        { id: "X4", label: "X4 (Right Top Def)", positioning: "Closing out on #4.", assignment: "Press #4's passing hand up high to force a slower lob.", technique: "Raise your near-side arm straight up." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "Tracking ball angle off the goal line.", assignment: "Anticipate the backdoor wet pass and attack the ball before #1 can rise.", technique: "Push off laterally with strong eggbeater." }
+      ]
+    }
+  },
+  {
+    id: "pb-10u-4v3-manup",
+    traditionalName: "10U 4v3 Man-Up: 2-2 Weak Post",
+    teamCallName: "Mini 2-2",
+    category: "10U 4-on-3 Man-Up",
+    side: "offense",
+    formation: "2-2 Man-Up",
+    ageGroup: "10U",
+    playersPerSide: 5,
+    overallDescription: "Clean 10U 4-on-3 powerplay in a 2-2 box against a 3-defender triangle. Moving the ball from #3 to #4 forces the lone bottom defender (X3) to slide across the goal, leaving #1 wide open on the weak post for an easy finish.",
+    whenToUse: "Every 10U 4-on-3 exclusion right after setting the 2-2 box.",
+    bestAgainst: "Triangle 3-on-4 man-down defenses where X3 over-commits to fronting the ball-side post.",
+    steps: [
+      {
+        title: "Step 1: Set 2-2 Box vs. Triangle (#3 Ball)",
+        description: "#1 and #2 hold 2m depth inside the posts while #3 threatens a 5m shot to pin X1.",
+        ballHolder: "O3",
+        gk: { x: 47, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 35, y: 15.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 67, y: 36 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 36, y: 27 },
+          { id: "X2", num: "X2", x: 63, y: 27 },
+          { id: "X3", num: "X3", x: 48, y: 16 }
+        ]
+      },
+      {
+        title: "Step 2: Crisp Cross-Box Swing (#3 → #4)",
+        description: "#3 swings a flat dry pass to #4. Bottom defender X3 slides hard right to cover #2, opening the left post.",
+        ballHolder: "O4",
+        passFrom: "O3",
+        passTo: "O4",
+        passType: "dry",
+        gk: { x: 53.5, y: 9.3 },
+        offense: [
+          { id: "O1", num: "1", x: 36, y: 14.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 34, y: 35 },
+          { id: "O4", num: "4", x: 66, y: 34.5 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 42, y: 27 },
+          { id: "X2", num: "X2", x: 64, y: 27 },
+          { id: "X3", num: "X3", x: 60, y: 15.5 }
+        ]
+      },
+      {
+        title: "Step 3: Pump & Cross-Post Finish (#4 → #1 → Left Corner)",
+        description: "#4 pumps once to freeze X2 and the goalkeeper, then snaps a dry pass to #1 on the weak post for an instant finish.",
+        ballHolder: "O1",
+        passFrom: "O4",
+        passTo: "O1",
+        passType: "dry",
+        shotTo: { x: 41, y: 3.8 },
+        gk: { x: 52, y: 9.2 },
+        options: [
+          { from: "O4", to: "O2", passType: "wet", note: "If X3 holds the middle instead of sliding, feed #2 on the strong post." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 37, y: 13.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 35, y: 34 },
+          { id: "O4", num: "4", x: 65, y: 33.5 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 46, y: 23 },
+          { id: "X2", num: "X2", x: 64, y: 29 },
+          { id: "X3", num: "X3", x: 52, y: 15.5 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Weak Post", positioning: "2m line inside the left post.", assignment: "Step out one meter toward the ball as #4 catches and finish on one touch.", technique: "Keep your catch hand high above the water." },
+        { id: "O2", label: "#2 Strong Post", positioning: "2m line inside the right post.", assignment: "Show a high target hand to force X3 to slide across to you.", technique: "Hold inside position without drifting too close to the goal." },
+        { id: "O3", label: "#3 Left Perimeter", positioning: "5m left perimeter.", assignment: "Threaten a shot first, then make a flat dry swing pass to #4.", technique: "Elevate on strong eggbeater before passing." },
+        { id: "O4", label: "#4 Right Perimeter", positioning: "5m right perimeter.", assignment: "Pump once to hold X2 and the goalie, then feed #1 on the open weak post.", technique: "Look at the near corner on your pump before passing across." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Left Top)", positioning: "Splitting lane between #3 and #1.", assignment: "Drop into the diagonal lane to #1 as soon as #3 passes to #4.", technique: "Scull back fast with inside arm raised." },
+        { id: "X2", label: "X2 (Right Top)", positioning: "Pressuring #4 at 5m.", assignment: "Zone-block #4's near corner without biting on the pump.", technique: "Keep your left arm straight up and hips high." },
+        { id: "X3", label: "X3 (Bottom Post Def)", positioning: "Guarding both 2m posts.", assignment: "Hold the midline as long as possible before sliding on the pass.", technique: "Stay light on your hips to push either way." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "1m off goal line.", assignment: "Trust X2's near-side block and lunge across the instant #4 passes to #1.", technique: "Explode laterally off your right leg." }
+      ]
+    }
+  },
+  {
+    id: "pb-10u-3v4-def",
+    traditionalName: "10U 3v4 Man-Down: Triangle Zone",
+    teamCallName: "Mini Box",
+    category: "10U 3-on-4 Defense",
+    side: "defense",
+    formation: "Triangle Zone",
+    ageGroup: "10U",
+    playersPerSide: 5,
+    overallDescription: "Disciplined 10U 3-on-4 man-down defense using a tight triangle shell. Top defenders X1 and X2 pressure the perimeter and take away near-side corners while X3 protects both 2m posts and X1 drops into the cross-post lane.",
+    whenToUse: "Every 10U 3-on-4 man-down possession to prevent easy inside post goals.",
+    bestAgainst: "2-2 box man-up offenses looking for quick cross-post feeds.",
+    steps: [
+      {
+        title: "Step 1: Compact Triangle vs. 2-2 Box",
+        description: "X1 pressures #3 with near-side arm high, X2 protects the weak lane, and X3 sits centered between #1 and #2.",
+        ballHolder: "O3",
+        gk: { x: 46, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 35, y: 15.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 67, y: 36 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 35, y: 29 },
+          { id: "X2", num: "X2", x: 56, y: 26 },
+          { id: "X3", num: "X3", x: 46, y: 16 }
+        ]
+      },
+      {
+        title: "Step 2: Synchronized Shift & Lane Drop (#3 → #4)",
+        description: "As #3 swings to #4, X2 explodes out to zone-block #4's near corner, X3 slides to front #2, and X1 drops into the diagonal post lane.",
+        ballHolder: "O4",
+        passFrom: "O3",
+        passTo: "O4",
+        passType: "dry",
+        gk: { x: 53.5, y: 9.3 },
+        offense: [
+          { id: "O1", num: "1", x: 35, y: 15.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 67, y: 35 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 45, y: 24 },
+          { id: "X2", num: "X2", x: 65, y: 29 },
+          { id: "X3", num: "X3", x: 58, y: 16 }
+        ]
+      },
+      {
+        title: "Step 3: Zone-Block Near & Goalie Owns Far (#4 Shot Saved)",
+        description: "With X1 sealing the pass to #1 and X2 locking up the near corner, #4 is forced into a contested far-corner shot saved cleanly by the goalkeeper.",
+        ballHolder: "O4",
+        shotTo: { x: 43, y: 8.8 },
+        gk: { x: 48, y: 9.1 },
+        offense: [
+          { id: "O1", num: "1", x: 35, y: 15.5 },
+          { id: "O2", num: "2", x: 65, y: 15.5 },
+          { id: "O3", num: "3", x: 33, y: 36 },
+          { id: "O4", num: "4", x: 66, y: 34 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 46, y: 22 },
+          { id: "X2", num: "X2", x: 65, y: 30 },
+          { id: "X3", num: "X3", x: 57, y: 16 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      defense: [
+        { id: "X1", label: "X1 (Left Top Defender)", positioning: "Pressuring #3 → dropping to post lane.", assignment: "Block #3's near corner on ball-side, then sink into the passing lane to #1 when the ball swings.", technique: "Keep hips high and off-ball arm up in the lane." },
+        { id: "X2", label: "X2 (Right Top Defender)", positioning: "Weak-side lane → exploding to #4.", assignment: "Close out fast on the pass to #4 and raise your left arm straight up to seal the near post.", technique: "Two fast strokes out, then pop vertical without fouling." },
+        { id: "X3", label: "X3 (Bottom Center Defender)", positioning: "Centered between the two 2m posts.", assignment: "Stay calm on the midline, front the ball-side post, and keep hands active against bounce passes.", technique: "Slide laterally with wide eggbeater legs." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "1m off goal line.", assignment: "Call the near-side block loudly and own the open cross-cage corner.", technique: "Wait for the shooter's wrist release before lunging." }
+      ],
+      offense: [
+        { id: "O1", label: "#1 Left Post", positioning: "2m left post.", assignment: "Look for a narrow window behind X1.", technique: "Hold inside position." },
+        { id: "O2", label: "#2 Right Post", positioning: "2m right post.", assignment: "Pin X3 ball-side.", technique: "Keep shoulders square to the ball." },
+        { id: "O3", label: "#3 Left Perimeter", positioning: "5m left.", assignment: "Swing quickly to #4.", technique: "Flat dry pass." },
+        { id: "O4", label: "#4 Right Perimeter", positioning: "5m right.", assignment: "Read X2's closeout and X1's drop.", technique: "Elevate high on catch." }
+      ]
+    }
+  },
+  {
+    id: "pb-12u-5v5-umbrella",
+    traditionalName: "12U 5v5 Arc: Center Entry & Pop",
+    teamCallName: "Junior Arc",
+    category: "12U 5-on-5",
+    side: "offense",
+    formation: "4-1 Arc",
+    ageGroup: "12U",
+    playersPerSide: 6,
+    overallDescription: "Foundational 12U 5-on-5 half-court offense with four perimeter attackers around one 2m center (#5). Swinging from #2 to #3 opens the wet entry into #5, forcing a double-team drop that leaves #2 open for the pop-out catch-and-shoot.",
+    whenToUse: "Standard 12U 5-on-5 half-court possessions when your 2m center establishes strong inside position.",
+    bestAgainst: "Defenses that aggressively double-team or crash onto the 2m center on every entry pass.",
+    steps: [
+      {
+        title: "Step 1: Swing Perimeter & Seal 2m (#2 → #3)",
+        description: "#2 swings a crisp dry pass across to #3 on the right flat while #5 seals X5 on the right hip at 2m.",
+        ballHolder: "O3",
+        passFrom: "O2",
+        passTo: "O3",
+        passType: "dry",
+        gk: { x: 52, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 16, y: 20 },
+          { id: "O2", num: "2", x: 34, y: 38 },
+          { id: "O3", num: "3", x: 66, y: 38 },
+          { id: "O4", num: "4", x: 84, y: 20 },
+          { id: "O5", num: "5", x: 50, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 21, y: 22 },
+          { id: "X2", num: "X2", x: 36, y: 33 },
+          { id: "X3", num: "X3", x: 64, y: 33 },
+          { id: "X4", num: "X4", x: 79, y: 22 },
+          { id: "X5", num: "X5", x: 48, y: 14 }
+        ]
+      },
+      {
+        title: "Step 2: Wet Entry to 2m & Draw Crash (#3 → #5)",
+        description: "#3 drops a clean wet pass to #5's open right side. X2 crashes deep to double-team #5 while #2 steps into the 5.5m pocket.",
+        ballHolder: "O5",
+        passFrom: "O3",
+        passTo: "O5",
+        passType: "wet",
+        gk: { x: 50, y: 9.3 },
+        offense: [
+          { id: "O1", num: "1", x: 15, y: 19 },
+          { id: "O2", num: "2", x: 35, y: 34 },
+          { id: "O3", num: "3", x: 67, y: 36 },
+          { id: "O4", num: "4", x: 84, y: 19 },
+          { id: "O5", num: "5", x: 52, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 21, y: 21 },
+          { id: "X2", num: "X2", x: 44, y: 23 },
+          { id: "X3", num: "X3", x: 65, y: 32 },
+          { id: "X4", num: "X4", x: 79, y: 21 },
+          { id: "X5", num: "X5", x: 49, y: 14 }
+        ]
+      },
+      {
+        title: "Step 3: Kick-Out Pop & Catch-and-Shoot (#5 → #2 → Goal)",
+        description: "Reading X2's double-team, #5 pops a dry pass out to #2 stepping into the 5.5m pocket for an uncontested shot into the open left corner.",
+        ballHolder: "O2",
+        passFrom: "O5",
+        passTo: "O2",
+        passType: "dry",
+        shotTo: { x: 41, y: 3.8 },
+        gk: { x: 51.5, y: 9.2 },
+        options: [
+          { from: "O5", to: "GOAL", passType: "shot", note: "If X2 stays home on #2, #5 turns inside X5 for a quick step-out sweep shot." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 15, y: 19 },
+          { id: "O2", num: "2", x: 36, y: 33 },
+          { id: "O3", num: "3", x: 67, y: 36 },
+          { id: "O4", num: "4", x: 84, y: 19 },
+          { id: "O5", num: "5", x: 52, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 21, y: 21 },
+          { id: "X2", num: "X2", x: 42, y: 26 },
+          { id: "X3", num: "X3", x: 65, y: 32 },
+          { id: "X4", num: "X4", x: 79, y: 21 },
+          { id: "X5", num: "X5", x: 50, y: 14 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Left Wing", positioning: "2m line wide left.", assignment: "Hold width so X1 cannot pinch onto #2 or #5.", technique: "Keep ball-ready base facing #5." },
+        { id: "O2", label: "#2 Left Flat", positioning: "5.5m left perimeter.", assignment: "Swing to #3, watch X2 crash, and step into the shooting pocket for #5's kick-out.", technique: "Load your legs before catching so you shoot on zero pumps." },
+        { id: "O3", label: "#3 Right Flat", positioning: "5.5m right perimeter.", assignment: "Receive from #2 and drop a crisp wet entry pass to #5's sealed right hand.", technique: "Place the ball 1m off #5's open shoulder." },
+        { id: "O4", label: "#4 Right Wing", positioning: "2m line wide right.", assignment: "Stretch X4 wide to keep the strong-side post lane clean.", technique: "Stay active as a reset outlet." },
+        { id: "O5", label: "#5 Center", positioning: "2m center.", assignment: "Seal X5 on your hip for the wet entry; read X2's drop and pop the ball cleanly out to #2.", technique: "Keep your head up and use your off-hand to protect inside water." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Left Wing Def)", positioning: "Pressuring #1.", assignment: "Stay between #1 and the ball without drifting too far inside.", technique: "Keep hips high." },
+        { id: "X2", label: "X2 (Left Flat Dropper)", positioning: "5m left → crashing to #5.", assignment: "If you crash onto #5, recover out immediately when #5 picks up the ball.", technique: "Explode back out with two freestyle strokes and block near post." },
+        { id: "X3", label: "X3 (Right Flat Def)", positioning: "Pressuring #3.", assignment: "Force a high, slow entry pass into #5.", technique: "Press #3's passing shoulder." },
+        { id: "X4", label: "X4 (Right Wing Def)", positioning: "Pressuring #4.", assignment: "Deny #4's backdoor cut while watching #5.", technique: "Hold inside-water leverage." },
+        { id: "X5", label: "X5 (2m Center Def)", positioning: "Behind #5 at 2m.", assignment: "Communicate the drop early and fight for front hip control.", technique: "Stay hips-high behind #5 without fouling." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "Tracking ball movement.", assignment: "Ready for #5's turn, then push laterally on the kick-out to #2.", technique: "Stay balanced in eggbeater until the pass releases." }
+      ]
+    }
+  },
+  {
+    id: "pb-12u-5v4-manup",
+    traditionalName: "12U 5v4 Man-Up: 3-2 Back Post",
+    teamCallName: "Junior 3-2",
+    category: "12U 5-on-4 Man-Up",
+    side: "offense",
+    formation: "3-2 Man-Up",
+    ageGroup: "12U",
+    playersPerSide: 6,
+    overallDescription: "High-percentage 12U 5-on-4 powerplay using a 3-2 umbrella against a 2-2 box. Rapid ball movement from Left Flat (#2) through Point (#3) to Right Flat (#4) pulls the box right and opens #1 crashing the weak back post.",
+    whenToUse: "Standard 12U 5-on-4 man-up possessions against a compact 2-2 box defense.",
+    bestAgainst: "4-defender boxes that over-shift toward the perimeter ball side.",
+    steps: [
+      {
+        title: "Step 1: Set 3-2 Umbrella & Swing (#2 → #3)",
+        description: "#2 starts left flat and snaps a crisp dry pass up to Point (#3) while #1 and #5 hold 2m post depth.",
+        ballHolder: "O3",
+        passFrom: "O2",
+        passTo: "O3",
+        passType: "dry",
+        gk: { x: 50, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 17 },
+          { id: "O2", num: "2", x: 34, y: 34 },
+          { id: "O3", num: "3", x: 50, y: 42 },
+          { id: "O4", num: "4", x: 66, y: 34 },
+          { id: "O5", num: "5", x: 82, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 35, y: 29 },
+          { id: "X2", num: "X2", x: 65, y: 29 },
+          { id: "X3", num: "X3", x: 36, y: 17 },
+          { id: "X4", num: "X4", x: 64, y: 17 }
+        ]
+      },
+      {
+        title: "Step 2: Hit Right Flat & Pull Box Right (#3 → #4)",
+        description: "#3 swings immediately to #4. X2 steps out to zone-block #4 while X3 and X4 shift right, leaving #1 stepping into the weak back post.",
+        ballHolder: "O4",
+        passFrom: "O3",
+        passTo: "O4",
+        passType: "dry",
+        gk: { x: 54, y: 9.3 },
+        offense: [
+          { id: "O1", num: "1", x: 36, y: 14.5 },
+          { id: "O2", num: "2", x: 33, y: 35 },
+          { id: "O3", num: "3", x: 51, y: 41 },
+          { id: "O4", num: "4", x: 66, y: 33.5 },
+          { id: "O5", num: "5", x: 82, y: 18 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 44, y: 29 },
+          { id: "X2", num: "X2", x: 65, y: 29 },
+          { id: "X3", num: "X3", x: 51, y: 16.5 },
+          { id: "X4", num: "X4", x: 70, y: 17 }
+        ]
+      },
+      {
+        title: "Step 3: Pump & Cross-Post Finish (#4 → #1 → Left Corner)",
+        description: "#4 pumps high to freeze X2 and the goalkeeper, then fires a flat pass across to #1 on the weak back post for a one-touch finish.",
+        ballHolder: "O1",
+        passFrom: "O4",
+        passTo: "O1",
+        passType: "dry",
+        shotTo: { x: 41, y: 3.8 },
+        gk: { x: 52, y: 9.2 },
+        options: [
+          { from: "O4", to: "O5", passType: "dry", note: "If X4 drops inside off #5, kick wide to #5 on the right wing for an open shot." }
+        ],
+        offense: [
+          { id: "O1", num: "1", x: 38, y: 13.5 },
+          { id: "O2", num: "2", x: 33, y: 35 },
+          { id: "O3", num: "3", x: 51, y: 41 },
+          { id: "O4", num: "4", x: 65, y: 33 },
+          { id: "O5", num: "5", x: 81, y: 18.5 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 47, y: 24 },
+          { id: "X2", num: "X2", x: 65, y: 30 },
+          { id: "X3", num: "X3", x: 49, y: 16 },
+          { id: "X4", num: "X4", x: 72, y: 17.5 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      offense: [
+        { id: "O1", label: "#1 Weak Back Post", positioning: "2m left wing → sliding inside left post.", assignment: "Time your step-in toward the left post as #3 passes to #4 and finish on one touch.", technique: "Keep your torso facing #4 with a high target hand." },
+        { id: "O2", label: "#2 Left Flat", positioning: "5m left flat.", assignment: "Move the ball quickly to #3 and hold spacing to keep X1 from dropping early.", technique: "Pass off the water cleanly without extra pumps." },
+        { id: "O3", label: "#3 Point", positioning: "6m center point.", assignment: "Quick-touch swing from #2 to #4 to beat the defensive slide.", technique: "Catch and release in one fluid motion." },
+        { id: "O4", label: "#4 Right Flat", positioning: "5m right flat.", assignment: "Pump once to hold X2 and the goalkeeper, then thread the cross-post pass to #1.", technique: "High release so X1's trailing arm cannot tip the pass." },
+        { id: "O5", label: "#5 Right Wing", positioning: "2m right wing.", assignment: "Hold X4 wide on the right wing so the post lane stays open.", technique: "Stay ready for a quick dump if X4 pinches inside." }
+      ],
+      defense: [
+        { id: "X1", label: "X1 (Left Top)", positioning: "5m left → dropping into diagonal lane.", assignment: "Drop into the cross-post passing lane to #1 as soon as the ball reaches #4.", technique: "Scull backward with inside arm raised." },
+        { id: "X2", label: "X2 (Right Top)", positioning: "Pressuring #4 at 5m.", assignment: "Zone-block #4's near-side corner without biting on the first pump.", technique: "Lock your left block arm straight up." },
+        { id: "X3", label: "X3 (Left Bottom)", positioning: "Protecting 2m posts.", assignment: "Stay connected to #1's post cut rather than over-chasing right.", technique: "Keep hips square and eyes on the ball." },
+        { id: "X4", label: "X4 (Right Bottom)", positioning: "Between #5 and the midline.", assignment: "Cover #5 on the right wing while communicating the weak-side cut.", technique: "Keep active hands in the water." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "1m off goal line.", assignment: "Trust X2's near-side block and explode across to the left post on the pass.", technique: "Push off laterally the instant #4 releases." }
+      ]
+    }
+  },
+  {
+    id: "pb-12u-4v5-def",
+    traditionalName: "12U 4v5 Man-Down: 2-2 Box Shift",
+    teamCallName: "Junior Box",
+    category: "12U 4-on-5 Defense",
+    side: "defense",
+    formation: "2-2 Box",
+    ageGroup: "12U",
+    playersPerSide: 6,
+    overallDescription: "Coordinated 12U 4-on-5 man-down defense using a tight 2-2 box against a 3-2 umbrella. All four defenders shift together on the ball flight so the top ball-side defender zone-blocks the near corner while the weak-side top defender drops into the diagonal post lane.",
+    whenToUse: "Every 12U 4-on-5 man-down possession to seal 2m and force low-percentage perimeter shots.",
+    bestAgainst: "3-2 umbrella powerplays that rely on cross-flat skips to create open looks.",
+    steps: [
+      {
+        title: "Step 1: Compact 2-2 Box on Left Swing (#3 → #2)",
+        description: "As #3 swings to #2, X1 steps out to zone-block #2's near corner while X3 fronts #1 and X2 protects the middle lane.",
+        ballHolder: "O2",
+        passFrom: "O3",
+        passTo: "O2",
+        passType: "dry",
+        gk: { x: 45.5, y: 9.4 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 17 },
+          { id: "O2", num: "2", x: 34, y: 34 },
+          { id: "O3", num: "3", x: 50, y: 42 },
+          { id: "O4", num: "4", x: 66, y: 34 },
+          { id: "O5", num: "5", x: 82, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 35, y: 29 },
+          { id: "X2", num: "X2", x: 55, y: 28 },
+          { id: "X3", num: "X3", x: 28, y: 18 },
+          { id: "X4", num: "X4", x: 66, y: 18 }
+        ]
+      },
+      {
+        title: "Step 2: Box Shift on Cross-Flat Skip (#2 → #4)",
+        description: "#2 skips across to #4. X2 explodes out to zone-block #4's near corner, X4 fronts #5, X3 protects center, and X1 drops into the post lane.",
+        ballHolder: "O4",
+        passFrom: "O2",
+        passTo: "O4",
+        passType: "skip",
+        gk: { x: 53.5, y: 9.3 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 17 },
+          { id: "O2", num: "2", x: 34, y: 34 },
+          { id: "O3", num: "3", x: 50, y: 42 },
+          { id: "O4", num: "4", x: 66, y: 34 },
+          { id: "O5", num: "5", x: 82, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 46, y: 25 },
+          { id: "X2", num: "X2", x: 65, y: 29 },
+          { id: "X3", num: "X3", x: 38, y: 17 },
+          { id: "X4", num: "X4", x: 72, y: 18 }
+        ]
+      },
+      {
+        title: "Step 3: Seal Near & Funnel Shot to GK (#4 Shot Saved)",
+        description: "With inside lanes closed by X1 and X3 and near-side sealed by X2, #4 shoots across cage directly into the goalkeeper's owned far corner.",
+        ballHolder: "O4",
+        shotTo: { x: 43, y: 8.8 },
+        gk: { x: 48, y: 9.1 },
+        offense: [
+          { id: "O1", num: "1", x: 18, y: 17 },
+          { id: "O2", num: "2", x: 34, y: 34 },
+          { id: "O3", num: "3", x: 50, y: 42 },
+          { id: "O4", num: "4", x: 66, y: 34 },
+          { id: "O5", num: "5", x: 82, y: 17 }
+        ],
+        defense: [
+          { id: "X1", num: "X1", x: 47, y: 23 },
+          { id: "X2", num: "X2", x: 65, y: 30 },
+          { id: "X3", num: "X3", x: 40, y: 17 },
+          { id: "X4", num: "X4", x: 73, y: 18 }
+        ]
+      }
+    ],
+    positionBreakdown: {
+      defense: [
+        { id: "X1", label: "X1 (Left Top)", positioning: "Pressuring #2 → dropping into diagonal post lane.", assignment: "Block #2's near post on ball-side, then sink into the middle passing lane on the skip to #4.", technique: "Keep your eyes on #4's shoulders while protecting 2m." },
+        { id: "X2", label: "X2 (Right Top)", positioning: "Mid-lane help → closing out on #4.", assignment: "Sprint out on the skip flight and lock your left arm straight up to seal #4's near corner.", technique: "Do not jump early on pump fakes — stay tall on eggbeater." },
+        { id: "X3", label: "X3 (Left Bottom)", positioning: "2m left → sliding toward midline.", assignment: "Front #1 early, then pinch toward the center post as the ball moves to #4.", technique: "Keep one hand active in the bounce-pass lane." },
+        { id: "X4", label: "X4 (Right Bottom)", positioning: "2m right.", assignment: "Deny #5 inside position on the right wing without fouling.", technique: "Keep inside-water leverage between #5 and the goal." },
+        { id: "GK", label: "GK (Goalkeeper)", positioning: "Tracking skip across goal.", assignment: "Communicate X2's near-side block loudly and own the far cross-cage corner.", technique: "Push off balanced on your legs as the ball crosses midline." }
+      ],
+      offense: [
+        { id: "O1", label: "#1 Left Wing", positioning: "2m left.", assignment: "Hold depth.", technique: "Keep hips high." },
+        { id: "O2", label: "#2 Left Flat", positioning: "5m left.", assignment: "Fire a flat skip to #4.", technique: "Quick release." },
+        { id: "O3", label: "#3 Point", positioning: "6m center.", assignment: "Swing quickly to #2.", technique: "Square shoulders." },
+        { id: "O4", label: "#4 Right Flat", positioning: "5m right.", assignment: "Attack X2's closeout.", technique: "High pump." },
+        { id: "O5", label: "#5 Right Wing", positioning: "2m right.", assignment: "Stretch X4 wide.", technique: "Show target hand." }
+      ]
+    }
   }
 ];
 

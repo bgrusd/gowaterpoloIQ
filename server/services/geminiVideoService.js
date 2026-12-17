@@ -13,6 +13,66 @@
  * video download required.
  */
 
+import {
+  buildTacticalFormatPromptBlock,
+  normalizeAgeGroup,
+  normalizeDivision,
+  normalizePlayersPerSide
+} from "../utils/waterPoloFormat.js";
+
+function resolveServiceTacticalContext(tacticalContext, play = null) {
+  const src = tacticalContext && typeof tacticalContext === "object" ? tacticalContext : {};
+  const playObj = play?.play && typeof play.play === "object" ? play.play : (play && typeof play === "object" ? play : {});
+  const ageGroup =
+    normalizeAgeGroup(src.ageGroup || "") ||
+    normalizeAgeGroup(playObj.ageGroup || "");
+  const division =
+    normalizeDivision(src.division || src.gender || "") ||
+    normalizeDivision(playObj.division || playObj.gender || "");
+  const candidates = [src.playersPerSide, playObj.playersPerSide, playObj.tactical2D?.playersPerSide];
+  let explicitPps;
+  for (const cand of candidates) {
+    const n = Number(cand);
+    if (n === 5 || n === 6 || n === 7) {
+      explicitPps = n;
+      break;
+    }
+  }
+  if (!ageGroup && !division && explicitPps === undefined) return null;
+  return {
+    ageGroup,
+    division,
+    playersPerSide: normalizePlayersPerSide(explicitPps, ageGroup)
+  };
+}
+
+function formatBlockPrefix(tacticalContext, play = null) {
+  const ctx = resolveServiceTacticalContext(tacticalContext, play);
+  if (!ctx) return "";
+  const block = buildTacticalFormatPromptBlock(ctx);
+  return block ? `${block}\n\n` : "";
+}
+
+function getMaxFieldCapsForContext(tacticalContext, play = null) {
+  const ctx = resolveServiceTacticalContext(tacticalContext, play);
+  if (!ctx) return 6;
+  if (ctx.playersPerSide === 5) return 4;
+  if (ctx.playersPerSide === 6) return 5;
+  return 6;
+}
+
+function capPlayerListToFormat(list, maxField) {
+  if (!Array.isArray(list) || maxField >= 6) return list;
+  const gk = list.filter((p) => String(p?.id || "").toUpperCase() === "GK");
+  const field = list.filter((p) => String(p?.id || "").toUpperCase() !== "GK");
+  const withinRange = field.filter((p) => {
+    const n = Number(String(p?.id || p?.num || "").replace(/\D/g, ""));
+    return !Number.isFinite(n) || n === 0 || n <= maxField;
+  });
+  const picked = (withinRange.length >= Math.min(field.length, 2) ? withinRange : field).slice(0, maxField);
+  return [...picked, ...gk];
+}
+
 export const SUPPORTED_GEMINI_MODELS = [
   { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Recommended — Multimodal Tactical & Video)", tier: "GA" },
   { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Fast Multimodal · Free Tier)", tier: "Gemini 4" },
@@ -49,18 +109,22 @@ export const DEFAULT_GEMINI_MODEL = process.env.GEMINI_DEFAULT_MODEL || "gemini-
 function buildIngestionPrompt(videoTitle, options) {
   const count = Math.max(1, Math.min(25, Number(options.maxDrills) || 10));
   const side = options.side === "offense" || options.side === "defense" ? options.side : "both";
+  const tacticalBlock = formatBlockPrefix(options?.tacticalContext);
+  const maxField = getMaxFieldCapsForContext(options?.tacticalContext);
+  const offRange = maxField === 4 ? `["O1","O2","O3","O4"]` : maxField === 5 ? `["O1","O2","O3","O4","O5"]` : `["O1","O2","O3","O4","O5","O6"]`;
+  const defRange = maxField === 4 ? `["X1","X2","X3","X4","GK"]` : maxField === 5 ? `["X1","X2","X3","X4","X5","GK"]` : `["X1","X2","X3","X4","X5","X6","GK"]`;
   const avoidTs = Array.isArray(options.existingTimestamps) && options.existingTimestamps.length
     ? `\nIMPORTANT: Avoid duplicating plays within ±8 seconds of these already-extracted timestamps: [${options.existingTimestamps.map(t => Number(t).toFixed(1) + "s").join(", ")}]. Find NEW moments across other parts of the match.`
     : "";
 
   const sideInstruction = side === "offense"
-    ? `Extract ALL ${count} drills from the OFFENSIVE decision-making perspective ("side": "offense") — prioritizing normal 6-on-6 front-court possessions (escaping heavy press to find an open outlet/V-cut, reading M-drops & wing crashes, wet center entries, backdoor/cross drives, 2m kick-outs), transition counters, AND 6-on-5 powerplays.`
+    ? `Extract ALL ${count} drills from the OFFENSIVE decision-making perspective ("side": "offense") — prioritizing normal front-court possessions (escaping heavy press to find an open outlet/V-cut, reading M-drops & wing crashes, wet center entries, backdoor/cross drives, 2m kick-outs), transition counters, AND man-up powerplays.`
     : side === "defense"
-      ? `Extract ALL ${count} drills from the DEFENSIVE decision-making perspective ("side": "defense") — prioritizing 6-on-6 front-court defense (press traps, M-drop & 2m center help timing, fronting with back-side lob help, drive switches, goalie reads), transition defense, AND 5-on-6 man-down rotations.`
-      : `Extract a BALANCED MIX of approximately HALF OFFENSE ("side": "offense") and HALF DEFENSE ("side": "defense") drills across the ${count} total plays — covering normal 6-on-6 front-court offense & defense (heavy press escapes where a pressed ball carrier must find the open teammate, M-drops, crashes, center seals, drives, press traps, defensive switches), transition counters, AND 6-on-5 / 5-on-6 special teams (do NOT limit plays to 6-on-5).`;
+      ? `Extract ALL ${count} drills from the DEFENSIVE decision-making perspective ("side": "defense") — prioritizing front-court defense (press traps, M-drop & 2m center help timing, fronting with back-side lob help, drive switches, goalie reads), transition defense, AND man-down rotations.`
+      : `Extract a BALANCED MIX of approximately HALF OFFENSE ("side": "offense") and HALF DEFENSE ("side": "defense") drills across the ${count} total plays — covering normal front-court offense & defense (heavy press escapes where a pressed ball carrier must find the open teammate, M-drops, crashes, center seals, drives, press traps, defensive switches), transition counters, AND man-up / man-down special teams.`;
 
   return `
-You are an Olympic and NCAA Division I water polo video analyst building comprehensive, full-game "Pause-and-Predict" (Temporal Occlusion) IQ training drills from match film.
+${tacticalBlock}You are an Olympic and NCAA Division I water polo video analyst building comprehensive, full-game "Pause-and-Predict" (Temporal Occlusion) IQ training drills from match film.
 
 Analyze this ENTIRE water polo video ("${videoTitle}") and extract ${count} distinct, high-value "Pause-and-Predict" drills spread EVENLY across the full timeline of the video (early, middle, and late game / across all quarters shown — do NOT cluster all clips at the start).${avoidTs}
 
@@ -72,13 +136,13 @@ For EACH drill:
 3. Set "side" to either "offense" or "defense":
    - For "offense" drills:
      * "question": "Where is the open pass or shot, and what is the defense giving up?"
-     * "correctTargetId" and "targetOptions" MUST use offensive cap IDs from ["O1","O2","O3","O4","O5","O6"] (Left Wing #1, Left Flat #2, Point #3, Right Flat #4, Right Wing #5, Center #6).
+     * "correctTargetId" and "targetOptions" MUST use offensive cap IDs from ${offRange}.
      * "defenseOptions" describe what defensive breakdown/gap the defense surrendered.
      * "pillar" from: "6-on-5 Powerplay", "Drop & Zone Recognition", "Center Entry & Seal", "Press Counters & Drives", "Transition & Counterattack", "Shot-Clock Crunch".
      * "templateKey" from: "6on5-weak-post", "6on5-skip-wing", "hc-mdrop", "hc-wing-crash", "hc-center-seal", "hc-backdoor-drive", "counter-3on2".
    - For "defense" drills:
      * "question": "Which defender must rotate or drop, and what offensive threat must you shut down?"
-     * "correctTargetId" and "targetOptions" MUST use defensive cap IDs from ["X1","X2","X3","X4","X5","X6","GK"] (X1–X6 defenders or GK goalkeeper).
+     * "correctTargetId" and "targetOptions" MUST use defensive cap IDs from ${defRange}.
      * "defenseOptions" describe the exact offensive threat / primary danger the defense must take away.
      * "pillar" from: "5-on-6 Man-Down Defense", "2m Center Defense & Drop Timing", "Crash & Zone Recovery", "Transition & Counter Defense", "Shot-Block & Goalie Reads".
      * "templateKey" from: "5on6-mandown-rotate", "def-mdrop-help", "def-counter-2on3", "6on5-skip-wing", "hc-mdrop", "hc-wing-crash".
@@ -793,12 +857,13 @@ function synthesizeStepDescriptionsFromActions(actions = [], beats = [], fallbac
   });
 }
 
-function buildVerified2DFromPlayMeta(kf) {
+function buildVerified2DFromPlayMeta(kf, tacticalContext = null) {
   const form = String(kf.formation || "").toLowerCase();
   const def = String(kf.defenseScheme || "").toLowerCase();
   const carrier = String(kf.ballHolder || "O3").toUpperCase();
   const courtMode = normalizeCourtMode(kf.courtMode);
   const attackDir = kf.attackDirection === "left-cage" ? "left-cage" : "right-cage";
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
 
   if (courtMode === "full") {
     const goRight = attackDir === "right-cage";
@@ -832,8 +897,12 @@ function buildVerified2DFromPlayMeta(kf) {
           { id: "X5", num: "X5", x: 32, y: 20 },
           { id: "X6", num: "X6", x: 18, y: 34 }
         ];
-    const validCarrier = offense.some(p => p.id === carrier) ? carrier : offense[2].id;
-    return { offense, defense, ballHolder: validCarrier };
+    const validCarrier = offense.some(p => p.id === carrier) ? carrier : offense[0].id;
+    return {
+      offense: maxField < 6 ? capPlayerListToFormat(offense, maxField) : offense,
+      defense: maxField < 6 ? capPlayerListToFormat(defense, maxField) : defense,
+      ballHolder: validCarrier
+    };
   }
 
   let offense, defense;
@@ -916,6 +985,11 @@ function buildVerified2DFromPlayMeta(kf) {
         { id: "X5", num: "X5", x: 80, y: 22 }, { id: "X6", num: "X6", x: 50, y: 13.5 }
       ];
     }
+  }
+  if (maxField < 6) {
+    offense = capPlayerListToFormat(offense, maxField);
+    const isManUp = /6-on-5|5-on-4|4-on-3|man-up|power play|4-2|3-2|2-2/.test(form) && !/3-3/.test(form);
+    defense = capPlayerListToFormat(defense, isManUp ? Math.max(2, maxField - 1) : maxField);
   }
   const validCarrier = offense.some(p => p.id === carrier) ? carrier : offense[0].id;
   return { offense, defense, ballHolder: validCarrier };
@@ -1162,6 +1236,7 @@ export async function extractTacticalGameTimeline(video, options = {}) {
   const apiKey = resolveGeminiApiKey(options.apiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
   const depth = options.depth === "quick" ? "quick" : "full";
+  const tacticalBlock = formatBlockPrefix(options?.tacticalContext);
 
   if (!apiKey) {
     if (options.allowDemo) return buildDemoTacticalTimeline(video);
@@ -1179,7 +1254,7 @@ export async function extractTacticalGameTimeline(video, options = {}) {
 
   async function extractSingleWindow({ label, quarterTag, trustedSegment = false, focusInstructions, count, startOffset, endOffset, windowStartSec = 0, windowEndSec = Infinity }) {
     const prompt = `
-You are an Olympic water polo video analyst logging ONLY VISUALLY CONFIRMED key plays in "${video.title}".
+${tacticalBlock}You are an Olympic water polo video analyst logging ONLY VISUALLY CONFIRMED key plays in "${video.title}".
 SCOPE: ${focusInstructions}
 
 VISUAL-FIRST POSSESSION TIMING RULE (CRITICAL):
@@ -1288,7 +1363,7 @@ Return STRICT COMPACT JSON (no markdown fences):
         const roundedStart = Math.max(0, Math.min(roundedOutcome, Math.round(playStartSec)));
         const clipDurationSec = Math.max(6, Math.min(35, Math.round(roundedOutcome - roundedStart) + 3));
 
-        const geo = buildVerified2DFromPlayMeta(kf);
+        const geo = buildVerified2DFromPlayMeta(kf, options?.tacticalContext);
         const actions = synthesizeActionsFromPlayMeta(kf, geo);
         const hasWin = Number.isFinite(windowEndSec) && windowEndSec > windowStartSec;
         const edgeDist = hasWin
@@ -2322,7 +2397,7 @@ function sanitizeCourtCalibration(cIn, attackDirRaw, courtModeRaw) {
   return { attackDirection, courtMode, ...candidate };
 }
 
-function sanitizeDetectedPins(rawList) {
+function sanitizeDetectedPins(rawList, maxField = 6) {
   const clampUV = (n, fallback) => {
     let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
@@ -2369,14 +2444,14 @@ function sanitizeDetectedPins(rawList) {
 
     const prefix = team === "defense" ? "X" : "O";
     const used = team === "defense" ? usedDefIds : usedOffIds;
-    if (used.size >= 6) continue;
+    if (used.size >= maxField) continue;
 
     const reqNum = Number(rawId.replace(/\D/g, ""));
-    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= 6 && !used.has(`${prefix}${reqNum}`)
+    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= maxField && !used.has(`${prefix}${reqNum}`)
       ? reqNum
       : 0;
     if (!assignedNum) {
-      for (let n = 1; n <= 6; n++) {
+      for (let n = 1; n <= maxField; n++) {
         if (!used.has(`${prefix}${n}`)) {
           assignedNum = n;
           break;
@@ -2405,6 +2480,7 @@ export async function deepAnalyzePlayClip(
     endSec: explicitEndSec,
     fps: requestedFps,
     savedCourtCalibration = null,
+    tacticalContext = null,
     apiKey = "",
     projectId = "",
     model = DEFAULT_GEMINI_MODEL
@@ -2462,8 +2538,10 @@ ${JSON.stringify(priorCal)}
 `
     : "";
 
+  const tacticalBlock = formatBlockPrefix(tacticalContext);
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
   const prompt = `
-You are an Olympic water polo video vision analyst extracting real visual player tracking and tactical sequences from this high-FPS clip (${startSec}s to ${endSec}s) of "${video.title || "Match Film"}".
+${tacticalBlock}You are an Olympic water polo video vision analyst extracting real visual player tracking and tactical sequences from this high-FPS clip (${startSec}s to ${endSec}s) of "${video.title || "Match Film"}".
 
 STRICT VISUAL-FIRST EXTRACTION RULE (MANDATORY):
 - DO NOT rely on announcer commentary or audio for player locations, pass order, ball carrier, or formation — extract directly from the VISUAL FRAMES (colored caps in the water, yellow ball, lane line / 2m / 5m / 6m markers, and goal cage).
@@ -2487,8 +2565,8 @@ VISUAL EXTRACTION REQUIREMENTS (watch ALL frames carefully, do NOT guess):
    - For EACH snapshot, provide:
      * "timestampSec": exact second inside [${startSec}, ${endSec}]
      * "beatLabel": crisp, short broadcast-style tactical label (2-4 words max, e.g., "Setup", "GK Outlet Pass", "Lead Counter Pass", "Weak-Side Drive", "Cross-Cage Finish")
-     * "ballCarrierId": exact visible cap holding the yellow ball ("O1".."O6" | "GK" | "IN_FLIGHT")
-     * "detections": every visible offense cap ("O1".."O6"), defense cap ("X1".."X6"), goalie ("GK"), and the yellow "BALL" with normalized image coordinates (u, v), optional bbox [ymin, xmin, ymax, xmax], and confidence.
+     * "ballCarrierId": exact visible cap holding the yellow ball ("O1".."O${maxField}" | "GK" | "IN_FLIGHT")
+     * "detections": every visible offense cap ("O1".."O${maxField}"), defense cap ("X1".."X${maxField}"), goalie ("GK"), and the yellow "BALL" with normalized image coordinates (u, v), optional bbox [ymin, xmin, ymax, xmax], and confidence.
    - Map Left Wing (O1) / Left Flat (O2) / Point (O3) / Right Flat (O4) / Right Wing (O5) / Center (O6) consistently across ALL beats from offense's perspective facing the cage.
 3. GROUNDED TACTICAL SEQUENCE ("playSequence") & PLAY-BY-PLAY CUES ("stepDescriptions"):
    - Every pass, drive, and shot in "playSequence" MUST match the actual visual ball-carrier transfers and swimmer movements seen across "keyBeatDetections".
@@ -2655,7 +2733,7 @@ Return STRICT JSON (no markdown fences):
     .slice(0, 6)
     .map((b) => {
       const ts = Math.max(startSec, Math.min(endSec, Math.round(Number(b?.timestampSec ?? validPlayStart))));
-      const detections = sanitizeDetectedPins(b?.detections);
+      const detections = sanitizeDetectedPins(b?.detections, maxField);
       if (!detections.length) return null;
       const rawCarrier = String(b?.ballCarrierId || "").toUpperCase().trim();
       const ballCarrierId = /^(O[1-7]|GK|IN_FLIGHT)$/.test(rawCarrier) ? rawCarrier : undefined;
@@ -2679,8 +2757,8 @@ Return STRICT JSON (no markdown fences):
   const useProjected = Boolean(projection.usedHomography && projection.projectedCount >= 3);
   const geo = useProjected
     ? {
-        offense: projection.offense,
-        defense: projection.defense,
+        offense: maxField < 6 ? capPlayerListToFormat(projection.offense, maxField) : projection.offense,
+        defense: maxField < 6 ? capPlayerListToFormat(projection.defense, maxField) : projection.defense,
         ballHolder: projection.ballHolder
       }
     : buildVerified2DFromPlayMeta({
@@ -2689,7 +2767,7 @@ Return STRICT JSON (no markdown fences):
         ballHolder: parsed.ballHolder,
         courtMode: resolvedCourtMode,
         attackDirection: resolvedAttackDir
-      });
+      }, tacticalContext);
 
   const keyBeatDetections = useProjected ? projection.enrichedBeats : rawKeyBeatDetections;
   const projectionSource = useProjected ? "homography-projected" : "template-fallback";
@@ -2905,8 +2983,83 @@ function safeParseJson(raw) {
   }
 }
 
-function defaultCapsForFormation(formation = "6-on-5") {
+function defaultCapsForFormation(formation = "6-on-5", tacticalContext = null) {
   const f = String(formation || "").toLowerCase();
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
+  if (/blank|empty/.test(f)) {
+    return { offense: [], defense: [] };
+  }
+  if (/counter|transition|3-on-2|3v2/.test(f)) {
+    return {
+      offense: [
+        { id: "O1", num: "1", x: 24, y: 32 },
+        { id: "O3", num: "3", x: 50, y: 38 },
+        { id: "O5", num: "5", x: 76, y: 32 }
+      ],
+      defense: [
+        { id: "X3", num: "X3", x: 48, y: 24 },
+        { id: "X5", num: "X5", x: 66, y: 22 }
+      ]
+    };
+  }
+  if (maxField === 4) {
+    const isManUp = /6-on-5|6v5|5-on-6|5v6|4-on-3|4v3|3-on-4|3v4|4-2|2-2|man-?up|man-?down/.test(f);
+    return {
+      offense: [
+        { id: "O1", num: "1", x: 32, y: 16 },
+        { id: "O2", num: "2", x: 68, y: 16 },
+        { id: "O3", num: "3", x: 32, y: 36 },
+        { id: "O4", num: "4", x: 68, y: 36 }
+      ],
+      defense: isManUp
+        ? [
+            { id: "X1", num: "X1", x: 36, y: 27 },
+            { id: "X2", num: "X2", x: 64, y: 27 },
+            { id: "X3", num: "X3", x: 50, y: 16 }
+          ]
+        : [
+            { id: "X1", num: "X1", x: 34, y: 19 },
+            { id: "X2", num: "X2", x: 66, y: 19 },
+            { id: "X3", num: "X3", x: 35, y: 32 },
+            { id: "X4", num: "X4", x: 65, y: 32 }
+          ]
+    };
+  }
+  if (maxField === 5) {
+    const isManUp = /6-on-5|6v5|5-on-6|5v6|5-on-4|5v4|4-on-5|4v5|3-2|man-?up|man-?down/.test(f);
+    return isManUp
+      ? {
+          offense: [
+            { id: "O1", num: "1", x: 16, y: 18 },
+            { id: "O2", num: "2", x: 34, y: 34 },
+            { id: "O3", num: "3", x: 50, y: 42 },
+            { id: "O4", num: "4", x: 66, y: 34 },
+            { id: "O5", num: "5", x: 84, y: 18 }
+          ],
+          defense: [
+            { id: "X1", num: "X1", x: 35, y: 29 },
+            { id: "X2", num: "X2", x: 65, y: 29 },
+            { id: "X3", num: "X3", x: 36, y: 17 },
+            { id: "X4", num: "X4", x: 64, y: 17 }
+          ]
+        }
+      : {
+          offense: [
+            { id: "O1", num: "1", x: 16, y: 20 },
+            { id: "O2", num: "2", x: 34, y: 38 },
+            { id: "O3", num: "3", x: 66, y: 38 },
+            { id: "O4", num: "4", x: 84, y: 20 },
+            { id: "O5", num: "5", x: 50, y: 17 }
+          ],
+          defense: [
+            { id: "X1", num: "X1", x: 22, y: 22 },
+            { id: "X2", num: "X2", x: 36, y: 34 },
+            { id: "X3", num: "X3", x: 64, y: 34 },
+            { id: "X4", num: "X4", x: 78, y: 22 },
+            { id: "X5", num: "X5", x: 50, y: 14 }
+          ]
+        };
+  }
   if (/3-3/.test(f) && /6-on-5|6v5|man-?up/.test(f)) {
     return {
       offense: [
@@ -3429,9 +3582,10 @@ function detectIntersectingSlashPair(s1, s2) {
  * Assigns canonical water polo cap numbers (1..6 or GK) by spatial pool zone,
  * deduplicating against already-used cap numbers and matching defenders to nearby offensive caps.
  */
-export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O", offenseCaps = [] } = {}) {
+export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O", offenseCaps = [], maxField = 6 } = {}) {
   const cx = clampCoordX(x, 50);
   const cy = clampCoordY(y, 34);
+  const capLimit = Math.max(4, Math.min(6, Number(maxField) || 6));
 
   if (team === "X") {
     if (cy <= 12 && cx >= 38 && cx <= 62 && !used.has("GK")) {
@@ -3442,7 +3596,8 @@ export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O"
     let bestDist = 14.0001;
     for (const oc of offenseCaps) {
       const ocNum = String(oc.num || String(oc.id || "").replace(/^O/i, "")).trim();
-      if (!ocNum || used.has(ocNum)) continue;
+      const ocInt = Number(ocNum);
+      if (!ocNum || used.has(ocNum) || (Number.isFinite(ocInt) && ocInt > capLimit)) continue;
       const d = Math.hypot(oc.x - cx, oc.y - cy);
       if (d < bestDist) {
         bestDist = d;
@@ -3456,12 +3611,20 @@ export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O"
   }
 
   let preferred = null;
-  if (cy <= 25 && cx >= 34 && cx <= 66) preferred = "6";
-  else if (cx < 34 && cy <= 32) preferred = "1";
-  else if (cx < 40 && cy > 32) preferred = "2";
-  else if (cx >= 38 && cx <= 62 && cy > 25) preferred = "3";
-  else if (cx > 60 && cy > 32) preferred = "4";
-  else if (cx > 66 && cy <= 32) preferred = "5";
+  if (capLimit < 6) {
+    if (cy <= 25 && cx >= 34 && cx <= 66) preferred = String(capLimit);
+    else if (cx < 34 && cy <= 32) preferred = "1";
+    else if (cx < 50 && cy > 32) preferred = "2";
+    else if (cx >= 50 && cy > 32) preferred = "3";
+    else if (cx > 66 && cy <= 32) preferred = capLimit >= 5 ? "4" : String(capLimit);
+  } else {
+    if (cy <= 25 && cx >= 34 && cx <= 66) preferred = "6";
+    else if (cx < 34 && cy <= 32) preferred = "1";
+    else if (cx < 40 && cy > 32) preferred = "2";
+    else if (cx >= 38 && cx <= 62 && cy > 25) preferred = "3";
+    else if (cx > 60 && cy > 32) preferred = "4";
+    else if (cx > 66 && cy <= 32) preferred = "5";
+  }
 
   if (preferred && !used.has(preferred)) {
     used.add(preferred);
@@ -3469,7 +3632,7 @@ export function assignWaterPoloNumberByZone(x, y, used = new Set(), { team = "O"
   }
 
   const ranked = WATER_POLO_ZONE_CENTERS
-    .filter(z => !used.has(z.num))
+    .filter(z => Number(z.num) <= capLimit && !used.has(z.num))
     .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
 
   if (ranked.length > 0) {
@@ -3617,6 +3780,403 @@ function deriveIssuePinsFromSuggestions(suggestions, offense, defense, actions =
   return pins;
 }
 
+function clampRange(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function round1(val) {
+  return Number(Number(val).toFixed(1));
+}
+
+/**
+ * Deterministic post-processor that adds realistic, non-destructive automatic
+ * defensive shifts (man-up zone slides / even-strength goal-side recovery & help)
+ * and goalkeeper (GK) goal-mouth tracking on beats where the coach or AI did not
+ * already supply explicit defender or GK moves.
+ */
+export function applyAutoDefensiveAndGoalieShift({
+  offense = [],
+  defense = [],
+  actions = [],
+  initialBallHolder = "",
+  formation = "",
+  courtMode = "half"
+} = {}) {
+  const safeActions = Array.isArray(actions) ? actions.filter(Boolean) : [];
+  if (safeActions.length === 0) return [];
+
+  const safeOffense = Array.isArray(offense) ? offense.filter(p => p && p.id) : [];
+  const safeDefense = Array.isArray(defense) ? defense.filter(p => p && p.id) : [];
+  const fieldDefense = safeDefense.filter(d => String(d.id).toUpperCase() !== "GK");
+  const explicitGkCap = safeDefense.find(d => String(d.id).toUpperCase() === "GK");
+
+  const isFullCourt = String(courtMode || "").toLowerCase() === "full";
+  let attackRight = true;
+  if (isFullCourt) {
+    const shotPt = safeActions
+      .find(a => a.kind === "shot" && Array.isArray(a.points) && a.points.length >= 2)
+      ?.points?.slice(-1)?.[0];
+    if (shotPt) {
+      attackRight = Number(shotPt.x) >= 50;
+    } else if (explicitGkCap) {
+      attackRight = Number(explicitGkCap.x) >= 50;
+    } else if (safeDefense.length > 0) {
+      const avgDefX = safeDefense.reduce((acc, d) => acc + Number(d.x ?? 50), 0) / safeDefense.length;
+      attackRight = avgDefX >= 50;
+    }
+  }
+
+  let curGk = explicitGkCap
+    ? { x: Number(explicitGkCap.x), y: Number(explicitGkCap.y) }
+    : isFullCourt
+      ? { x: attackRight ? 95.5 : 4.5, y: 34 }
+      : { x: 50, y: 8.5 };
+
+  const posMap = new Map();
+  const baseDefMap = new Map();
+  for (const o of safeOffense) {
+    posMap.set(o.id, { x: Number(o.x), y: Number(o.y) });
+  }
+  for (const d of fieldDefense) {
+    const pt = { x: Number(d.x), y: Number(d.y) };
+    posMap.set(d.id, { ...pt });
+    baseDefMap.set(d.id, { ...pt });
+  }
+  posMap.set("GK", { ...curGk });
+
+  const firstBallAction = safeActions.find(a => a.kind === "pass" || a.kind === "shot");
+  let ballHolderId =
+    (initialBallHolder && posMap.has(initialBallHolder) && initialBallHolder) ||
+    (firstBallAction?.actorId && posMap.has(firstBallAction.actorId) && firstBallAction.actorId) ||
+    safeOffense[0]?.id ||
+    null;
+  const initBallPos = (ballHolderId && posMap.get(ballHolderId)) || { x: 50, y: 30 };
+  let ballX = initBallPos.x;
+  let ballY = initBallPos.y;
+  let prevBallX = ballX;
+  let prevBallY = ballY;
+
+  const isManUp =
+    safeOffense.length > fieldDefense.length ||
+    /6v5|6-on-5|5v4|5-on-4|4v3|4-on-3|man-?up/i.test(String(formation || "")) ||
+    (fieldDefense.length > 0 && /4-2|3-2|2-2/i.test(String(formation || "")));
+
+  // Identify bottom center/post defender for man-up zone slides
+  let bottomPostDefId = null;
+  if (fieldDefense.length > 0) {
+    const bottomPool = fieldDefense.filter(d => Number(d.y) <= 24);
+    const candidates = bottomPool.length > 0 ? bottomPool : fieldDefense;
+    let bestScore = Infinity;
+    for (const d of candidates) {
+      const score = isFullCourt
+        ? Math.abs(Number(d.y) - 34) + Math.abs(Number(d.x) - (attackRight ? 88 : 12)) * 2
+        : Math.abs(Number(d.x) - 50) + Math.max(0, Number(d.y) - 20) * 2;
+      if (score < bestScore) {
+        bestScore = score;
+        bottomPostDefId = d.id;
+      }
+    }
+  }
+
+  // Pair each defender 1-to-1 with nearest offensive mark for even-strength shadowing
+  const defMarkMap = new Map();
+  if (!isManUp && fieldDefense.length > 0 && safeOffense.length > 0) {
+    const usedOff = new Set();
+    for (const d of fieldDefense) {
+      let bestOff = null;
+      let bestDist = Infinity;
+      for (const o of safeOffense) {
+        if (usedOff.has(o.id)) continue;
+        const dist = Math.hypot(Number(o.x) - Number(d.x), Number(o.y) - Number(d.y));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestOff = o;
+        }
+      }
+      if (!bestOff) {
+        for (const o of safeOffense) {
+          const dist = Math.hypot(Number(o.x) - Number(d.x), Number(o.y) - Number(d.y));
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestOff = o;
+          }
+        }
+      }
+      if (bestOff) {
+        usedOff.add(bestOff.id);
+        defMarkMap.set(d.id, bestOff.id);
+      }
+    }
+  }
+
+  const maxBeat = safeActions.reduce(
+    (mx, a) => Math.max(mx, Math.max(1, Math.round(Number(a?.beat) || 1))),
+    1
+  );
+  const offenseIdSet = new Set(safeOffense.map(o => o.id));
+  const generatedActions = [];
+
+  for (let b = 1; b <= maxBeat; b++) {
+    const beatActs = safeActions.filter(a => Math.max(1, Math.round(Number(a?.beat) || 1)) === b);
+    if (beatActs.length === 0) continue;
+
+    const explicitMovedCaps = new Set(
+      beatActs
+        .filter(a => a.kind === "move" || a.kind === "swim")
+        .map(a => {
+          const raw = String(a.actorId || "");
+          return raw.toUpperCase() === "GK" ? "GK" : raw;
+        })
+    );
+
+    const offMovedDistMap = new Map();
+    for (const a of beatActs) {
+      if ((a.kind === "move" || a.kind === "swim") && Array.isArray(a.points) && a.points.length >= 2) {
+        const rawId = String(a.actorId || "");
+        const actorId = rawId.toUpperCase() === "GK" ? "GK" : rawId;
+        const endPt = a.points[a.points.length - 1];
+        const prevPos = posMap.get(actorId) || a.points[0];
+        const movedDist = Math.hypot(Number(endPt.x) - prevPos.x, Number(endPt.y) - prevPos.y);
+        const nextPt = { x: Number(endPt.x), y: Number(endPt.y) };
+        posMap.set(actorId, nextPt);
+        if (actorId === "GK") {
+          curGk = { ...nextPt };
+        } else if (offenseIdSet.has(actorId) && movedDist >= 4) {
+          offMovedDistMap.set(actorId, movedDist);
+        }
+      }
+    }
+
+    const passActs = beatActs.filter(a => a.kind === "pass");
+    const shotActs = beatActs.filter(a => a.kind === "shot");
+    const carrierMoved = Boolean(ballHolderId && explicitMovedCaps.has(ballHolderId));
+    const isBallBeat = passActs.length > 0 || shotActs.length > 0 || carrierMoved;
+
+    let shotTargetPt = null;
+    if (passActs.length > 0) {
+      const lastPass = passActs[passActs.length - 1];
+      if (lastPass.toId && lastPass.toId !== "GOAL" && posMap.has(lastPass.toId)) {
+        ballHolderId = lastPass.toId;
+        const recvPos = posMap.get(lastPass.toId);
+        ballX = recvPos.x;
+        ballY = recvPos.y;
+      } else if (Array.isArray(lastPass.points) && lastPass.points.length >= 2) {
+        const endPt = lastPass.points[lastPass.points.length - 1];
+        ballX = Number(endPt.x);
+        ballY = Number(endPt.y);
+      }
+    } else if (shotActs.length > 0) {
+      const lastShot = shotActs[shotActs.length - 1];
+      const shooterPos =
+        (lastShot.actorId && posMap.get(lastShot.actorId)) ||
+        (Array.isArray(lastShot.points) && lastShot.points[0]) ||
+        { x: ballX, y: ballY };
+      ballHolderId = lastShot.actorId || ballHolderId;
+      ballX = Number(shooterPos.x);
+      ballY = Number(shooterPos.y);
+      if (Array.isArray(lastShot.points) && lastShot.points.length >= 2) {
+        shotTargetPt = lastShot.points[lastShot.points.length - 1];
+      }
+    } else if (ballHolderId && posMap.has(ballHolderId)) {
+      const cPos = posMap.get(ballHolderId);
+      ballX = cPos.x;
+      ballY = cPos.y;
+    }
+
+    const ballMovedDist = Math.hypot(ballX - prevBallX, ballY - prevBallY);
+    const ballLateralDelta = isFullCourt ? Math.abs(ballY - prevBallY) : Math.abs(ballX - prevBallX);
+    const anyOffenseDrove = offMovedDistMap.size > 0;
+
+    if (isBallBeat || anyOffenseDrove) {
+      // 1. Goalkeeper (GK) goal-mouth lateral tracking
+      if (!explicitMovedCaps.has("GK")) {
+        let nextGkX;
+        let nextGkY;
+        if (isFullCourt) {
+          const nearAttackingGoal = attackRight ? ballX >= 52 : ballX <= 48;
+          if (nearAttackingGoal) {
+            const closePost = Math.abs(ballY - 34) < 16;
+            nextGkX = attackRight
+              ? round1(clampRange(95.5 - (closePost ? 1.0 : 0.4), 94.4, 95.5))
+              : round1(clampRange(4.5 + (closePost ? 1.0 : 0.4), 4.5, 5.6));
+            const rawTargetY =
+              shotTargetPt && Math.abs(Number(shotTargetPt.y) - 34) >= 2 && Math.abs(Number(shotTargetPt.y) - 34) <= 10
+                ? Number(shotTargetPt.y)
+                : 34 + (ballY - 34) * 0.16;
+            nextGkY = round1(clampRange(rawTargetY, 27.5, 40.5));
+          } else {
+            nextGkX = curGk.x;
+            nextGkY = curGk.y;
+          }
+        } else {
+          const aimedCorner =
+            shotTargetPt &&
+            Math.abs(Number(shotTargetPt.x) - 50) >= 2 &&
+            Math.abs(Number(shotTargetPt.x) - 50) <= 10;
+          nextGkX = round1(
+            clampRange(
+              aimedCorner ? Number(shotTargetPt.x) : 50 + (ballX - 50) * 0.16,
+              42.5,
+              57.5
+            )
+          );
+          nextGkY = round1(
+            clampRange(8.5 + (Math.abs(ballX - 50) < 18 ? 1.0 : 0.4), 8.5, 9.6)
+          );
+        }
+
+        if (Math.hypot(nextGkX - curGk.x, nextGkY - curGk.y) >= 0.9) {
+          generatedActions.push({
+            id: `auto-${b}-GK`,
+            beat: b,
+            kind: "move",
+            actorId: "GK",
+            toId: null,
+            passType: null,
+            autoGenerated: true,
+            points: [
+              { x: round1(curGk.x), y: round1(curGk.y) },
+              { x: nextGkX, y: nextGkY }
+            ]
+          });
+          curGk = { x: nextGkX, y: nextGkY };
+          posMap.set("GK", { ...curGk });
+        }
+      }
+
+      // 2. Field defenders (X1..Xn) auto shift / recovery
+      for (const d of fieldDefense) {
+        if (explicitMovedCaps.has(d.id)) continue;
+        const curPos = posMap.get(d.id) || { x: Number(d.x), y: Number(d.y) };
+        const basePos = baseDefMap.get(d.id) || curPos;
+        let targetX = curPos.x;
+        let targetY = curPos.y;
+
+        if (isManUp) {
+          if (ballLateralDelta >= 4 || passActs.length > 0 || shotActs.length > 0 || anyOffenseDrove) {
+            if (isFullCourt) {
+              const ballNormY = clampRange((ballY - 34) / 24, -1, 1);
+              const isPostDef = d.id === bottomPostDefId && Math.abs(basePos.y - 34) <= 8;
+              if (isPostDef) {
+                targetY = clampRange(basePos.y + ballNormY * 7, 26, 42);
+                targetX = basePos.x + (attackRight ? -1 : 1) * (Math.abs(ballX - (attackRight ? 95.5 : 4.5)) > 16 ? 1.5 : -0.5);
+              } else {
+                const shiftY = clampRange((ballY - basePos.y) * 0.22, -6, 6);
+                const shiftX = clampRange((ballX - basePos.x) * 0.16, -4, 4);
+                targetX = basePos.x + shiftX;
+                targetY = basePos.y + shiftY;
+              }
+            } else {
+              const ballNorm = clampRange((ballX - 50) / 36, -1, 1);
+              const isPostDef = d.id === bottomPostDefId && Math.abs(basePos.x - 50) <= 8;
+              const isOppositeTop = basePos.y >= 24 && (basePos.x - 50) * (ballX - 50) < -9;
+
+              if (isPostDef) {
+                const postTargetX = ballX >= 50 ? 57 : 43;
+                const blend = Math.min(1, Math.abs(ballX - 50) / 30);
+                const rawPostX = basePos.x + (postTargetX - basePos.x) * blend;
+                targetX = clampRange(rawPostX, basePos.x - 8, basePos.x + 8);
+                targetY = basePos.y + (ballY > 25 ? 1.5 : -0.5);
+              } else if (isOppositeTop) {
+                const inwardSign = basePos.x < 50 ? 1 : -1;
+                const pinchAmt = Math.min(8, Math.abs(50 - basePos.x) * 0.6) * Math.abs(ballNorm);
+                targetX = basePos.x + inwardSign * pinchAmt;
+                targetY = basePos.y - 2.5 * Math.abs(ballNorm);
+              } else {
+                const shiftX = clampRange((ballX - basePos.x) * 0.22, -6, 6);
+                const shiftY = clampRange((ballY - basePos.y) * 0.16, -4, 4);
+                targetX = basePos.x + shiftX;
+                targetY = basePos.y + shiftY;
+              }
+            }
+          }
+        } else {
+          // Even-strength: shadow driving mark goal-side (~70% recovery) or subtle help shift
+          const markId = defMarkMap.get(d.id);
+          const markPos = markId ? posMap.get(markId) : null;
+          const markMoveDist = markId ? offMovedDistMap.get(markId) || 0 : 0;
+
+          if (markPos && markMoveDist >= 4) {
+            if (isFullCourt) {
+              const goalX = attackRight ? 95.5 : 4.5;
+              const goalAnchorX = markPos.x + (goalX > markPos.x ? 4.5 : -4.5);
+              const goalAnchorY = markPos.y + (34 - markPos.y) * 0.12;
+              targetX = curPos.x + (goalAnchorX - curPos.x) * 0.7;
+              targetY = curPos.y + (goalAnchorY - curPos.y) * 0.7;
+            } else {
+              const goalAnchorX = markPos.x + (50 - markPos.x) * 0.12;
+              const goalAnchorY = Math.max(12, markPos.y - 4.5);
+              targetX = curPos.x + (goalAnchorX - curPos.x) * 0.7;
+              targetY = curPos.y + (goalAnchorY - curPos.y) * 0.7;
+            }
+          } else if (ballMovedDist >= 8) {
+            const dx = ballX - curPos.x;
+            const dy = ballY - curPos.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 1) {
+              const step = clampRange(ballMovedDist * 0.12, 2.0, 3.8);
+              const candX = curPos.x + (dx / dist) * step;
+              const candY = curPos.y + (dy / dist) * step;
+              targetX = clampRange(candX, basePos.x - 4, basePos.x + 4);
+              targetY = clampRange(candY, basePos.y - 4, basePos.y + 4);
+            }
+          }
+        }
+
+        const clampedX = round1(isFullCourt ? clampRange(targetX, 6, 94) : clampRange(targetX, 12, 88));
+        const clampedY = round1(isFullCourt ? clampRange(targetY, 10, 58) : clampRange(targetY, 12, 46));
+        if (Math.hypot(clampedX - curPos.x, clampedY - curPos.y) >= 1.5) {
+          generatedActions.push({
+            id: `auto-${b}-${d.id}`,
+            beat: b,
+            kind: "move",
+            actorId: d.id,
+            toId: null,
+            passType: null,
+            autoGenerated: true,
+            points: [
+              { x: round1(curPos.x), y: round1(curPos.y) },
+              { x: clampedX, y: clampedY }
+            ]
+          });
+          posMap.set(d.id, { x: clampedX, y: clampedY });
+        }
+      }
+    }
+
+    prevBallX = ballX;
+    prevBallY = ballY;
+  }
+
+  if (generatedActions.length === 0) {
+    return safeActions
+      .map((a, idx) => ({ a, idx, beat: Math.max(1, Math.round(Number(a?.beat) || 1)) }))
+      .sort((x, y) => x.beat - y.beat || x.idx - y.idx)
+      .map(x => x.a);
+  }
+
+  const tagged = [
+    ...safeActions.map((a, idx) => ({
+      a,
+      isAuto: false,
+      idx,
+      beat: Math.max(1, Math.round(Number(a?.beat) || 1))
+    })),
+    ...generatedActions.map((a, idx) => ({
+      a,
+      isAuto: true,
+      idx,
+      beat: a.beat
+    }))
+  ];
+  tagged.sort((x, y) => {
+    if (x.beat !== y.beat) return x.beat - y.beat;
+    if (x.isAuto !== y.isAuto) return x.isAuto ? 1 : -1;
+    return x.idx - y.idx;
+  });
+  return tagged.map(item => item.a);
+}
+
 /**
  * Converts a Coach's real-time marker strokes and/or PNG whiteboard sketch
  * into a formalized, multi-step animated play matching /api/coach/text-to-play output.
@@ -3632,10 +4192,13 @@ export async function convertSketchImageToPlay({
   players = [],
   offense = [],
   defense = [],
-  blankCanvas = false
+  blankCanvas = false,
+  tacticalContext = null
 }) {
   const key = resolveGeminiApiKey(apiKey);
   const cleanB64 = String(imageBase64 || "").replace(/^data:image\/\w+;base64,/, "").trim();
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
+  const tacticalBlock = formatBlockPrefix(tacticalContext);
 
   // 1. Normalize & chronologically sort strokes, preserving sequence telemetry additively
   const rawNormalized = (Array.isArray(strokes) ? strokes : [])
@@ -3712,7 +4275,7 @@ export async function convertSketchImageToPlay({
 
   // 2. Merge provided players/offense/defense & evaluate blank-canvas extraction eligibility
   const normBase = normalizeCoachPlayForAI({ formation, title, players, offense, defense });
-  const defaults = defaultCapsForFormation(formation);
+  const defaults = defaultCapsForFormation(formation, tacticalContext);
   const hasExplicitPlayers =
     normBase.offense.length > 0 ||
     normBase.defense.length > 0 ||
@@ -3838,18 +4401,21 @@ export async function convertSketchImageToPlay({
     normBase.defense.map(p => String(p.num || p.id || "").replace(/^X/i, "").trim()).filter(Boolean)
   );
 
-  const extractedOffense = rawOffCandidates.slice(0, 7).map(({ stroke, center }) => {
-    const num = assignWaterPoloNumberByZone(center.x, center.y, usedOffNums, { team: "O" });
+  const maxOffExtract = maxField < 6 ? maxField : 7;
+  const maxDefExtract = maxField < 6 ? maxField + 1 : 7;
+  const extractedOffense = rawOffCandidates.slice(0, maxOffExtract).map(({ stroke, center }) => {
+    const num = assignWaterPoloNumberByZone(center.x, center.y, usedOffNums, { team: "O", maxField });
     const cap = { id: `O${num}`, num: String(num), x: center.x, y: center.y };
     stroke.extractedCapId = cap.id;
     return cap;
   });
 
   const offensePoolForDefMatch = [...normBase.offense, ...extractedOffense];
-  const extractedDefense = rawDefCandidates.slice(0, 7).map(({ stroke, center }) => {
+  const rawExtractedDefense = rawDefCandidates.slice(0, maxDefExtract).map(({ stroke, center }) => {
     const num = assignWaterPoloNumberByZone(center.x, center.y, usedDefNums, {
       team: "X",
-      offenseCaps: offensePoolForDefMatch
+      offenseCaps: offensePoolForDefMatch,
+      maxField
     });
     const cap = num === "GK"
       ? { id: "GK", num: "GK", x: center.x, y: center.y }
@@ -3857,6 +4423,7 @@ export async function convertSketchImageToPlay({
     stroke.extractedCapId = cap.id;
     return cap;
   });
+  const extractedDefense = maxField < 6 ? capPlayerListToFormat(rawExtractedDefense, maxField) : rawExtractedDefense;
 
   let baseOffense;
   let baseDefense;
@@ -4018,17 +4585,25 @@ export async function convertSketchImageToPlay({
       resolvedActions.find(a => a.kind === "pass" || a.kind === "shot")?.actorId ||
       baseOffense[0]?.id ||
       "O1";
+    const outFormation = String(formation || "6-on-5");
+    const shiftedActions = applyAutoDefensiveAndGoalieShift({
+      offense: baseOffense,
+      defense: baseDefense,
+      actions: resolvedActions,
+      initialBallHolder: firstBall,
+      formation: outFormation
+    });
     return {
       aiMode: "stroke-geometry",
       title: sanitizeCoachingText(title || `Timeout Play (${formation})`),
       side: /5-on-6|5v6|def/i.test(formation) ? "defense" : "offense",
       category: /6-on-5|6v5|4-2|3-3/.test(formation) ? "6-on-5" : /counter/.test(formation.toLowerCase()) ? "transition" : "half-court",
-      formation: String(formation || "6-on-5"),
+      formation: outFormation,
       shotClock: 18,
       initialBallHolder: firstBall,
       offense: baseOffense,
       defense: baseDefense,
-      actions: resolvedActions,
+      actions: shiftedActions,
       coachingNote: "Converted marker paths directly onto the board. Scrub steps to verify timing and pass types.",
       branchingReads: []
     };
@@ -4079,7 +4654,7 @@ export async function convertSketchImageToPlay({
   });
 
   const prompt = `
-You are an Olympic water polo coach & tactical animator.
+${tacticalBlock}You are an Olympic water polo coach & tactical animator.
 Convert this coach's timeout sketch (formation: ${formation}, title: "${title}", canvasMode: ${blankCanvas ? "BLANK_CANVAS" : "BOARD"}) into a clean, multi-step animated play on our 2D pool coordinate system (x: 0..100 left-to-right, y: 0..68 top-to-bottom, goal center at x=50, y=6.5, 2m line at y=15.5, 5m line at y=34, 6m line at y=40).
 
 Current caps on board:
@@ -4096,7 +4671,14 @@ Color, pen-lift timing & stroke rules:
 - Preserve curved-motion paths with smooth intermediate waypoints (do not flatten curved drives/lobs into 2 points).
 - Ignore absorbed arrowhead-tick strokes (they only mark arrow direction).
 - If a shape=ball marker is listed, set initialBallHolder to that nearby offensive cap.
-${isBlankMode ? "- BLANK CANVAS MODE: Honor the hand-drawn O (circle-o/dot) offense markers and X (x-mark / crossing slash pair) defense markers extracted above as the exact starting caps; do NOT invent extra preset formation caps." : "- Keep existing cap IDs (O1..O7, X1..X6, GK) consistent between offense/defense and actions."}
+${isBlankMode ? "- BLANK CANVAS MODE: Honor the hand-drawn O (circle-o/dot) offense markers and X (x-mark / crossing slash pair) defense markers extracted above as the exact starting caps; do NOT invent extra preset formation caps." : `- Keep existing cap IDs (O1..O${maxField}, X1..X${maxField}, GK) consistent between offense/defense and actions.`}
+
+AUTOMATIC DEFENSIVE SHIFT & GOALIE TRACKING:
+- Coach Explicit Defense Takes Priority: If the coach drew red defensive strokes or explicitly indicates how specific defenders move, follow those exact defender strokes.
+- Auto Defensive Reaction on Ball Movement: Whenever offensive passes/drives are drawn without corresponding red defensive strokes, automatically generate simultaneous "kind": "move" actions on those same beats for existing defenders on the board AND "actorId": "GK":
+  - In Man-Up (6v5, 5v4, 4v3): shift the defensive box/triangle toward the ball side (bottom center/post defender slides across to front the strong-side post; weak-side top defender pinches inward toward the cross-post lane).
+  - In Even-Strength (6v6, 5v5, 4v4): shadow offensive drives goal-side (~65-75% recovery so the tactical advantage remains clear) and subtly shift help defenders toward the ball.
+  - Goalkeeper (GK): emit "actorId": "GK" "kind": "move" tracking the ball laterally across the goal mouth (x: 42.5..57.5, y: 8.5..9.6) on every ball-transfer beat.
 
 Return STRICT JSON (no markdown fences):
 {
@@ -4139,24 +4721,31 @@ Return STRICT JSON (no markdown fences):
 
     const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const parsed = safeParseJson(rawText);
-    const outOff = sanitizePlayerList(parsed?.offense, "O", 1) || baseOffense;
-    const outDef = sanitizePlayerList(parsed?.defense, "X", 0) || baseDefense;
+    const rawOutOff = sanitizePlayerList(parsed?.offense, "O", 1) || baseOffense;
+    const rawOutDef = sanitizePlayerList(parsed?.defense, "X", 0) || baseDefense;
+    const outOff = maxField < 6 ? capPlayerListToFormat(rawOutOff, maxField) : rawOutOff;
+    const outDef = maxField < 6 ? capPlayerListToFormat(rawOutDef, maxField) : rawOutDef;
     const outCaps = new Map([...outOff, ...outDef].map(p => [p.id, p]));
 
     const actions = (Array.isArray(parsed?.actions) ? parsed.actions : [])
       .map((a, idx) => {
         const kind = ["move", "pass", "shot"].includes(a?.kind) ? a.kind : "move";
-        const actorId = String(a?.actorId || outOff[0]?.id || "O1");
+        const rawActorId = String(a?.actorId || outOff[0]?.id || "O1");
+        const actorId = rawActorId.toUpperCase() === "GK" ? "GK" : rawActorId;
+        if (maxField < 6 && actorId !== "GK" && !outCaps.has(actorId)) return null;
         const toId = a?.toId ? String(a.toId) : (kind === "shot" ? "GOAL" : null);
+        if (maxField < 6 && toId && toId !== "GOAL" && !outCaps.has(toId)) return null;
         const startCap = outCaps.get(actorId);
         const endCap = toId && toId !== "GOAL" ? outCaps.get(toId) : null;
         let pts = Array.isArray(a?.points) && a.points.length >= 2
           ? a.points.map(pt => ({ x: clampCoordX(pt.x, 50), y: clampCoordY(pt.y, 28) }))
           : null;
-        if (!pts && startCap) {
+        if (!pts && (startCap || actorId === "GK")) {
+          const sx = startCap ? startCap.x : 50;
+          const sy = startCap ? startCap.y : 8.5;
           pts = [
-            { x: startCap.x, y: startCap.y },
-            toId === "GOAL" ? { x: 50, y: 6.5 } : endCap ? { x: endCap.x, y: endCap.y } : { x: startCap.x, y: startCap.y }
+            { x: sx, y: sy },
+            toId === "GOAL" ? { x: 50, y: 6.5 } : endCap ? { x: endCap.x, y: endCap.y } : { x: sx, y: sy }
           ];
         }
         if (!pts) return null;
@@ -4176,17 +4765,27 @@ Return STRICT JSON (no markdown fences):
       return buildDeterministicFromStrokes();
     }
 
+    const outFormation = String(parsed?.formation || formation);
+    const initialBallHolder = String(parsed?.initialBallHolder || explicitBallHolderId || outOff[0]?.id || "O1");
+    const shiftedActions = applyAutoDefensiveAndGoalieShift({
+      offense: outOff,
+      defense: outDef,
+      actions,
+      initialBallHolder,
+      formation: outFormation
+    });
+
     return {
       aiMode: "live-gemini",
       title: sanitizeCoachingText(parsed?.title || title) || "Timeout Play",
       side: parsed?.side === "defense" ? "defense" : "offense",
       category: String(parsed?.category || "half-court"),
-      formation: String(parsed?.formation || formation),
+      formation: outFormation,
       shotClock: Math.max(4, Math.min(30, Math.round(Number(parsed?.shotClock) || 18))),
-      initialBallHolder: String(parsed?.initialBallHolder || explicitBallHolderId || outOff[0]?.id || "O1"),
+      initialBallHolder,
       offense: outOff,
       defense: outDef,
-      actions,
+      actions: shiftedActions,
       coachingNote: sanitizeCoachingText(parsed?.coachingNote || "Converted coach marker sketch into animated sequence."),
       branchingReads: Array.isArray(parsed?.branchingReads)
         ? parsed.branchingReads.map(sanitizeCoachingText).filter(Boolean)
@@ -4204,10 +4803,11 @@ Return STRICT JSON (no markdown fences):
  * Reviews a Coach Whiteboard play (drawn player paths, Beat sequence, pass types:
  * dry/wet-set/skip/lob/shot) and returns verdict, strengths, suggestions, pinned issues & pauses.
  */
-export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId, play }) {
+export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
   const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
+  const tacticalBlock = formatBlockPrefix(tacticalContext, play);
 
   const summary = {
     title: norm.title,
@@ -4290,7 +4890,7 @@ export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId,
   }
 
   const prompt = `
-You are an Olympic & NCAA Division I water polo head coach reviewing a play a coach drew on a tactical tablet board.
+${tacticalBlock}You are an Olympic & NCAA Division I water polo head coach reviewing a play a coach drew on a tactical tablet board.
 
 Play JSON (pool coords: x=0..100 left-to-right, y=0..68 top-to-bottom, goal at x=50, y=6.5; 2m line y=15.5; 5m line y=34; 6m line y=40):
 ${JSON.stringify(summary)}
@@ -4364,10 +4964,11 @@ Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences, no e
  * Generates real AI per-step tactical reasoning, overall summary, and position roles for a play,
  * with clean deterministic template fallback if AI is unavailable.
  */
-export async function explainPlayWithGemini({ apiKey, model, projectId, play }) {
+export async function explainPlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
   const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
+  const tacticalBlock = formatBlockPrefix(tacticalContext, play);
 
   const beats = [...new Set(norm.actions.map(a => a.beat))].sort((a, b) => a - b);
   const stepNums = beats.length ? beats : [1];
@@ -4444,7 +5045,7 @@ export async function explainPlayWithGemini({ apiKey, model, projectId, play }) 
   if (!key) return fallbackPayload;
 
   const prompt = `
-You are an Olympic & NCAA Division I water polo head coach writing concise tactical step-by-step reasoning for a play.
+${tacticalBlock}You are an Olympic & NCAA Division I water polo head coach writing concise tactical step-by-step reasoning for a play.
 
 Play:
 - Title: "${norm.title}"
@@ -4527,10 +5128,11 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
 /**
  * Generates per-step Spotlight instructions ({ index, job, why }) for a single cap in a play.
  */
-export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, play, capId }) {
+export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, play, capId, tacticalContext = null }) {
   const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
+  const tacticalBlock = formatBlockPrefix(tacticalContext, play);
 
   const reqCap = String(capId || norm.initialBallHolder || "O1").trim();
   const allCaps = [...norm.offense, ...norm.defense, { id: "GK", num: "GK", x: 50, y: 8.5 }];
@@ -4601,7 +5203,7 @@ export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, p
   if (!key) return buildFallbackSpotlight();
 
   const prompt = `
-You are an Olympic water polo coach briefing a single player (${resolvedId}, ${isDefense ? "defense" : "offense"}) on their exact role in every step of a play.
+${tacticalBlock}You are an Olympic water polo coach briefing a single player (${resolvedId}, ${isDefense ? "defense" : "offense"}) on their exact role in every step of a play.
 
 Play:
 - Title: "${norm.title}"
@@ -4664,10 +5266,12 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — use "g
  * freezes at the decisive pass/shot beat, sets correctTargetId to the actual pass receiver or GOAL,
  * and generates 4 tactical whyOptions (1 marked correct + 3 plausible distractors) via AI with fallback.
  */
-export async function sliceCoachPlayToDrillsWithGemini({ apiKey, model, projectId, play }) {
+export async function sliceCoachPlayToDrillsWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
   const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
+  const resolvedCtx = resolveServiceTacticalContext(tacticalContext, play);
+  const tacticalBlock = formatBlockPrefix(resolvedCtx);
 
   if (!norm.offense.length) {
     throw new Error("Add offensive players and actions to the board before publishing a drill.");
@@ -4752,7 +5356,7 @@ export async function sliceCoachPlayToDrillsWithGemini({ apiKey, model, projectI
 
   if (key) {
     const aiPrompt = `
-You are an Olympic water polo coach turning a coach's play into a Pause-and-Predict IQ drill.
+${tacticalBlock}You are an Olympic water polo coach turning a coach's play into a Pause-and-Predict IQ drill.
 
 Play: "${norm.title}" (${norm.formation}, ${norm.category})
 Frozen Moment (Step ${freezeBeat}):
@@ -4888,6 +5492,8 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — write 
     category: norm.category || "half-court",
     pillar: norm.category || "Tactical Read",
     side: norm.side,
+    ...(resolvedCtx?.ageGroup ? { ageGroup: resolvedCtx.ageGroup } : {}),
+    ...(resolvedCtx?.playersPerSide ? { playersPerSide: resolvedCtx.playersPerSide } : {}),
     difficulty: "varsity",
     shotClock: 14,
     ballCarrierAtFreeze: carrierId,
@@ -4943,7 +5549,7 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — write 
  * Beats 1-N player swim paths, defensive drops/shifts, passes/lobs/skips/shots, and
  * branching reads) directly from a coach's typed or voice-dictated natural-language description.
  */
-export async function buildWhiteboardPlayFromText({ apiKey, model, projectId, description, formation = "6-on-5" }) {
+export async function buildWhiteboardPlayFromText({ apiKey, model, projectId, description, formation = "6-on-5", tacticalContext = null }) {
   const key = resolveGeminiApiKey(apiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const text = String(description || "").trim();
@@ -4952,15 +5558,43 @@ export async function buildWhiteboardPlayFromText({ apiKey, model, projectId, de
     throw new Error("Tactical AI service key is not configured.");
   }
 
-  const prompt = `
-You are an Olympic & NCAA Division I water polo head coach converting a coach's spoken or typed play description into an animated 2D tactical whiteboard play.
-
-COORDINATE SYSTEM (strictly follow):
-- x: 10 (left pool edge) to 90 (right pool edge). Goal center is at x=50, y=6.5.
-- y: 12 (2m line) to 55 (mid-pool). 5m line is at y=30, 6m line is at y=36. (Full canvas is x: 0..100, y: 0..68.)
-- Current board formation hint (use unless description specifies another): ${formation}
-
-STANDARD USA WATER POLO NUMBERING (strictly follow):
+  const resolvedCtx = resolveServiceTacticalContext(tacticalContext);
+  const tacticalBlock = formatBlockPrefix(resolvedCtx);
+  const maxField = getMaxFieldCapsForContext(resolvedCtx);
+  const pps = resolvedCtx?.playersPerSide;
+  const numberingBlock = pps === 5
+    ? `STANDARD 10U SMALL-SIDED WATER POLO NUMBERING (4 Field + GK — strictly follow):
+- NEVER output O5, O6, X5, or X6! Maximum 4 offensive field caps (O1..O4) and 3-4 field defenders (X1..X4).
+- If 4-on-4 Front Court (2-2 Box / Diamond):
+  - O1 (#1) = Left Wing (x≈16, y≈19)
+  - O2 (#2) = Left Flat / Post (x≈36, y≈34)
+  - O3 (#3) = Right Flat / Post (x≈64, y≈34)
+  - O4 (#4) = Right Wing / 2m (x≈84, y≈19)
+  - Defense has 4 field defenders: X1..X4 (no X5, no X6).
+- If 4-on-3 Man-Up (2-2 Box):
+  - O1 (#1) = Left 2m Post (x≈34, y≈16)
+  - O2 (#2) = Right 2m Post (x≈66, y≈16)
+  - O3 (#3) = Left Perimeter (x≈33, y≈36)
+  - O4 (#4) = Right Perimeter (x≈67, y≈36)
+  - Defense has 3 field defenders: X1..X3 (triangle zone, no X4..X6).`
+    : pps === 6
+      ? `STANDARD 12U SMALL-SIDED WATER POLO NUMBERING (5 Field + GK — strictly follow):
+- NEVER output O6 or X6! Maximum 5 offensive field caps (O1..O5) and 4-5 field defenders (X1..X5).
+- If 5-on-5 Front Court (4-1 Arc):
+  - O1 (#1) = Left Wing (x≈16, y≈20)
+  - O2 (#2) = Left Flat (x≈34, y≈38)
+  - O3 (#3) = Right Flat (x≈66, y≈38)
+  - O4 (#4) = Right Wing (x≈84, y≈20)
+  - O5 (#5) = 2m Center (x≈50, y≈17)
+  - Defense has 5 field defenders: X1..X5 (no X6).
+- If 5-on-4 Man-Up (3-2 Umbrella):
+  - O1 (#1) = Left Wing / Post (x≈16, y≈18)
+  - O2 (#2) = Left Flat (x≈34, y≈34)
+  - O3 (#3) = Point / Top (x≈50, y≈42)
+  - O4 (#4) = Right Flat (x≈66, y≈34)
+  - O5 (#5) = Right Wing / Post (x≈84, y≈18)
+  - Defense has 4 field defenders: X1..X4 (2-2 box, no X5, no X6).`
+      : `STANDARD USA WATER POLO NUMBERING (strictly follow):
 - If 6-on-5 (4-2 Man-Up):
   - O1 (#1) = Left Wing (x≈14, y≈15)
   - O2 (#2) = Near Left Post (x≈38, y≈15)
@@ -4976,13 +5610,30 @@ STANDARD USA WATER POLO NUMBERING (strictly follow):
   - O4 (#4) = Right Flat (x≈71, y≈38)
   - O5 (#5) = Right Wing (x≈85, y≈19)
   - O6 (#6) = 2m Center (x≈50, y≈17)
-  - Defense has 6 field defenders (X1..X6) in 6-on-6, or 5 defenders (X1..X5) in 6-on-5.
+  - Defense has 6 field defenders (X1..X6) in 6-on-6, or 5 defenders (X1..X5) in 6-on-5.`;
+
+  const prompt = `
+${tacticalBlock}You are an Olympic & NCAA Division I water polo head coach converting a coach's spoken or typed play description into an animated 2D tactical whiteboard play.
+
+COORDINATE SYSTEM (strictly follow):
+- x: 10 (left pool edge) to 90 (right pool edge). Goal center is at x=50, y=6.5.
+- y: 12 (2m line) to 55 (mid-pool). 5m line is at y=30, 6m line is at y=36. (Full canvas is x: 0..100, y: 0..68.)
+- Current board formation hint (use unless description specifies another): ${formation}
+
+${numberingBlock}
 
 COACH DESCRIPTION:
 "${text}"
 
 Build a clean, realistic, multi-step animated play using as many Beats/Steps as needed to capture the full sequence accurately (typically 3 to 10 beats, up to 12). Players/defenders who move simultaneously share the same Beat number. Passes/shots happen on the Beat where they occur, with passType one of: "dry", "wet", "skip", "lob", "shot".
 Ensure every cap is well-spaced (at least 6 units apart) and stays inside x: 12..88, y: 12..54.
+
+AUTOMATIC DEFENSIVE SHIFT & GOALIE TRACKING:
+- Coach Explicit Defense Takes Priority: If the coach explicitly states how specific defenders move (e.g., "X5 drops on 2m", "press #1", "X2 switches onto the driver"), follow those exact defender instructions.
+- Auto Defensive Reaction on Ball Movement: Whenever the coach describes offensive passes/drives without detailing defensive moves, automatically generate simultaneous "kind": "move" actions on those same beats for defenders (X1..X6 / X1..X4 / X1..X5 matching the format) AND "actorId": "GK":
+  - In Man-Up (6v5, 5v4, 4v3): shift the defensive box/triangle toward the ball side (bottom center/post defender slides across to front the strong-side post; weak-side top defender pinches inward toward the cross-post lane).
+  - In Even-Strength (6v6, 5v5, 4v4): shadow offensive drives goal-side (~65-75% recovery so the tactical advantage remains clear) and subtly shift help defenders toward the ball.
+  - Goalkeeper (GK): emit "actorId": "GK" "kind": "move" tracking the ball laterally across the goal mouth (x: 42.5..57.5, y: 8.5..9.6) on every ball-transfer beat.
 
 Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" — use "goal"):
 {
@@ -5028,11 +5679,13 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
     throw new Error("Could not generate a valid play right now. Please try again.");
   }
 
-  const offense = sanitizePlayerList(parsed?.offense, "O", 1);
-  const defense = sanitizePlayerList(parsed?.defense, "X", 0) || [];
-  if (!offense) {
+  const rawOffense = sanitizePlayerList(parsed?.offense, "O", 1);
+  const rawDefense = sanitizePlayerList(parsed?.defense, "X", 0) || [];
+  if (!rawOffense) {
     throw new Error("Play builder returned invalid player coordinates. Please try rephrasing slightly.");
   }
+  const offense = maxField < 6 ? capPlayerListToFormat(rawOffense, maxField) : rawOffense;
+  const defense = maxField < 6 ? capPlayerListToFormat(rawDefense, maxField) : rawDefense;
 
   const allCaps = new Map([...offense, ...defense].map(p => [p.id, p]));
   const clampPt = pt => ({
@@ -5043,11 +5696,16 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
   const actions = (Array.isArray(parsed.actions) ? parsed.actions : [])
     .map((a, idx) => {
       const kind = ["move", "pass", "shot"].includes(a.kind) ? a.kind : "move";
-      const actorId = String(a.actorId || offense[0].id);
-      const toId = a.toId ? String(a.toId) : (kind === "shot" ? "GOAL" : null);
+      const rawActorId = String(a.actorId || offense[0].id);
+      const isGkActor = rawActorId.toUpperCase() === "GK";
+      if (maxField < 6 && !isGkActor && !allCaps.has(rawActorId)) return null;
+      const actorId = isGkActor ? "GK" : allCaps.has(rawActorId) ? rawActorId : offense[0].id;
+      const rawToId = a.toId ? String(a.toId) : (kind === "shot" ? "GOAL" : null);
+      if (maxField < 6 && rawToId && rawToId !== "GOAL" && !allCaps.has(rawToId)) return null;
+      const toId = rawToId;
       let pts = Array.isArray(a.points) && a.points.length >= 2 ? a.points.map(clampPt) : null;
       if (!pts) {
-        const fromCap = allCaps.get(actorId);
+        const fromCap = isGkActor ? { x: 50, y: 8.5 } : allCaps.get(actorId);
         const toCap = toId && toId !== "GOAL" ? allCaps.get(toId) : null;
         if (fromCap) {
           pts = [
@@ -5069,17 +5727,30 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
     })
     .filter(Boolean);
 
+  const rawBallHolder = String(parsed.initialBallHolder || offense[0].id);
+  const initialBallHolder = allCaps.has(rawBallHolder) ? rawBallHolder : offense[0].id;
+  const outCategory = ["6-on-5", "5-on-6", "half-court", "transition"].includes(parsed.category) ? parsed.category : "half-court";
+  const outFormation = parsed.formation === "4-2" ? "4-2" : "3-3";
+  const shiftFormation = outCategory === "6-on-5" && outFormation !== "4-2" ? `${outFormation} 6-on-5` : outFormation;
+  const shiftedActions = applyAutoDefensiveAndGoalieShift({
+    offense,
+    defense,
+    actions,
+    initialBallHolder,
+    formation: shiftFormation
+  });
+
   return {
     aiMode: "live-gemini",
     title: sanitizeCoachingText(parsed.title || "AI Coach Play") || "AI Coach Play",
     side: parsed.side === "defense" ? "defense" : "offense",
-    category: ["6-on-5", "5-on-6", "half-court", "transition"].includes(parsed.category) ? parsed.category : "half-court",
-    formation: parsed.formation === "4-2" ? "4-2" : "3-3",
+    category: outCategory,
+    formation: outFormation,
     shotClock: Math.max(4, Math.min(30, Math.round(Number(parsed.shotClock) || 18))),
-    initialBallHolder: String(parsed.initialBallHolder || offense[0].id),
+    initialBallHolder,
     offense,
     defense,
-    actions,
+    actions: shiftedActions,
     coachingNote: sanitizeCoachingText(parsed.coachingNote || ""),
     branchingReads: Array.isArray(parsed.branchingReads)
       ? parsed.branchingReads.map(sanitizeCoachingText).filter(Boolean)
@@ -5144,6 +5815,7 @@ export async function detectFramePlayersAndCourt(
     imageBase64 = "",
     offenseCapColor = "white",
     attackDirection = "",
+    tacticalContext = null,
     model = "",
     apiKey = "",
     projectId = ""
@@ -5168,8 +5840,10 @@ export async function detectFramePlayersAndCourt(
       ? `Camera view hint: the attacking goal cage is on the ${attackDirection === "right-cage" ? "RIGHT" : "LEFT"} side of the frame.`
       : "";
 
+  const tacticalBlock = formatBlockPrefix(tacticalContext);
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
   const prompt = `
-Examine the VERY FIRST video frame at exact startOffset t=${ts}s (window ${startSec}s..${endSec}s) and locate EVERY visible water polo player, the defending goalkeeper, the yellow ball, and the pool court corners using full 16:9 frame coordinates.
+${tacticalBlock}Examine the VERY FIRST video frame at exact startOffset t=${ts}s (window ${startSec}s..${endSec}s) and locate EVERY visible water polo player, the defending goalkeeper, the yellow ball, and the pool court corners using full 16:9 frame coordinates.
 Use Gemini [ymin, xmin, ymax, xmax] bounding boxes scaled 0..1000 (0=top/left edge of the full video frame, 1000=bottom/right edge). Ignore bottom broadcast scorebugs/tickers when detecting water players.
 ${dirHint}
 Return STRICT JSON only:
@@ -5187,7 +5861,7 @@ Return STRICT JSON only:
 }
 Rules:
 1. "box_2d": tightly bound ONLY the player's cap/head in the water (or the yellow ball) in the very first frame at t=${ts}s (0..1000 coordinates).
-2. Offense wears ${offenseCapColor} caps (IDs O1..O6, max 6). Defense wears contrasting caps (IDs X1..X6, max 6). Include GK (defending goalie inside the cage) and BALL if visible.
+2. Offense wears ${offenseCapColor} caps (IDs O1..O${maxField}, max ${maxField}). Defense wears contrasting caps (IDs X1..X${maxField}, max ${maxField}). Include GK (defending goalie inside the cage) and BALL if visible.
 3. For a near-side elevated camera, far wall corners ("goalSideLeft"/"sixLeft" on right-cage, "goalSideRight"/"sixRight" on left-cage) sit upper/more medial than near-side corners.
 4. "goalSideLeft" and "goalSideRight" sit on the goal line from offense's perspective facing the cage; "sixLeft" and "sixRight" sit on the 6m line from offense's perspective.
 `.trim();
@@ -5324,14 +5998,14 @@ Rules:
 
     const prefix = team === "defense" ? "X" : "O";
     const used = team === "defense" ? usedDefIds : usedOffIds;
-    if (used.size >= 6) continue;
+    if (used.size >= maxField) continue;
 
     const reqNum = Number(rawId.replace(/\D/g, ""));
-    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= 6 && !used.has(`${prefix}${reqNum}`)
+    let assignedNum = Number.isInteger(reqNum) && reqNum >= 1 && reqNum <= maxField && !used.has(`${prefix}${reqNum}`)
       ? reqNum
       : 0;
     if (!assignedNum) {
-      for (let n = 1; n <= 6; n++) {
+      for (let n = 1; n <= maxField; n++) {
         if (!used.has(`${prefix}${n}`)) {
           assignedNum = n;
           break;
@@ -5505,6 +6179,7 @@ export async function narratePlayBeat({
   currentPlayers = [],
   formation = "6-on-6 Half-Court",
   mode = "next-beat",
+  tacticalContext = null,
   apiKey = "",
   projectId = "",
   model = DEFAULT_GEMINI_MODEL
@@ -5554,8 +6229,10 @@ export async function narratePlayBeat({
       : ""
   ].filter(Boolean).join("\n");
 
+  const tacticalBlock = formatBlockPrefix(tacticalContext);
+  const maxField = getMaxFieldCapsForContext(tacticalContext);
   const prompt = `
-You are an Olympic & NCAA Division I water polo tactical whiteboard assistant translating a coach's live voice narration into a single incremental 2D pool beat.
+${tacticalBlock}You are an Olympic & NCAA Division I water polo tactical whiteboard assistant translating a coach's live voice narration into a single incremental 2D pool beat.
 
 POOL COORDINATE SYSTEM (strictly follow):
 - x: 0 (left pool wall) to 100 (right pool wall); keep players inside x: 4..96.
@@ -5592,7 +6269,7 @@ Return STRICT JSON only (no markdown fences, no emojis, never use the word "cage
   ]
 }
 Rules:
-1. Ground strictly in currentPlayers: preserve existing cap IDs and teams (max 6 offense O1..O6, max 6 defense X1..X6, max 1 goalkeeper GK) and return their updated coordinates for this beat within x: 4..96, y: 6..64.
+1. Ground strictly in currentPlayers: preserve existing cap IDs and teams (max ${maxField} offense O1..O${maxField}, max ${maxField} defense X1..X${maxField}, max 1 goalkeeper GK) and return their updated coordinates for this beat within x: 4..96, y: 6..64.
 2. Keep players well-spaced (at least ~5 units apart) and realistic to water polo spacing.
 3. Exactly one field player should have "hasBall": true at the end of the beat, OR emit a "shot" action with "toId": "GOAL".
 4. Emit 1 to 6 concise actions reflecting only the movements, passes, drives, blocks, or shots described in this beat.

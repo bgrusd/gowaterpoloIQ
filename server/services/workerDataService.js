@@ -7,6 +7,12 @@
 
 import { INITIAL_PLAYBOOK_PLAYS } from "../playbooks/teamPlaybookData.js";
 import {
+  normalizeAgeGroup,
+  normalizeDivision,
+  normalizePlayersPerSide,
+  parseLegacyTeamMetadata
+} from "../utils/waterPoloFormat.js";
+import {
   INITIAL_GAME_PLANS,
   INITIAL_GLOSSARY_TERMS,
   INITIAL_MATCHUP_STRATEGIES
@@ -827,6 +833,8 @@ export async function loadUserProfile(env, fbCfg, kv, actor, seedProfile) {
     position: fsUser.position || "Driver",
     handedness: fsUser.handedness === "left" ? "left" : "right",
     avatarUrl: fsUser.avatarUrl || "",
+    division: normalizeDivision(fsUser.division || fsUser.gender || ""),
+    ageGroup: normalizeAgeGroup(fsUser.ageGroup || ""),
     teamId: fsUser.activeTeamId || fsUser.teamId || teamIds[0] || null,
     activeTeamId: fsUser.activeTeamId || fsUser.teamId || teamIds[0] || null,
     teamIds,
@@ -979,6 +987,14 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     ? Boolean(body.showOnGlobalLeaderboard)
     : (cur.showOnGlobalLeaderboard !== false);
   const resolvedNames = normalizeSplitNameFields(body, cur, "Player");
+  const division = body.division !== undefined
+    ? normalizeDivision(body.division)
+    : body.gender !== undefined
+      ? normalizeDivision(body.gender)
+      : normalizeDivision(cur.division || "");
+  const ageGroup = body.ageGroup !== undefined
+    ? normalizeAgeGroup(body.ageGroup)
+    : normalizeAgeGroup(cur.ageGroup || "");
   const next = {
     name: resolvedNames.name || cur.name || "Player",
     firstName: resolvedNames.firstName,
@@ -988,6 +1004,8 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     position: body.position !== undefined ? String(body.position).trim() || cur.position : cur.position,
     handedness: body.handedness === "left" || body.handedness === "right" ? body.handedness : cur.handedness,
     avatarUrl: body.avatarUrl !== undefined ? String(body.avatarUrl).trim() : cur.avatarUrl,
+    division,
+    ageGroup,
     showOnGlobalLeaderboard,
     ...(body.activeTeamId ? { activeTeamId: String(body.activeTeamId).trim() } : {})
   };
@@ -1001,6 +1019,8 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
       "position",
       "handedness",
       "avatarUrl",
+      "division",
+      "ageGroup",
       "showOnGlobalLeaderboard",
       ...(next.activeTeamId ? ["activeTeamId"] : [])
     ]
@@ -1729,6 +1749,9 @@ export function sanitizePlaybookCollection(raw = {}, actor = null, userProf = nu
   const id = rawId || `pbc-${now}-${Math.random().toString(36).slice(2, 6)}`;
   const name = String(raw?.name || "").trim().slice(0, 64);
   const ageGroup = String(raw?.ageGroup || "").trim().slice(0, 24);
+  const division = normalizeDivision(raw?.division || "");
+  const rawPps = Number(raw?.playersPerSide);
+  const playersPerSide = rawPps === 5 || rawPps === 6 || rawPps === 7 ? rawPps : undefined;
   const description = String(raw?.description || "").trim().slice(0, 240);
   const color = String(raw?.color || "").trim().slice(0, 32) || "#0284c7";
   const coachUid = String(raw?.coachUid || actor?.uid || DEFAULT_ADMIN_UID).trim();
@@ -1740,6 +1763,8 @@ export function sanitizePlaybookCollection(raw = {}, actor = null, userProf = nu
     id,
     name,
     ageGroup,
+    ...(division ? { division } : {}),
+    ...(playersPerSide !== undefined ? { playersPerSide } : {}),
     description,
     color,
     coachUid,

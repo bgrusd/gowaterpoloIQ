@@ -105,13 +105,13 @@ Every concrete piece of data created or read in goWaterPoloIQ is mapped below to
 
 | Datum | Primary Authoritative Store | Edge Cache / Mirror | Client Local Store (`AsyncStorage`) | Primary Endpoint(s) | Read / Write Access |
 | --- | --- | --- | --- | --- | --- |
-| **User Profile (`firstName`, `lastName`, `capNum`, `position`, `handedness`, `role`, `teamIds`, `activeTeamId`)** | Firestore `users/{uid}` | KV `user:{uid}` (fallback/mirror) + Isolate cache | Profile context hydrated on launch | `GET/PATCH /api/profile`, `POST /api/auth/onboard` | Self R/W (role/admin escalation blocked); team coach & admin read |
+| **User Profile (`firstName`, `lastName`, `capNum`, `position`, `handedness`, `division`, `ageGroup`, `role`, `teamIds`, `activeTeamId`)** | Firestore `users/{uid}` | KV `user:{uid}` (fallback/mirror) + Isolate cache | Profile context hydrated on launch | `GET/PATCH /api/profile`, `POST /api/auth/onboard` | Self R/W (role/admin escalation blocked); team coach & admin read |
 | **Auth Session Token** | Signed by Worker HMAC (`signSessionToken`, 14-day TTL) via Firebase Auth | Stateless HMAC signature verification | Native/Mobile: `gwpiq_auth_session_v1`; Web: `HttpOnly` cookie `gwp_session` | `POST /api/auth/web-login`, `POST /api/auth/mobile-login` | Bearer header or Cookie per request |
 | **Profile Avatar Photo** | Firestore `mediaAvatars/{avatarId}` (JPEG/PNG/WebP base64) | KV `avatar:{avatarId}` | `gwpiq_roster_avatars_v1` (local fallback map) | `POST /api/media/avatar`, `GET /api/media/avatar/:id` | Any signed-in user creates; avatar URL cached public GET |
 | **IQ Drill Attempt History** | Firestore `users/{uid}/attempts/{attemptId}` | Aggregate mirrored onto `users/{uid}` & `teams/{teamId}.players[]` | `gwpiq_progress_v1` (fast UI hydration) | `POST /api/attempts`, `POST /api/progress/reset` | Owner appends & reads; team coach & admin read |
 | **XP, Streak, Rank Title, Badges & Personal Records** | Firestore `users/{uid}` (`xp`, `streak`, `bestStreak`, `fastestReadMs`, `rankTitle`, `achievements`, `personalRecords`, `categoryStats`) | KV `user:{uid}` | `gwpiq_progress_v1` | `POST /api/attempts`, `GET /api/profile` | Server-computed in Worker on attempt |
 | **Global Leaderboard (`Top XP`, `Fastest`, `Most Correct`)** | Firestore `leaderboards/global` (single compact summary doc) | KV `leaderboard:global` + Worker memory (`globalLbCache`, 60s TTL) | React state only | `GET /api/leaderboard?scope=global&category=...` | **1 Firestore read** max; privacy-safe (no emails); opt-out respected |
-| **Team & Roster (`coachUid`, `memberUids[]`, `players[]`, `joinCode`)** | Firestore `teams/{teamId}` | KV `teams` + Isolate cache | `gwpiq_selected_coach_team` (Coach Board selected team ID) | `GET/POST/PATCH /api/coach/teams`, `GET /api/teams/join/:code` | Members & coaches read; head/assistant coach mutates roster |
+| **Team & Roster (`coachUid`, `memberUids[]`, `players[]`, `ageGroup`, `division`, `playersPerSide`, `joinCode`)** | Firestore `teams/{teamId}` | KV `teams` + Isolate cache | `gwpiq_selected_coach_team` (Coach Board selected team ID) | `GET/POST/PATCH /api/coach/teams`, `GET /api/teams/join/:code` | Members & coaches read; head/assistant coach mutates roster & format |
 | **Team Play Overrides, Game Plans, Matchup Strategies, Glossary** | Firestore `teams/{teamId}/{playOverrides, gamePlans, matchupStrategies, glossary}` | KV `playbookGamePlans`, `playbookStrategies`, `playbookGlossary` | Cached inside `gwpiq_playbook_cache_v1` | `GET /api/playbook`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary` | Team members read; team coaches write |
 | **Player Play Study Logs** | Firestore `teams/{teamId}/studyLogs/{logId}` | KV `playbookStudyLog` | Included in `/api/playbook` | `POST /api/playbook/:id/study` | Players log own study; coaches read team progress |
 | **Named Playbook Collections (`12U`, `14U`, `Varsity`)** | Firestore `playbookCollections/{collectionId}` | KV `playbookCollections` + Isolate `playbook:` | Cached inside `gwpiq_playbook_cache_v1` | `POST/DELETE /api/playbook/collections` | Owner coach / admin creates & assigns `assignedTeamIds[]`; assigned team members read |
@@ -429,7 +429,7 @@ erDiagram
 - **Doc ID:** Firebase Auth `uid` (sanitized via `safeDocId`)
 - **Fields:**
   - **Identity & Role:** `uid` (`string`), `id` (`string`), `email` (`string`), `role` (`"player" | "coach" | "admin" | "tester"`), `firstName` (`string`), `lastName` (`string`), `name` (`string`), `club` (`string`), `avatarUrl` (`string`, e.g. `/api/media/avatar/{id}`)
-  - **Athlete / Coaching Attributes:** `capNum` (`string`), `cap` (`string`), `position` (`string`), `handedness` (`"right" | "left"`), `joinCode` (`string`, on coaches)
+  - **Athlete / Coaching Attributes:** `capNum` (`string`), `cap` (`string`), `position` (`string`), `handedness` (`"right" | "left"`), `division` (`"Girls" | "Boys" | "Women" | "Men" | "Co-Ed" | ""`), `ageGroup` (`string`), `joinCode` (`string`, on coaches)
   - **Team Links:** `teamIds` (`string[]`), `activeTeamId` (`string | null`), `teamId` (`string | null`)
   - **Gamification & Stats:** `xp` (`number`), `rankTitle` (`string`), `streak` (`number`), `bestStreak` (`number`), `iqRating` (`number`), `accuracy` (`number`), `avgRtMs` (`number`), `fastestReadMs` (`number | null`), `totalAttempts` (`number`), `correctAttempts` (`number`), `totalReactionMs` (`number`), `olympicClears` (`number`), `playmakerClears` (`number`), `blitzClears` (`number`)
   - **Structured Progress Maps:** `completedDrills` (`map<drillId, { correct, bestMs }>`, capped at 400 recent keys), `categoryStats` (`map`), `gameModeStats` (`map`), `personalRecords` (`map`), `achievements` (`string[]`)
@@ -452,7 +452,7 @@ erDiagram
 
 #### 4. `teams/{teamId}`
 - **Doc ID:** `team-{timestamp}` (or seeded `team-*` ID)
-- **Fields:** `id` (`string`), `name` (`string`), `club` (`string`), `level` (`string`), `ageGroup` (`string`), `joinCode` (`string`, uppercase lookup token), `coachUid` (`string`), `coachName` (`string`), `assistantCoachUids` (`string[]`), `memberUids` (`string[]`), `players` (`TeamRosterPlayer[]`: `{ id, uid?, name, firstName, lastName, capNum, cap, position, handedness, iqRating, accuracy, avgRtMs, totalAttempts, joinedAt? }`), `createdAt` (`number`), `updatedAt` (`number`)
+- **Fields:** `id` (`string`), `name` (`string`), `club` (`string`), `level` (`string`), `ageGroup` (`string`), `division` (`"Girls" | "Boys" | "Women" | "Men" | "Co-Ed" | ""`), `playersPerSide` (`5 | 6 | 7`, where `5` = `4+GK` 10U, `6` = `5+GK` 12U, `7` = `6+GK` 14U+), `joinCode` (`string`, uppercase lookup token), `coachUid` (`string`), `coachName` (`string`), `assistantCoachUids` (`string[]`), `memberUids` (`string[]`), `players` (`TeamRosterPlayer[]`: `{ id, uid?, name, firstName, lastName, capNum, cap, position, handedness, iqRating, accuracy, avgRtMs, totalAttempts, joinedAt? }`), `createdAt` (`number`), `updatedAt` (`number`)
 - **RBAC:** Members (`memberUids[]`) and coaches (`coachUid`, `assistantCoachUids[]`) read; team coaches mutate roster & squad metadata; admin full access.
 
 #### 5–9. Team Subcollections under `teams/{teamId}/...`
@@ -471,7 +471,7 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 - **Doc ID:** `pbc-{timestamp}-{rand}`
 - **Fields:**
   - `id` (`string`), `name` (`string`, e.g., `"12U Offense"`, `"14U Defense"`)
-  - `ageGroup` (`string`), `description` (`string`), `accent` (`string`, hex color)
+  - `ageGroup` (`string`), `division` (`"Girls" | "Boys" | "Women" | "Men" | "Co-Ed" | ""`), `playersPerSide` (`5 | 6 | 7`), `description` (`string`), `accent` (`string`, hex color)
   - `coachUid` (`string`), `coachName` (`string`)
   - `assignedTeamIds` (`string[]`, teams whose roster receives this named playbook)
   - `playIds` (`string[]`, optional linked play IDs)
@@ -481,7 +481,7 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 #### 11. `playbookPlays/{playId}`
 - **Doc ID:** `play-{timestamp}` or standard ID
 - **Fields:**
-  - **Core:** `id` (`string`), `name` (`string`), `category` (`string`, e.g. `6-on-5`, `Counter Attack`, `Defense`), `courtMode` (`"half" | "full"`), `isStandard` (`boolean`), `summary` (`string`), `coachNotes` (`string`)
+  - **Core:** `id` (`string`), `name` (`string`), `category` (`string`, e.g. `6-on-5`, `10U 4-on-3 Man-Up`, `12U 5-on-5`, `Counter Attack`, `Defense`), `ageGroup` (`string`), `playersPerSide` (`5 | 6 | 7`), `courtMode` (`"half" | "full"`), `isStandard` (`boolean`), `summary` (`string`), `coachNotes` (`string`)
   - **Scope & Ownership:** `visibility` (`"system" | "public" | "team" | "private"`), `teamId` (`string | null`), `assignedTeamIds` (`string[]`), `playbookIds` (`string[]`, links into `playbookCollections`), `coachUid` (`string`), `ownerUid` (`string`), `authorRole` (`"coach" | "player" | "admin"`), `authorName` (`string`)
   - **Tactical Geometry:** `phases` (`array` of step animations/keyframes), `markers` (`array`), `paths` (`array`)
   - **Film Deep-Link:** `filmLink` (`{ videoId, timestampSec, clipId?, title? }` — powers the `"From Film"` badge & click-to-jump back to the Film Room timestamp)

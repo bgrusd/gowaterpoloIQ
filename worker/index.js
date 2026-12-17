@@ -124,6 +124,12 @@ import {
   uploadR2StreamToGeminiFiles
 } from "../server/services/geminiVideoService.js";
 import {
+  normalizeAgeGroup,
+  normalizeDivision,
+  normalizePlayersPerSide,
+  parseLegacyTeamMetadata
+} from "../server/utils/waterPoloFormat.js";
+import {
   firebaseSignIn,
   firebaseSignUp,
   fsDeleteDoc,
@@ -836,6 +842,71 @@ async function loadActorTeamContext(env, fbCfg, kv, actor) {
   ]);
   actor.teamIds = teamIds;
   return { teamIds, userProf, teams };
+}
+
+function resolveTacticalContextPayload(body = {}, fallback = {}) {
+  const src = body?.tacticalContext && typeof body.tacticalContext === "object"
+    ? body.tacticalContext
+    : {};
+  const playObj = body?.play && typeof body.play === "object" ? body.play : {};
+  const ageGroup =
+    normalizeAgeGroup(src.ageGroup || "") ||
+    normalizeAgeGroup(body?.ageGroup || "") ||
+    normalizeAgeGroup(playObj?.ageGroup || "") ||
+    normalizeAgeGroup(fallback?.ageGroup || "");
+  const division =
+    normalizeDivision(src.division || src.gender || "") ||
+    normalizeDivision(body?.division || body?.gender || "") ||
+    normalizeDivision(playObj?.division || playObj?.gender || "") ||
+    normalizeDivision(fallback?.division || fallback?.gender || "");
+  const rawCandidates = [
+    src.playersPerSide,
+    body?.playersPerSide,
+    playObj?.playersPerSide,
+    playObj?.tactical2D?.playersPerSide,
+    fallback?.playersPerSide
+  ];
+  let explicitPps;
+  for (const cand of rawCandidates) {
+    const n = Number(cand);
+    if (n === 5 || n === 6 || n === 7) {
+      explicitPps = n;
+      break;
+    }
+  }
+  if (!ageGroup && !division && explicitPps === undefined) {
+    return undefined;
+  }
+  return {
+    ageGroup,
+    division,
+    playersPerSide: normalizePlayersPerSide(explicitPps, ageGroup)
+  };
+}
+
+function deriveTeamFallbackContext({ userProf = null, teams = [], body = {}, filmMeta = null } = {}) {
+  const filmTeamId = String(filmMeta?.teamId || filmMeta?.assignedTeamIds?.[0] || "").trim();
+  const explicitTeamId = String(body?.teamId || body?.play?.teamId || filmTeamId || userProf?.activeTeamId || "").trim();
+  const matchedTeam =
+    (explicitTeamId ? teams.find((t) => t && t.id === explicitTeamId) : null) ||
+    teams[0] ||
+    null;
+  const teamMeta = matchedTeam ? parseLegacyTeamMetadata(matchedTeam) : {};
+  return {
+    ageGroup: teamMeta.ageGroup || userProf?.ageGroup || "",
+    division: teamMeta.division || userProf?.division || "",
+    playersPerSide: matchedTeam?.playersPerSide ?? teamMeta.playersPerSide
+  };
+}
+
+async function resolveActorTacticalContext(env, fbCfg, kv, actor, body = {}, opts = {}) {
+  const direct = resolveTacticalContextPayload(body, {});
+  if (direct && direct.ageGroup && direct.division) {
+    return direct;
+  }
+  const { userProf, teams } = await loadActorTeamContext(env, fbCfg, kv, actor);
+  const fallback = deriveTeamFallbackContext({ userProf, teams, body, filmMeta: opts?.filmMeta });
+  return resolveTacticalContextPayload(body, fallback);
 }
 
 async function resolveFilmVideoSource(env, fbCfg, kv, body = {}) {
@@ -2086,11 +2157,20 @@ export default {
       if (!name) return jsonRes({ error: "Squad name is required." }, 400);
       const curUser = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
       const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
+      const { ageGroup, division, playersPerSide } = parseLegacyTeamMetadata({
+        ageGroup: body.ageGroup,
+        division: body.division || body.gender,
+        level: body.level,
+        playersPerSide: body.playersPerSide
+      });
       const team = {
         id: `team-${Date.now()}`,
         name,
         club: String(body.club || "goWaterPolo Club").trim(),
-        level: String(body.ageGroup || body.level || "Club").trim(),
+        ageGroup,
+        division,
+        level: String(body.level || "Club").trim(),
+        playersPerSide,
         joinCode: makeJoinCode(name),
         coachUid: actor.uid,
         coachName: curUser.name || "Coach",
@@ -2122,6 +2202,17 @@ export default {
       if (!isActorTeamCoach(team, actor)) return jsonRes({ error: "Coach access required for this team." }, 403);
       if (typeof body.name === "string" && body.name.trim()) team.name = body.name.trim();
       if (typeof body.level === "string" && body.level.trim()) team.level = body.level.trim();
+      if (body.ageGroup !== undefined) {
+        team.ageGroup = normalizeAgeGroup(body.ageGroup);
+      }
+      if (body.division !== undefined || body.gender !== undefined) {
+        team.division = normalizeDivision(body.division !== undefined ? body.division : body.gender);
+      }
+      if (body.playersPerSide !== undefined) {
+        team.playersPerSide = normalizePlayersPerSide(body.playersPerSide, team.ageGroup);
+      } else if (body.ageGroup !== undefined && team.playersPerSide === undefined) {
+        team.playersPerSide = normalizePlayersPerSide(undefined, team.ageGroup);
+      }
       await persistTeamUpdate(env, fbCfg, kv, team, teams);
       return jsonRes({ ok: true, team });
     }
@@ -2665,12 +2756,17 @@ export default {
       const filmLink = sanitizePlayFilmLink(body.filmLink);
       const authorRole = body.authorRole === "player" || visibility === "private" ? "player" : "coach";
       const authorName = String(body.authorName || userProf?.name || "").trim();
+      const ageGroup = body.ageGroup !== undefined ? normalizeAgeGroup(body.ageGroup) : "";
+      const rawPps = Number(body.playersPerSide ?? body.tactical2D?.playersPerSide);
+      const playersPerSide = rawPps === 5 || rawPps === 6 || rawPps === 7 ? rawPps : undefined;
       const newPlay = {
         id: String(body.id || "").trim() || `pb-team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         teamCallName: String(body.teamCallName || "Team Call").trim(),
         traditionalName: String(body.traditionalName || "Coach Play").trim(),
         category: String(body.category || "6-on-6 Offense").trim(),
         side: body.side === "defense" ? "defense" : "offense",
+        ...(ageGroup ? { ageGroup } : {}),
+        ...(playersPerSide !== undefined ? { playersPerSide } : {}),
         ...(courtMode ? { courtMode } : {}),
         isStandard: false,
         isCoachCustom: true,
@@ -3009,12 +3105,14 @@ export default {
     if (p === "/api/coach/text-to-play" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const generated = await buildWhiteboardPlayFromText({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel,
           description: body.description || "",
-          formation: String(body.formation || "6-on-5")
+          formation: String(body.formation || "6-on-5"),
+          tacticalContext
         });
         return jsonRes(generated);
       } catch (err) {
@@ -3025,11 +3123,13 @@ export default {
     if (p === "/api/coach/review-play" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const review = await reviewWhiteboardPlayWithGemini({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel,
-          play: body
+          play: body,
+          tacticalContext
         });
         return jsonRes(review);
       } catch (err) {
@@ -3040,6 +3140,7 @@ export default {
     if (p === "/api/coach/sketch-to-play" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const converted = await convertSketchImageToPlay({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
@@ -3051,7 +3152,8 @@ export default {
           players: Array.isArray(body.players) ? body.players : [],
           offense: Array.isArray(body.offense) ? body.offense : [],
           defense: Array.isArray(body.defense) ? body.defense : [],
-          blankCanvas: Boolean(body.blankCanvas)
+          blankCanvas: Boolean(body.blankCanvas),
+          tacticalContext
         });
         return jsonRes(converted);
       } catch (err) {
@@ -3062,11 +3164,13 @@ export default {
     if (p === "/api/coach/explain-play" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const explained = await explainPlayWithGemini({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel,
-          play: body
+          play: body,
+          tacticalContext
         });
         return jsonRes(explained);
       } catch (err) {
@@ -3077,12 +3181,14 @@ export default {
     if (p === "/api/coach/spotlight" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const spotlight = await spotlightCapInPlayWithGemini({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body.play || body,
-          capId: String(body.capId || "O1")
+          capId: String(body.capId || "O1"),
+          tacticalContext
         });
         return jsonRes(spotlight);
       } catch (err) {
@@ -3093,11 +3199,13 @@ export default {
     if (p === "/api/coach/slice-play" && request.method === "POST") {
       const body = await readJson(request);
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const sliced = await sliceCoachPlayToDrillsWithGemini({
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel,
-          play: body
+          play: body,
+          tacticalContext
         });
         const publish = body.publish !== false;
         if (publish) {
@@ -3565,7 +3673,7 @@ export default {
     if ((p === "/api/ai/youtube-tactical-timeline" || p === "/api/ai/film-timeline") && request.method === "POST") {
       const body = await readJson(request);
       const candidateVideoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
-      const [{ teamIds, userProf }, preMeta] = await Promise.all([
+      const [{ teamIds, userProf, teams }, preMeta] = await Promise.all([
         loadActorTeamContext(env, fbCfg, kv, actor),
         candidateVideoId ? loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId) : Promise.resolve(null)
       ]);
@@ -3599,13 +3707,18 @@ export default {
             k => k && (k.origin === "user" || (Array.isArray(k.revisions) && k.revisions.length > 0) || k.coachVerified === true)
           )
         : [];
+      const tacticalContext = resolveTacticalContextPayload(
+        body,
+        deriveTeamFallbackContext({ userProf, teams, body, filmMeta: catalogMeta })
+      );
       const timeline = await extractTacticalGameTimeline(video, {
         apiKey: env.GEMINI_API_KEY || "",
         projectId: fbCfg.projectId,
         model: activeModel,
         depth,
         maxKeyframes: Math.max(8, Math.min(40, Number(body.maxKeyframes) || 20)),
-        allowDemo: body.allowDemo !== false && video.sourceType !== "upload"
+        allowDemo: body.allowDemo !== false && video.sourceType !== "upload",
+        tacticalContext
       });
       if (timeline.aiMode === "live-gemini") {
         const mergedKeyframes = mergeRescanTimelinePreservingUserWork(
@@ -3655,6 +3768,7 @@ export default {
                       outcomeSec: item.kf.outcomeSec,
                       playStartSec: item.kf.playStartSec,
                       savedCourtCalibration,
+                      tacticalContext,
                       apiKey: env.GEMINI_API_KEY || "",
                       projectId: fbCfg.projectId,
                       model: activeModel
@@ -3711,7 +3825,7 @@ export default {
     if ((p === "/api/ai/deep-analyze-play" || p === "/api/ai/extract-clip") && request.method === "POST") {
       const body = await readJson(request);
       const candidateVideoId = String(body.videoId || "").trim() || extractYouTubeVideoId(String(body.youtubeUrl || ""));
-      const [{ teamIds }, preMeta] = await Promise.all([
+      const [{ teamIds, userProf, teams }, preMeta] = await Promise.all([
         loadActorTeamContext(env, fbCfg, kv, actor),
         candidateVideoId ? loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId) : Promise.resolve(null)
       ]);
@@ -3722,11 +3836,13 @@ export default {
         return jsonRes({ error: "Access denied for this film." }, 403);
       }
       const video = await resolveFilmVideoSource(env, fbCfg, kv, body);
+      let activeFilmMeta = preMeta;
       if (video.videoId && video.videoId !== candidateVideoId) {
         const postMeta = await loadFilmCatalogEntryById(env, fbCfg, kv, video.videoId);
         if (postMeta && !canActorAccessFilm(actor, postMeta, teamIds)) {
           return jsonRes({ error: "Access denied for this film." }, 403);
         }
+        if (postMeta) activeFilmMeta = postMeta;
       }
       const tSec = Number(body.tSec ?? body.playStartSec ?? body.outcomeSec ?? body.timestampSec ?? 0);
       let tl = await loadTimelineByVideo(env, fbCfg, kv, video.videoId);
@@ -3820,6 +3936,10 @@ export default {
         traceEntry: existingTraceForCal
       });
 
+      const tacticalContext = resolveTacticalContextPayload(
+        body,
+        deriveTeamFallbackContext({ userProf, teams, body, filmMeta: activeFilmMeta })
+      );
       const upgraded = await deepAnalyzePlayClip(video, {
         tSec,
         outcomeSec,
@@ -3828,6 +3948,7 @@ export default {
         endSec: body.endSec,
         fps: body.fps,
         savedCourtCalibration,
+        tacticalContext,
         apiKey: env.GEMINI_API_KEY || "",
         projectId: fbCfg.projectId,
         model: activeModel
@@ -3934,12 +4055,14 @@ export default {
       }
       const candidateVideoId = rawVideoId || extractYouTubeVideoId(youtubeUrl);
       let cachedTeamIds = null;
+      let activeFilmMeta = null;
       if (candidateVideoId) {
         const [{ teamIds }, preMeta] = await Promise.all([
           loadActorTeamContext(env, fbCfg, kv, actor),
           loadFilmCatalogEntryById(env, fbCfg, kv, candidateVideoId)
         ]);
         cachedTeamIds = teamIds;
+        activeFilmMeta = preMeta;
         if (candidateVideoId.startsWith("upl_") && !preMeta) {
           return jsonRes({ error: "Uploaded film not found." }, 404);
         }
@@ -3958,6 +4081,7 @@ export default {
         if (postMeta && !canActorAccessFilm(actor, postMeta, teamCtx.teamIds)) {
           return jsonRes({ error: "Access denied for this film." }, 403);
         }
+        if (postMeta) activeFilmMeta = postMeta;
       }
       const ts = Number(body.timestampSec) || 0;
       const traceStore = {};
@@ -3978,11 +4102,13 @@ export default {
         }
       }
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body, { filmMeta: activeFilmMeta });
         const detected = await detectFramePlayersAndCourt(video, {
           timestampSec: ts,
           imageBase64,
           offenseCapColor: body.offenseCapColor === "dark" ? "dark" : "white",
           attackDirection: body.attackDirection === "left-cage" || body.attackDirection === "right-cage" ? body.attackDirection : "",
+          tacticalContext,
           model: activeModel,
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId
@@ -4127,6 +4253,7 @@ export default {
         return jsonRes({ error: "utterance or non-empty chunks is required." }, 400);
       }
       try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const result = await narratePlayBeat({
           utterance,
           chunks,
@@ -4134,6 +4261,7 @@ export default {
           currentPlayers: Array.isArray(body.currentPlayers) ? body.currentPlayers : [],
           formation: String(body.formation || "6-on-6 Half-Court"),
           mode: body.mode === "tweak-current" ? "tweak-current" : "next-beat",
+          tacticalContext,
           apiKey: env.GEMINI_API_KEY || "",
           projectId: fbCfg.projectId,
           model: activeModel
@@ -4422,12 +4550,14 @@ export default {
     if (p === "/api/ai/youtube-to-drills" && request.method === "POST") {
       const body = await readJson(request);
       const video = await resolveYouTubeUrl(String(body.youtubeUrl || ""));
+      const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
       const res = await analyzeYouTubeVideoToDrills(video, {
         apiKey: env.GEMINI_API_KEY || "",
         projectId: fbCfg.projectId,
         model: activeModel,
         maxDrills: Math.max(1, Math.min(12, Number(body.maxDrills) || 8)),
         side: body.side || "both",
+        tacticalContext,
         allowSimulation: true
       });
       const added = (res.drills || []).map(d => ({ ...d, status: "published", visibility: "system", coachUid: actor.uid }));
