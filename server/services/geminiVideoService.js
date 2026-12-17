@@ -6053,28 +6053,6 @@ export async function detectFramePlayersAndCourt(
   } = {}
 ) {
   const key = resolveGeminiApiKey(apiKey);
-  if (resolvedMode === "guide") {
-    const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
-    if (instantGuide) {
-      return {
-        aiMode: "instant-guide-router",
-        mode: "guide",
-        reply: instantGuide.reply,
-        whiteboard: null,
-        guideAction: {
-          route: instantGuide.route,
-          targetId: instantGuide.targetId,
-          spotlightTitle: instantGuide.spotlightTitle,
-          spotlightBody: instantGuide.spotlightBody
-        },
-        followUpChips:
-          userRole === "coach"
-            ? ["How do I share a playbook?", "Show me voice AI on Board", "Where do I message my roster?"]
-            : ["Where do I start Shot-Clock Blitz?", "How do I open Team Playbooks?", "Where is 2D Film Sync?"]
-      };
-    }
-  }
-
   if (!key) {
     throw new Error("GEMINI_API_KEY is missing. Please configure Gemini API credentials.");
   }
@@ -6438,28 +6416,6 @@ export async function narratePlayBeat({
   model = DEFAULT_GEMINI_MODEL
 } = {}) {
   const key = resolveGeminiApiKey(apiKey);
-  if (resolvedMode === "guide") {
-    const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
-    if (instantGuide) {
-      return {
-        aiMode: "instant-guide-router",
-        mode: "guide",
-        reply: instantGuide.reply,
-        whiteboard: null,
-        guideAction: {
-          route: instantGuide.route,
-          targetId: instantGuide.targetId,
-          spotlightTitle: instantGuide.spotlightTitle,
-          spotlightBody: instantGuide.spotlightBody
-        },
-        followUpChips:
-          userRole === "coach"
-            ? ["How do I share a playbook?", "Show me voice AI on Board", "Where do I message my roster?"]
-            : ["Where do I start Shot-Clock Blitz?", "How do I open Team Playbooks?", "Where is 2D Film Sync?"]
-      };
-    }
-  }
-
   if (!key) {
     throw new Error("Tactical AI service key is not configured.");
   }
@@ -7265,4 +7221,56 @@ Return STRICT JSON (no markdown, no emojis, NEVER say "cage" — say "goal"):
       ...buildDeterministicCoachFallback(cleanMsg, currentPlay, maxField)
     };
   }
+}
+
+/**
+ * Transcribes a recorded voice question or command (native iOS/iPadOS or fallback browsers)
+ * with water-polo terminology accuracy ("4-2", "6-on-5", "X5", "2M").
+ */
+export async function transcribeAudioWithGemini({
+  apiKey,
+  model,
+  projectId,
+  audioBase64,
+  mimeType = "audio/mp4"
+}) {
+  const b64 = String(audioBase64 || "").trim().replace(/^data:[^,]+,/, "");
+  if (!b64) {
+    throw new Error("Audio recording was empty.");
+  }
+  const key = resolveGeminiApiKey(apiKey);
+  if (!key) {
+    throw new Error("Voice transcription service key is not configured.");
+  }
+  const cleanMime = String(mimeType || "audio/mp4").split(";")[0].trim() || "audio/mp4";
+  const { data } = await callGeminiGenerateContent({
+    apiKey: key,
+    model: model || "gemini-3.5-flash-lite",
+    tier: "LITE_WORKHORSE",
+    projectId,
+    timeoutMs: 12000,
+    payload: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                mimeType: cleanMime,
+                data: b64
+              }
+            },
+            {
+              text: "Transcribe this water polo coach or player's spoken question or app navigation command verbatim. Preserve water polo terms cleanly (4-2, 3-3, 6-on-5, 2M, 5M, X1..X6, #1..#6, M-drop, skip pass, goal). Output ONLY the plain transcript text with no quotes or commentary."
+            }
+          ]
+        }
+      ],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 256 }
+    }
+  });
+  const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+  return {
+    transcript: sanitizeCoachingText(text)
+  };
 }

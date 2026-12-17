@@ -146,6 +146,7 @@ import {
   detectFramePlayersAndCourt,
   narratePlayBeat,
   runAiAssistantWithGemini,
+  transcribeAudioWithGemini,
   uploadR2StreamToGeminiFiles
 } from "../server/services/geminiVideoService.js";
 import {
@@ -5558,6 +5559,22 @@ export default {
         return jsonRes(result);
       } catch (err) {
         return jsonRes({ error: err.message || "AI Assistant could not respond right now." }, 400);
+      }
+    }
+
+    if (p === "/api/ai/transcribe" && request.method === "POST") {
+      const body = await readJson(request);
+      try {
+        const res = await transcribeAudioWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          audioBase64: body.audioBase64 || "",
+          mimeType: body.mimeType || "audio/mp4"
+        });
+        return jsonRes(res);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not transcribe voice note." }, 400);
       }
     }
 

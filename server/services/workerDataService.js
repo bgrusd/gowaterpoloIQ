@@ -737,7 +737,7 @@ function buildBetaTesterRosterPlayer(u = {}, idx = 0) {
 }
 
 export async function loadUsersLookupMap(env, fbCfg, kv) {
-  return getCached("users:lookupMap", 45_000, async () => {
+  return getCached("users:lookupMap", 300_000, async () => {
     const userByUid = new Map();
     const fsUsers = await listUsersFromFirestore(fbCfg);
     for (const u of Array.isArray(fsUsers) ? fsUsers : []) {
@@ -745,7 +745,9 @@ export async function loadUsersLookupMap(env, fbCfg, kv) {
       if (!uid) continue;
       userByUid.set(uid, { ...u, uid });
     }
-    if (env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
+    // Only fall back to scanning KV when Firestore returned no user docs (local/unit-test env);
+    // calling APP_STORE.list() in production hot paths burns the 1,000/day KV free-tier list cap.
+    if (userByUid.size === 0 && env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
       try {
         const listed = await env.APP_STORE.list({ prefix: "user:" });
         const keys = Array.isArray(listed?.keys) ? listed.keys : [];
@@ -840,7 +842,7 @@ export async function ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlistSet, 
     userByUid.set(uid, { ...u, uid });
   }
 
-  if (env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
+  if (userByUid.size === 0 && env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
     try {
       const listed = await env.APP_STORE.list({ prefix: "user:" });
       const keys = Array.isArray(listed?.keys) ? listed.keys : [];
@@ -925,7 +927,7 @@ export async function ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlistSet, 
     ];
     await persistTeamUpdate(env, fbCfg, kv, nextTeam, updatedTeams);
   }
-  ISOLATE_CACHE.set("betaTeam:synced", { value: { team: nextTeam }, expiresAt: Date.now() + 30_000 });
+  ISOLATE_CACHE.set("betaTeam:synced", { value: { team: nextTeam }, expiresAt: Date.now() + 300_000 });
   return nextTeam;
 }
 
