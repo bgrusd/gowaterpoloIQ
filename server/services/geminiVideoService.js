@@ -5313,7 +5313,7 @@ Return STRICT JSON: {"title": "Concise 2-5 Word Play Name"}
       model: targetModel,
       tier: "FAST_TACTICAL",
       projectId,
-      timeoutMs: 9000,
+      timeoutMs: 4500,
       payload: {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: "application/json", temperature: 0.35, maxOutputTokens: 120 }
