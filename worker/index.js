@@ -91,6 +91,7 @@ import {
   loadTraceByVideo,
   loadUserNotifications,
   loadUserProfile,
+  loadUsersLookupMap,
   loadVoiceNoteById,
   loadVoiceNoteByTarget,
   loadVoiceNotesMap,
@@ -1423,6 +1424,7 @@ export default {
         );
         invalidateCache("betaTeam:");
         invalidateCache("teams:all");
+        invalidateCache("users:");
         await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, { uid, email, role, isAdmin }, { force: true }).catch(() => null);
       }
       const now = Date.now();
@@ -2179,13 +2181,14 @@ export default {
 
     // ---------- COACH TEAMS & ROSTERS ----------
     if (p === "/api/coach/teams" && request.method === "GET") {
-      const [, allowlist] = await Promise.all([
+      const [, allowlist, userMap] = await Promise.all([
         loadUserProfile(env, fbCfg, kv, actor, seedProfile),
-        getEffectiveAllowlist(env, fbCfg)
+        getEffectiveAllowlist(env, fbCfg),
+        loadUsersLookupMap(env, fbCfg, kv)
       ]);
       await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, actor).catch(() => null);
       const teams = await loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams);
-      return jsonRes({ teams: decorateTeamsForApi(teams, allowlist) });
+      return jsonRes({ teams: decorateTeamsForApi(teams, allowlist, userMap) });
     }
 
     if (p === "/api/coach/teams" && request.method === "POST") {
@@ -2365,6 +2368,125 @@ export default {
         invalidateCache("playbook:");
         return jsonRes({ ok: true, team, removedUid: removedUid || null });
       }
+    }
+
+    const teamCoachesMatch = p.match(/^\/api\/coach\/teams\/([^/]+)\/coaches$/);
+    if (teamCoachesMatch && request.method === "POST") {
+      const teamId = decodeURIComponent(teamCoachesMatch[1]);
+      const body = await readJson(request);
+      const rawEmail = String(body.email || "").trim().toLowerCase();
+      const rawUid = String(body.uid || "").trim();
+      if (!rawEmail && !rawUid) {
+        return jsonRes({ error: "Co-coach email address or user UID is required." }, 400);
+      }
+      const [teams, userMap, curProf] = await Promise.all([
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        loadUsersLookupMap(env, fbCfg, kv),
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile)
+      ]);
+      const team = teams.find((t) => t.id === teamId);
+      if (!team) return jsonRes({ error: "Team not found." }, 404);
+      if (!actor.isAdmin && team.coachUid !== actor.uid) {
+        return jsonRes({ error: "Only the Head Coach or an admin can add co-coaches." }, 403);
+      }
+      let targetUser = rawUid ? userMap.get(rawUid) : null;
+      if (!targetUser && rawEmail) {
+        for (const u of userMap.values()) {
+          if (String(u?.email || "").trim().toLowerCase() === rawEmail) {
+            targetUser = u;
+            break;
+          }
+        }
+      }
+      if (!targetUser?.uid) {
+        return jsonRes(
+          { error: `No signed-in account found for ${rawEmail || rawUid}. Ask them to sign in once at iq.gowaterpolo.com first.` },
+          404
+        );
+      }
+      const targetUid = String(targetUser.uid).trim();
+      if (targetUid === team.coachUid) {
+        return jsonRes({ error: "That user is already the Head Coach of this squad." }, 400);
+      }
+      const prevAsst = Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [];
+      if (prevAsst.length >= 20 && !prevAsst.includes(targetUid)) {
+        return jsonRes({ error: "Maximum of 20 assistant coaches reached for this squad." }, 400);
+      }
+      team.assistantCoachUids = Array.from(new Set([...prevAsst, targetUid]));
+      team.memberUids = Array.from(new Set([...(Array.isArray(team.memberUids) ? team.memberUids : []), targetUid]));
+      await persistTeamUpdate(env, fbCfg, kv, team, teams);
+
+      const nextTeamIds = Array.from(new Set([...(Array.isArray(targetUser.teamIds) ? targetUser.teamIds : []), team.id]));
+      const upsertRes = await upsertUserInFirestore(
+        targetUid,
+        { teamIds: nextTeamIds },
+        fbCfg,
+        "",
+        { mergeFields: ["teamIds"] }
+      );
+      if (!upsertRes?.synced) {
+        await kvPut(env, `user:${targetUid}`, { ...targetUser, teamIds: nextTeamIds, uid: targetUid, updatedAt: Date.now() });
+      }
+      invalidateCache(`user:${targetUid}`);
+      invalidateCache("playbook:");
+
+      await emitNotificationsForUsers(env, fbCfg, kv, [
+        {
+          recipientUid: targetUid,
+          senderUid: actor.uid,
+          senderName: curProf?.name || "Coach",
+          senderRole: "coach",
+          teamId: team.id,
+          type: "playbook_shared",
+          title: `Added as co-coach on ${team.name}`,
+          body: `${curProf?.name || "Head Coach"} granted you co-coach access to ${team.name}'s roster, plays, and team comms.`,
+          targetKind: "team",
+          targetId: team.id
+        }
+      ]);
+
+      const [decorated] = decorateTeamsForApi([team], null, userMap);
+      return jsonRes({ ok: true, team: decorated });
+    }
+
+    const teamCoachDeleteMatch = p.match(/^\/api\/coach\/teams\/([^/]+)\/coaches\/([^/]+)$/);
+    if (teamCoachDeleteMatch && request.method === "DELETE") {
+      const teamId = decodeURIComponent(teamCoachDeleteMatch[1]);
+      const coachUid = decodeURIComponent(teamCoachDeleteMatch[2]);
+      const [teams, userMap] = await Promise.all([
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        loadUsersLookupMap(env, fbCfg, kv)
+      ]);
+      const team = teams.find((t) => t.id === teamId);
+      if (!team) return jsonRes({ error: "Team not found." }, 404);
+      if (!actor.isAdmin && team.coachUid !== actor.uid && actor.uid !== coachUid) {
+        return jsonRes({ error: "Only the Head Coach or admin can remove co-coaches." }, 403);
+      }
+      team.assistantCoachUids = (Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : []).filter(
+        (u) => u && u !== coachUid
+      );
+      const stillPlayer = (team.players || []).some((pl) => pl && pl.uid === coachUid);
+      if (!stillPlayer && team.coachUid !== coachUid && Array.isArray(team.memberUids)) {
+        team.memberUids = team.memberUids.filter((u) => u !== coachUid);
+      }
+      await persistTeamUpdate(env, fbCfg, kv, team, teams);
+
+      if (!stillPlayer && team.coachUid !== coachUid) {
+        const targetUser = userMap.get(coachUid) || (await getUserFromFirestore(coachUid, fbCfg)) || (await kv.kvGetOptional(env, `user:${coachUid}`));
+        if (targetUser) {
+          const nextTeamIds = Array.isArray(targetUser.teamIds) ? targetUser.teamIds.filter((tid) => tid && tid !== teamId) : [];
+          const nextActiveTeamId = targetUser.activeTeamId === teamId ? (nextTeamIds[0] || null) : targetUser.activeTeamId;
+          const patch = { teamIds: nextTeamIds, activeTeamId: nextActiveTeamId ?? null };
+          const upsertRes = await upsertUserInFirestore(coachUid, patch, fbCfg, "", { mergeFields: ["teamIds", "activeTeamId"] });
+          if (!upsertRes?.synced) {
+            await kvPut(env, `user:${coachUid}`, { ...targetUser, ...patch, uid: coachUid, updatedAt: Date.now() });
+          }
+        }
+      }
+      invalidateCache(`user:${coachUid}`);
+      invalidateCache("playbook:");
+      const [decorated] = decorateTeamsForApi([team], null, userMap);
+      return jsonRes({ ok: true, team: decorated, removedCoachUid: coachUid });
     }
 
     // ---------- LEADERBOARD ----------
@@ -3638,9 +3760,10 @@ export default {
     if (p === "/api/messages/inbox" && request.method === "GET") {
       const allowlist = await getEffectiveAllowlist(env, fbCfg);
       await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, actor).catch(() => null);
-      const [teams, notifications] = await Promise.all([
+      const [teams, notifications, userMap] = await Promise.all([
         loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
-        loadUserNotifications(env, fbCfg, kv, actor.uid)
+        loadUserNotifications(env, fbCfg, kv, actor.uid),
+        loadUsersLookupMap(env, fbCfg, kv)
       ]);
       const threads = await loadTeamThreadsForActor(env, fbCfg, kv, actor, teams);
       const unreadThreads = threads.filter((t) => t.unread).length;
@@ -3649,7 +3772,7 @@ export default {
         threads,
         unreadThreads,
         unreadNotifications,
-        teams: decorateTeamsForApi(teams, allowlist)
+        teams: decorateTeamsForApi(teams, allowlist, userMap)
       });
     }
 
@@ -4114,7 +4237,8 @@ export default {
         filmMeta,
         query: url.searchParams.get("q") || "",
         actor,
-        actorTeamIds: teamIds
+        actorTeamIds: teamIds,
+        filterTeamId: url.searchParams.get("teamId") || ""
       });
       const games = await Promise.all(
         rawGames.map(async (g) => {

@@ -376,6 +376,14 @@ A separate join collection in Firestore (`teamMembers/{uid}_{teamId}`) is only n
 
 Using **bidirectional arrays** lets both the Cloudflare Worker and `firestore.rules` evaluate team membership and coach authority in a **single document lookup**, while `teams/{teamId}.players[]` cleanly supports **pre-signup roster slots** added by coaches before athletes create Firebase accounts.
 
+### Multi-Coach Teams, Multi-Team Coaches & Dual-Team (Club + School) Siloing
+- **Two or more coaches per team (`assistantCoachUids`):** Head coaches (`team.coachUid`) and admins can invite/remove co-coaches via `POST /api/coach/teams/:teamId/coaches` and `DELETE /api/coach/teams/:teamId/coaches/:coachUid` (surfaces in **Team → Coaching Staff**; in-memory `assistantCoaches[]` preserves strict `firestore.rules` field validation). Co-coaches share coaching authority on that squad via `isActorTeamCoach`, while only the Head Coach or Admin may mutate `assistantCoachUids`.
+- **Dual-team athletes (e.g., Club + High School) & multi-team coaches:**
+  - **Team Comms (`teamThreads`):** Strictly scoped to a single `teamId` + explicit `participantUids` (one squad at a time; cross-team DMs are rejected with `403`, and coaches message one squad per thread rather than combining rosters).
+  - **Playbooks (`GET /api/playbook?teamId=...`):** Passing `?teamId=<id>` (triggered via the **Playbook** top squad-silo switcher when a user belongs to 2+ squads) strictly isolates custom plays and collections to that squad (`targetTeamId`) so Club and High School playbooks never intermingle.
+  - **Film Library (`GET /api/ai/film-library?teamId=...`):** Passing `?teamId=<id>` filters team-scoped uploads and analyses strictly to `assignedTeamIds` matching that squad alongside global system/personal items.
+  - **Open Beta Testing Chat (`teams/team-beta-testers`):** Managed automatically by `ensureBetaTestersTeamSynced` so all signed-in beta allowlist testers can test 1-on-1, Group, and Beta Channel messaging regardless of their primary squad.
+
 ### Cross-Link Fields
 
 | Side | Document | Cross-Link Fields | Notes |
@@ -619,11 +627,11 @@ Used as a fast edge cache and fallback/local-test mirror (Firestore remains the 
 | --- | --- |
 | **Auth & Onboarding** | `POST /api/auth/web-login`, `POST /api/auth/mobile-login`, `POST /api/auth/web-logout`, `GET /logout`, `GET /api/auth/me`, `POST /api/auth/demo`, `GET /api/teams/join/:code`, `POST /api/auth/onboard` |
 | **Profile, Drills & Leaderboard** | `GET/PATCH /api/profile`, `GET /api/drills`, `POST /api/attempts`, `POST /api/progress/reset`, `GET /api/leaderboard` |
-| **Teams & Rosters** | `GET/POST /api/coach/teams`, `PATCH /api/coach/teams/:teamId`, `POST /api/coach/teams/:teamId/players`, `PATCH/DELETE /api/coach/teams/:teamId/players/:playerId` |
-| **Playbooks, Collections, Access & Drafts** | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `PATCH /api/playbook/:id/access`, `POST /api/playbook/:id/study`, `POST /api/playbook/:id/film-link`, `POST/DELETE /api/playbook/collections`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary`, `GET/POST /api/coach/drafts` |
+| **Teams & Rosters** | `GET/POST /api/coach/teams`, `PATCH /api/coach/teams/:teamId`, `POST /api/coach/teams/:teamId/coaches`, `DELETE /api/coach/teams/:teamId/coaches/:coachUid`, `POST /api/coach/teams/:teamId/players`, `PATCH/DELETE /api/coach/teams/:teamId/players/:playerId` |
+| **Playbooks, Collections, Access & Drafts** | `GET/POST /api/playbook` (`?teamId=` siloing), `PATCH/DELETE /api/playbook/:id`, `PATCH /api/playbook/:id/access`, `POST /api/playbook/:id/study`, `POST /api/playbook/:id/film-link`, `POST/DELETE /api/playbook/collections`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary`, `GET/POST /api/coach/drafts` |
 | **In-App Notifications & Team Comms** | `GET /api/notifications`, `POST/PATCH /api/notifications/read`, `DELETE /api/notifications/:id`, `GET /api/messages/inbox`, `POST /api/messages/threads`, `GET/DELETE /api/messages/threads/:threadId`, `POST /api/messages/threads/:threadId/messages`, `POST /api/messages/threads/:threadId/read` |
 | **Voice Memos & Media** | `GET/POST /api/voice-notes`, `DELETE /api/voice-notes/:noteId`, `GET/HEAD /api/voice-notes/:noteId/audio`, `POST /api/ai/play-voice`, `GET/HEAD /api/ai/play-voice/:hash.mp3`, `GET /audio/playbook/:id.mp3`, `POST /api/media/avatar`, `GET /api/media/avatar/:id` |
-| **Film Room & Uploads** | `GET /api/ai/film-library`, `PATCH /api/ai/film-meta`, `GET /api/film/playlists`, `POST/DELETE /api/film/playlists`, `POST /api/film/playlists/sync`, `POST /api/film/upload/init`, `PUT /api/film/upload/:id/part`, `POST /api/film/upload/:id/complete`, `GET /api/film/media-url/:id`, `GET/HEAD /api/film/media/:id`, `DELETE /api/film/upload/:id`, `GET/POST /api/film/trace` |
+| **Film Room & Uploads** | `GET /api/ai/film-library` (`?teamId=` siloing), `PATCH /api/ai/film-meta`, `GET /api/film/playlists`, `POST/DELETE /api/film/playlists`, `POST /api/film/playlists/sync`, `POST /api/film/upload/init`, `PUT /api/film/upload/:id/part`, `POST /api/film/upload/:id/complete`, `GET /api/film/media-url/:id`, `GET/HEAD /api/film/media/:id`, `DELETE /api/film/upload/:id`, `GET/POST /api/film/trace` |
 | **AI Coaching & Video Extraction** | `POST /api/coach/text-to-play`, `POST /api/coach/review-play`, `POST /api/coach/sketch-to-play`, `POST /api/coach/explain-play`, `POST /api/coach/spotlight`, `POST /api/coach/slice-play`, `POST /api/ai/detect-frame`, `POST /api/ai/narrate-step`, `POST/PATCH /api/ai/film-play`, `POST /api/ai/youtube-to-drills`, `GET /api/youtube/search` |
 | **Admin & Health** | `GET /api/health`, `/api/admin/allowlist`, `POST /api/admin/migrate-kv-to-firestore` |
 
@@ -645,6 +653,8 @@ Production traffic is protected because **all client requests authenticate throu
 ### 9.2 Worker Cross-Link & Access Edge Cases (`worker/index.js`) — Fixed
 1. **Player removal bidirectional unlink (`DELETE /api/coach/teams/:teamId/players/:playerId`):** Removing a player now removes their card from `teams/{teamId}.players[]`, removes their `uid` from `teams/{teamId}.memberUids[]`, removes `teamId` from `users/{uid}.teamIds[]` (and clears matching `activeTeamId`/`teamId`), and invalidates `user:{uid}` + `playbook:` caches so removed players immediately lose team playbook/film access.
 2. **Play voice-note read check (`GET /api/voice-notes?targetType=play`):** Now verifies play visibility via `loadPlaybookForActor` for custom plays (`private` or `team`), denying unauthorized callers with `403`.
+3. **Web cookie identity precedence (`gwp_session` vs `X-GWP-App-Key`):** `worker/index.js` always verifies the signed `gwp_session` cookie (and `Authorization: Bearer`) ahead of `X-GWP-App-Key`, so Web beta testers always resolve to their own Firebase account rather than `admin-owner`.
+4. **Co-coach management (`assistantCoachUids`):** Only Head Coach (`team.coachUid`) or Admin can add/remove co-coaches via `/api/coach/teams/:teamId/coaches`, preserving strict `firestore.rules` immutability for assistant coaches.
 
 ### 9.3 Future Media Optimization Note
 - **`mediaAvatars`:** Currently stores small base64 profile photos directly in Firestore + KV. While capped to small thumbnails this stays well under Firestore limits, and can later migrate to R2 (`users/{uid}/avatar.jpg`) if full-resolution avatars are introduced.

@@ -149,8 +149,9 @@ export function deriveFilmStorageMeta(meta = {}, videoId = "") {
   return { sourceType, storageLabel };
 }
 
-export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = "", actor = null, actorTeamIds = null }) {
+export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = "", actor = null, actorTeamIds = null, filterTeamId = "" }) {
   const q = String(query || "").trim().toLowerCase();
+  const cleanFilterTeamId = String(filterTeamId || "").trim();
   const videoIds = new Set([
     ...Object.keys(timelines || {}),
     ...Object.keys(filmMeta || {})
@@ -233,6 +234,22 @@ export function buildMergedFilmLibrary({ timelines = {}, filmMeta = {}, query = 
       ...(m?.notes ? { notes: String(m.notes) } : {}),
       updatedAt: Number(m?.updatedAt || t?.analyzedAt || 0)
     };
+
+    if (cleanFilterTeamId && cleanFilterTeamId !== "all") {
+      const assignedList = cleanStringList(m?.assignedTeamIds);
+      const itemTeamId = String(m?.teamId || "").trim();
+      const matchesTeam =
+        assignedList.includes(cleanFilterTeamId) || itemTeamId === cleanFilterTeamId;
+      const isGlobalSystem = visibility === "system" && assignedList.length === 0 && !itemTeamId;
+      const isPersonalUntagged =
+        Boolean(actor?.uid && (ownerUid === actor.uid || uploaderUid === actor.uid)) &&
+        visibility === "private" &&
+        assignedList.length === 0 &&
+        !itemTeamId;
+      if (!matchesTeam && !isGlobalSystem && !isPersonalUntagged) {
+        continue;
+      }
+    }
 
     if (q) {
       const hay = `${item.title} ${item.storageLabel} ${item.formations.join(" ")} ${item.sampleCallouts.join(" ")} ${item.tags.join(" ")} ${item.coachNotes} ${item.playlistTitle || ""} ${item.recordedDate}`.toLowerCase();

@@ -736,11 +736,60 @@ function buildBetaTesterRosterPlayer(u = {}, idx = 0) {
   };
 }
 
-export function decorateTeamsForApi(teams = [], allowlistSet = null) {
+export async function loadUsersLookupMap(env, fbCfg, kv) {
+  return getCached("users:lookupMap", 45_000, async () => {
+    const userByUid = new Map();
+    const fsUsers = await listUsersFromFirestore(fbCfg);
+    for (const u of Array.isArray(fsUsers) ? fsUsers : []) {
+      const uid = String(u?.uid || u?._docId || "").trim();
+      if (!uid) continue;
+      userByUid.set(uid, { ...u, uid });
+    }
+    if (env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
+      try {
+        const listed = await env.APP_STORE.list({ prefix: "user:" });
+        const keys = Array.isArray(listed?.keys) ? listed.keys : [];
+        const kvUsers = await Promise.all(keys.slice(0, 100).map((k) => kv.kvGetOptional(env, k.name)));
+        for (const u of kvUsers) {
+          const uid = String(u?.uid || "").trim();
+          if (!uid) continue;
+          const prev = userByUid.get(uid) || {};
+          userByUid.set(uid, { ...u, ...prev, uid, email: prev.email || u.email });
+        }
+      } catch {
+        // Ignore KV list errors
+      }
+    }
+    return userByUid;
+  });
+}
+
+export function decorateTeamsForApi(teams = [], allowlistSet = null, userByUid = null) {
   const list = Array.isArray(teams) ? teams : [];
   const allowed = allowlistSet instanceof Set ? allowlistSet : new Set();
+  const userMap = userByUid instanceof Map ? userByUid : null;
   return list.map((t) => {
-    if (!t || t.id !== BETA_TESTERS_TEAM_ID) return t;
+    if (!t) return t;
+    const asstUids = Array.isArray(t.assistantCoachUids) ? t.assistantCoachUids : [];
+    const assistantCoaches = asstUids
+      .map((uid) => {
+        const cleanUid = String(uid || "").trim();
+        if (!cleanUid) return null;
+        const u = userMap?.get(cleanUid);
+        const email = String(u?.email || "").trim().toLowerCase();
+        const emailHandle = email && email.includes("@") ? email.split("@")[0] : "";
+        const { firstName, lastName, name } = normalizeSplitNameFields({}, u || {}, emailHandle || "Coach");
+        return {
+          uid: cleanUid,
+          name: composeFullName(firstName, lastName, name) || "Coach",
+          ...(email ? { email } : {})
+        };
+      })
+      .filter(Boolean);
+
+    if (t.id !== BETA_TESTERS_TEAM_ID) {
+      return assistantCoaches.length ? { ...t, assistantCoaches } : t;
+    }
     const joinedEmails = new Set(
       (Array.isArray(t.players) ? t.players : [])
         .map((p) => String(p?.email || "").trim().toLowerCase())
@@ -749,6 +798,7 @@ export function decorateTeamsForApi(teams = [], allowlistSet = null) {
     const pendingBetaEmails = Array.from(allowed).filter((e) => !joinedEmails.has(e)).sort();
     return {
       ...t,
+      ...(assistantCoaches.length ? { assistantCoaches } : {}),
       isBetaTestTeam: true,
       pendingBetaEmails
     };
@@ -1217,6 +1267,7 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     await kv.kvPut(env, `user:${uid}`, { ...cur, ...next, uid });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("users:");
   invalidateCache("betaTeam:");
 
   // Sync summary fields onto any team roster entry linked to this uid or previous name
@@ -1463,6 +1514,7 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     await kv.kvPut(env, `user:${uid}`, { ...cur, ...userUpdates, uid, updatedAt: now });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("users:");
   invalidateCache("betaTeam:");
 
   // Sync aggregate stats onto the user's team roster card if linked
@@ -1600,6 +1652,7 @@ export async function resetUserProgress(env, fbCfg, kv, actor, seedTeams = () =>
     await kv.kvPut(env, `user:${uid}`, { ...(existing || {}), uid, ...resetFields, updatedAt: Date.now() });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("users:");
   invalidateCache("betaTeam:");
   await syncUserToGlobalLeaderboard(env, fbCfg, kv, { ...cur, ...resetFields }, [], { remove: true });
   return { ok: true };
@@ -2098,12 +2151,19 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
       teams.filter((t) => isActorTeamCoach(t, actor)).map((t) => t.id)
     );
     const isCoachForTargetTeam = Boolean(targetTeamId && coachedTeamIds.has(targetTeamId));
+    const cleanExplicit = String(explicitTeamId || "").trim();
+    const strictTeamScope = Boolean(cleanExplicit && cleanExplicit !== "all" && targetTeamId);
 
     const visibleCollections = (Array.isArray(allCollections) ? allCollections : []).filter((c) => {
       if (!c || !c.id) return false;
+      const colTeams = Array.isArray(c.assignedTeamIds) ? c.assignedTeamIds : [];
+      if (strictTeamScope) {
+        if (!colTeams.includes(targetTeamId)) return false;
+        if (actor?.isAdmin || c.coachUid === uid || coachedTeamIds.has(targetTeamId)) return true;
+        return isUidAllowedByAcl(c, uid);
+      }
       if (actor?.isAdmin) return true;
       if (c.coachUid === uid) return true;
-      const colTeams = Array.isArray(c.assignedTeamIds) ? c.assignedTeamIds : [];
       if (colTeams.some((tid) => coachedTeamIds.has(tid))) return true;
       if (!colTeams.some((tid) => accessibleTeamIds.has(tid))) return false;
       return isUidAllowedByAcl(c, uid);
@@ -2119,14 +2179,24 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
     const visibleCustomPlays = customSource
       .filter((p) => {
         if (!p || p.isStandard) return false;
-        if (actor?.isAdmin) return true;
         const vis = p.visibility || "team";
         if (vis === "system") return true;
-        if (p.coachUid === uid || p.ownerUid === uid) return true;
-        if (vis === "private") return false;
+        const isOwner = p.coachUid === uid || p.ownerUid === uid;
+        if (vis === "private") return Boolean(actor?.isAdmin || isOwner);
         const playTeams = Array.from(
           new Set([p.teamId, ...(Array.isArray(p.assignedTeamIds) ? p.assignedTeamIds : [])].filter(Boolean))
         );
+        if (strictTeamScope) {
+          const inTargetTeam = playTeams.includes(targetTeamId) || sharedPlayIdsFromCollections.has(p.id);
+          if (!inTargetTeam) return false;
+          if (actor?.isAdmin || isOwner || isCoachForTargetTeam) return true;
+          if (!isUidAllowedByAcl(p, uid)) return false;
+          const ov = overrideMap.get(p.id);
+          if (ov && (ov.hiddenFromTeam || !isUidAllowedByAcl(ov, uid))) return false;
+          return true;
+        }
+        if (actor?.isAdmin) return true;
+        if (isOwner) return true;
         if (playTeams.some((tid) => coachedTeamIds.has(tid))) return true;
         const teamAccessOk =
           (p.teamId && accessibleTeamIds.has(p.teamId)) ||

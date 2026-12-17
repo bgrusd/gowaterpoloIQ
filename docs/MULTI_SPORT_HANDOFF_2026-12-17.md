@@ -23,12 +23,13 @@ Open a fresh Antigravity conversation in `/Users/brandongrusd/gowaterpoloIQ` (or
 
 | Item | Current Verified State |
 | --- | --- |
-| **Backend Repo (`gowaterpoloIQ`)** | Branch `main` synced at commit `9ccb62a` |
-| **Frontend Repo (`gowaterpoloiq-app`)** | Branch `main` synced at commit `3eaa6ac` |
-| **Live Production Edge + Web PWA** | `https://iq.gowaterpolo.com` (`iq.gowaterpolo.com/app/`, Worker Version `91079f81-957c-4d65-aa63-0689df999fa6`) |
-| **Backend Unit/Integration Suite** | `node --test server/tests/*.test.js` -> **68 passed, 0 failed** |
+| **Backend Repo (`gowaterpoloIQ`)** | Branch `main` synced (includes co-coach `assistantCoachUids` routes, strict Club/School team siloing, Web cookie precedence, auto-synced Beta Testers chat, and updated architecture docs) |
+| **Frontend Repo (`gowaterpoloiq-app`)** | Branch `main` synced (includes Playbook squad-silo strip, Co-Coach Coaching Staff panel, permissive phone O/X conversion, and Web cookie comms) |
+| **Live Production Edge + Web PWA** | `https://iq.gowaterpolo.com` (`iq.gowaterpolo.com/app/`, Worker Version `00118809-44f3-453a-9add-8df3d0d1f5f2`) |
+| **Physical iPad Release Build** | `com.gowaterpoloiq.app` installed on `Brandon 12.9` iPad Pro (`databaseSequenceNumber: 4020`) |
+| **Backend Unit/Integration Suite** | `node --test server/tests/*.test.js` -> **71 passed, 0 failed** |
 | **Frontend TypeScript Check** | `npx tsc --noEmit` -> **0 errors in app/src files** (1 pre-existing Expo template error at `components/ExternalLink.tsx:11`) |
-| **Sport-Agnostic Systems Already Built** | Auth/Beta Gate, R2 Multipart Video + Signed Audio Streaming, Floating Context-Aware Team Comms (`CommsHubModal` continuous Team/Group/Teammate DMs + horizontal 2D Play & Film carousels + inline 2D Play/Video cards + Voice Memos), In-App Notifications (`notifications`), Per-Player/Team Play Access Controls (`PlayAccessSheet`), Interactive Product Tours (`ProductTour`), 11-Chapter Animated Walkthrough, Split First/Last Names, Leaderboard Ranking |
+| **Sport-Agnostic Systems Already Built** | Auth/Beta Gate (`gwp_session` cookie priority over `X-GWP-App-Key`, auto-synced `team-beta-testers` open beta chat), Co-Coach management (`assistantCoachUids` via `POST/DELETE /api/coach/teams/:teamId/coaches` & `RosterPane` UI), Strict Per-Team Playbook/Film/Chat Siloing (`?teamId=` scoping for multi-team Club + High School athletes), R2 Multipart Video + Signed Audio Streaming, Floating Context-Aware Team Comms (`CommsHubModal` continuous Team/Group/Teammate DMs + horizontal 2D Play & Film carousels + inline 2D Play/Video cards + Voice Memos), In-App Notifications (`notifications`), Per-Player/Team Play Access Controls (`PlayAccessSheet`), Interactive Product Tours (`ProductTour`), 11-Chapter Animated Walkthrough, Permissive Phone O/X Instant Whiteboard Recognition, Split First/Last Names, Leaderboard Ranking |
 | **Pending Infrastructure Note** | `firebase deploy --only firestore:rules,firestore:indexes --project gwp-iq` returned `HTTP 403` from this CLI session; deploy updated `firestore.rules` and `firebase/firestore.indexes.json` from an owner/Firebase Rules Admin CLI/Console session before relying on direct client Firestore SDK reads/writes to `notifications` or `teamThreads`. Worker REST API already runs cleanly via service account. |
 
 ---
@@ -87,7 +88,7 @@ Refactor **in place** inside `/Users/brandongrusd/gowaterpoloiq-app` and `/Users
    - **Token Scaling & Youth Format Resolver:** Ensure cap/token sizing scales cleanly on `390px` phones when a sport uses `8v8`, `10v10`, or `11v11` (`capScale`).
    - **Backend Data & Rules Prep (`firestore.rules` & `workerDataService.js`):** Generalize `playersPerSide` bounds from `5..7` to `3..15` (supporting `3v3`, `5v5`, `7s`, `8s`, `10v10`, `11v11`, `15s`), support `sportId` metadata, and scope global leaderboard keys as `leaderboards/{sportId}_global` (preserving `leaderboards/global` alias for Water Polo).
 4. **Gate Criteria Before Phase 2:**
-   - `node --test server/tests/*.test.js` passes all 68+ tests (plus new `SportConfig` tests).
+   - `node --test server/tests/*.test.js` passes all 71+ tests (plus new `SportConfig` tests).
    - `npx expo export --platform web` succeeds cleanly.
    - Live Playwright visual check & iPad build show **zero visual/behavioral regressions** on Water Polo.
 

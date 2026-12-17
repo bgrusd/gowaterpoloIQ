@@ -652,3 +652,195 @@ test("Beta testers auto-sync into team-beta-testers so every beta tester (includ
   ).json();
   assert.equal(asherInbox.threads.length, 2);
 });
+
+test("Co-coach add/remove and dual-team athlete (Club vs High School) siloing across Playbooks, Film, and Chats", async () => {
+  invalidateCache();
+  const secret = "silo-test-secret";
+  const { appStore } = createMockKv({
+    teams: [
+      {
+        id: "team-club",
+        name: "Del Mar 16U Club",
+        coachUid: "uid-coach-club",
+        coachName: "Coach Club",
+        assistantCoachUids: [],
+        memberUids: ["uid-coach-club", "uid-dual-athlete"],
+        players: [{ id: "pl-dual-c", uid: "uid-dual-athlete", name: "Jordan Lee", capNum: "6" }],
+        createdAt: 2000
+      },
+      {
+        id: "team-hs",
+        name: "Torrey Pines Varsity",
+        coachUid: "uid-coach-hs",
+        coachName: "Coach HS",
+        assistantCoachUids: [],
+        memberUids: ["uid-coach-hs", "uid-dual-athlete", "uid-hs-only"],
+        players: [
+          { id: "pl-dual-h", uid: "uid-dual-athlete", name: "Jordan Lee", capNum: "4" },
+          { id: "pl-hs-only", uid: "uid-hs-only", name: "Sam Parker", capNum: "10" }
+        ],
+        createdAt: 1900
+      }
+    ],
+    playbookCollections: [
+      {
+        id: "col-club",
+        name: "Club 6-on-5 Package",
+        coachUid: "uid-coach-club",
+        assignedTeamIds: ["team-club"],
+        playIds: ["play-club-1"]
+      },
+      {
+        id: "col-hs",
+        name: "High School Press",
+        coachUid: "uid-coach-hs",
+        assignedTeamIds: ["team-hs"],
+        playIds: ["play-hs-1"]
+      }
+    ],
+    playbookCustomPlays: [
+      {
+        id: "play-club-1",
+        isCoachCustom: true,
+        visibility: "team",
+        teamId: "team-club",
+        assignedTeamIds: ["team-club"],
+        coachUid: "uid-coach-club",
+        teamCallName: "Club Hammer",
+        traditionalName: "Club Hammer"
+      },
+      {
+        id: "play-hs-1",
+        isCoachCustom: true,
+        visibility: "team",
+        teamId: "team-hs",
+        assignedTeamIds: ["team-hs"],
+        coachUid: "uid-coach-hs",
+        teamCallName: "HS Drop Press",
+        traditionalName: "HS Drop Press"
+      }
+    ],
+    filmMeta: {
+      "vid-club-1": {
+        videoId: "vid-club-1",
+        sourceType: "upload",
+        uploadStatus: "ready",
+        visibility: "team",
+        ownerUid: "uid-coach-club",
+        assignedTeamIds: ["team-club"],
+        title: "Club Game Film"
+      },
+      "vid-hs-1": {
+        videoId: "vid-hs-1",
+        sourceType: "upload",
+        uploadStatus: "ready",
+        visibility: "team",
+        ownerUid: "uid-coach-hs",
+        assignedTeamIds: ["team-hs"],
+        title: "HS Game Film"
+      }
+    },
+    tacticalTimelines: {},
+    "user:uid-coach-club": { uid: "uid-coach-club", email: "clubcoach@test.org", name: "Coach Club", role: "coach", teamIds: ["team-club"] },
+    "user:uid-asst-new": { uid: "uid-asst-new", email: "asst@test.org", name: "Riley CoCoach", firstName: "Riley", lastName: "CoCoach", role: "coach", teamIds: [] },
+    "user:uid-coach-hs": { uid: "uid-coach-hs", email: "hscoach@test.org", name: "Coach HS", role: "coach", teamIds: ["team-hs"] },
+    "user:uid-dual-athlete": { uid: "uid-dual-athlete", email: "jordan@test.org", name: "Jordan Lee", role: "player", teamIds: ["team-club", "team-hs"] },
+    "user:uid-hs-only": { uid: "uid-hs-only", email: "sam@test.org", name: "Sam Parker", role: "player", teamIds: ["team-hs"] }
+  });
+  const env = { APP_STORE: appStore, SESSION_SIGNING_SECRET: secret };
+  const clubCoachToken = await signBearerToken({ email: "clubcoach@test.org", uid: "uid-coach-club", role: "coach", secret });
+  const asstToken = await signBearerToken({ email: "asst@test.org", uid: "uid-asst-new", role: "coach", secret });
+  const dualToken = await signBearerToken({ email: "jordan@test.org", uid: "uid-dual-athlete", role: "player", secret });
+
+  // 1. Head Coach adds Co-Coach by email
+  const addCoCoachRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/coach/teams/team-club/coaches", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${clubCoachToken}` },
+      body: JSON.stringify({ email: "asst@test.org" })
+    }),
+    env
+  );
+  assert.equal(addCoCoachRes.status, 200);
+  const addCoData = await addCoCoachRes.json();
+  assert.deepEqual(addCoData.team.assistantCoachUids, ["uid-asst-new"]);
+  assert.equal(addCoData.team.assistantCoaches[0].name, "Riley CoCoach");
+
+  // Co-coach sees Del Mar 16U Club via /api/coach/teams
+  const asstTeams = await (
+    await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/coach/teams", { headers: { Authorization: `Bearer ${asstToken}` } }), env)
+  ).json();
+  assert.equal(asstTeams.teams.some((t) => t.id === "team-club"), true);
+  assert.equal(asstTeams.teams.some((t) => t.id === "team-hs"), false);
+
+  // Co-coach cannot remove another co-coach or mutate coaches unless head coach
+  const asstRemoveSelfAttempt = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/coach/teams/team-club/coaches/uid-other", {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${asstToken}` }
+    }),
+    env
+  );
+  assert.equal(asstRemoveSelfAttempt.status, 403);
+
+  // 2. Dual-team athlete silos Playbooks strictly when querying teamId=team-club vs teamId=team-hs
+  const clubPb = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/playbook?teamId=team-club", { headers: { Authorization: `Bearer ${dualToken}` } }),
+      env
+    )
+  ).json();
+  assert.equal(clubPb.collections.some((c) => c.id === "col-club"), true);
+  assert.equal(clubPb.collections.some((c) => c.id === "col-hs"), false);
+  assert.equal(clubPb.plays.some((p) => p.id === "play-club-1"), true);
+  assert.equal(clubPb.plays.some((p) => p.id === "play-hs-1"), false);
+
+  const hsPb = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/playbook?teamId=team-hs", { headers: { Authorization: `Bearer ${dualToken}` } }),
+      env
+    )
+  ).json();
+  assert.equal(hsPb.collections.some((c) => c.id === "col-hs"), true);
+  assert.equal(hsPb.collections.some((c) => c.id === "col-club"), false);
+  assert.equal(hsPb.plays.some((p) => p.id === "play-hs-1"), true);
+  assert.equal(hsPb.plays.some((p) => p.id === "play-club-1"), false);
+
+  // 3. Dual-team athlete silos Film strictly when querying teamId=team-club vs teamId=team-hs
+  const clubFilm = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/ai/film-library?teamId=team-club", { headers: { Authorization: `Bearer ${dualToken}` } }),
+      env
+    )
+  ).json();
+  assert.equal(clubFilm.games.some((g) => g.videoId === "vid-club-1"), true);
+  assert.equal(clubFilm.games.some((g) => g.videoId === "vid-hs-1"), false);
+
+  // 4. Dual-team athlete cannot message a HS-only teammate inside the Club team chat
+  const crossTeamDm = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${dualToken}` },
+      body: JSON.stringify({
+        teamId: "team-club",
+        kind: "direct",
+        targetPlayerUid: "uid-hs-only",
+        text: "Should be blocked across teams"
+      })
+    }),
+    env
+  );
+  assert.equal(crossTeamDm.status, 403);
+
+  // 5. Head Coach removes Co-Coach cleanly
+  const rmCoRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/coach/teams/team-club/coaches/uid-asst-new", {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${clubCoachToken}` }
+    }),
+    env
+  );
+  assert.equal(rmCoRes.status, 200);
+  const rmCoData = await rmCoRes.json();
+  assert.deepEqual(rmCoData.team.assistantCoachUids, []);
+});
