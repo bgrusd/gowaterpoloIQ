@@ -47,37 +47,51 @@ import {
 } from "../server/services/filmLibraryService.js";
 import {
   DEFAULT_ADMIN_UID,
+  appendMessageToThread,
   attachSignedVoiceNotes,
   buildActorTraceResponse,
   buildFbCfg,
+  canActorAccessTeamThread,
   createKvHelpers,
   deleteCoachDraftFromFirestore,
   deletePlaybookCollection,
+  deletePlaybookPlay,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
+  deleteTeamThreadRecord,
+  deleteUserNotification,
   deleteVoiceNoteRecord,
+  emitNotificationsForUsers,
   fsGetDoc,
   getAvatarFromFirestore,
   getCached,
   getLeaderboardData,
   getSystemConfigFromFirestore,
+  getTeamThreadFromFirestore,
   invalidateCache,
   isActorTeamCoach,
   isActorTeamMember,
+  isUidAllowedByAcl,
   listCoachDraftsFromFirestore,
   listCustomDrillsFromFirestore,
   loadAccessibleTeams,
+  loadAllTeamThreads,
   loadAllTeams,
   loadAllTimelinesMap,
   loadFilmCatalogMap,
   loadPlaybookCollections,
   loadPlaybookForActor,
+  loadTeamThreadsForActor,
+  loadThreadMessagesRaw,
   loadTimelineByVideo,
   loadTraceByVideo,
+  loadUserNotifications,
   loadUserProfile,
   loadVoiceNoteById,
   loadVoiceNoteByTarget,
   loadVoiceNotesMap,
+  markThreadReadForUser,
+  markUserNotificationsRead,
   migrateKvToFirestore,
   normalizeSplitNameFields,
   persistTeamUpdate,
@@ -85,6 +99,9 @@ import {
   recordUserAttempt,
   resetUserProgress,
   resolveActor,
+  resolveTeamCoachRecipientUids,
+  resolveTeamPlayerRecipientUids,
+  sanitizeMessageAttachment,
   sanitizePlayFilmLink,
   sanitizePlaybookCollection,
   sanitizeVoiceNoteForApi,
@@ -98,6 +115,7 @@ import {
   savePlaybookPlayToFirestore,
   saveSystemConfigToFirestore,
   saveTeamSubdocToFirestore,
+  saveTeamThread,
   saveTeamToFirestore,
   saveTimelineByVideo,
   saveTraceByVideo,
@@ -2385,6 +2403,7 @@ export default {
       let targetType = "";
       let targetId = "";
       let videoId = "";
+      let threadId = "";
       let rawMime = "";
       let rawDuration = 0;
       let bytes = null;
@@ -2400,6 +2419,7 @@ export default {
         targetType = String(form.get("targetType") || "").trim().toLowerCase();
         targetId = String(form.get("targetId") || "").trim();
         videoId = String(form.get("videoId") || "").trim();
+        threadId = String(form.get("threadId") || "").trim();
         rawDuration = form.get("durationSec");
         if (!file || typeof file.arrayBuffer !== "function") {
           return jsonRes({ error: "Audio file is required." }, 400);
@@ -2419,6 +2439,7 @@ export default {
         targetType = String(body.targetType || "").trim().toLowerCase();
         targetId = String(body.targetId || "").trim();
         videoId = String(body.videoId || "").trim();
+        threadId = String(body.threadId || "").trim();
         rawDuration = body.durationSec;
         let rawB64 = typeof body.audioBase64 === "string" ? body.audioBase64.trim() : "";
         let dataUrlMime = "";
@@ -2445,8 +2466,8 @@ export default {
         }
       }
 
-      if (targetType !== "play" && targetType !== "clip") {
-        return jsonRes({ error: 'targetType must be "play" or "clip".' }, 400);
+      if (targetType !== "play" && targetType !== "clip" && targetType !== "message") {
+        return jsonRes({ error: 'targetType must be "play", "clip", or "message".' }, 400);
       }
       if (!targetId) {
         return jsonRes({ error: "targetId is required." }, 400);
@@ -2476,7 +2497,15 @@ export default {
           teams.some((t) => isActorTeamCoach(t, actor))
       );
 
-      if (targetType === "clip" && videoId) {
+      if (targetType === "message") {
+        if (threadId) {
+          const allThreads = await loadAllTeamThreads(env, fbCfg, kv);
+          const th = allThreads.find((t) => t.id === threadId);
+          if (th && !canActorAccessTeamThread(th, actor, teams)) {
+            return jsonRes({ error: "Access denied for this message thread." }, 403);
+          }
+        }
+      } else if (targetType === "clip" && videoId) {
         const meta = await loadFilmCatalogEntryById(env, fbCfg, kv, videoId);
         if (meta && !canActorAccessFilm(actor, meta, teamIds)) {
           return jsonRes({ error: "Access denied for this film." }, 403);
@@ -2548,6 +2577,7 @@ export default {
         targetType,
         targetId,
         ...(videoId ? { videoId } : {}),
+        ...(threadId ? { threadId } : {}),
         mimeType: parsedMime.storedMimeType,
         durationSec,
         sizeBytes: bytes.byteLength,
@@ -2564,8 +2594,8 @@ export default {
     if (p === "/api/voice-notes" && request.method === "GET") {
       const targetType = String(url.searchParams.get("targetType") || "").trim().toLowerCase();
       const targetId = String(url.searchParams.get("targetId") || "").trim();
-      if (targetType !== "play" && targetType !== "clip") {
-        return jsonRes({ error: 'targetType must be "play" or "clip".' }, 400);
+      if (targetType !== "play" && targetType !== "clip" && targetType !== "message") {
+        return jsonRes({ error: 'targetType must be "play", "clip", or "message".' }, 400);
       }
       if (!targetId) {
         return jsonRes({ error: "targetId is required." }, 400);
@@ -2574,7 +2604,16 @@ export default {
       if (!note) {
         return jsonRes({ voiceNote: null });
       }
-      if (note.targetType === "clip" && note.videoId) {
+      if (note.targetType === "message" && note.threadId && !actor.isAdmin && note.authorUid !== actor.uid) {
+        const [{ teams }, allThreads] = await Promise.all([
+          loadActorTeamContext(env, fbCfg, kv, actor),
+          loadAllTeamThreads(env, fbCfg, kv)
+        ]);
+        const th = allThreads.find((t) => t.id === note.threadId);
+        if (th && !canActorAccessTeamThread(th, actor, teams)) {
+          return jsonRes({ error: "Access denied for this voice note." }, 403);
+        }
+      } else if (note.targetType === "clip" && note.videoId) {
         const [meta, { teamIds }] = await Promise.all([
           loadFilmCatalogEntryById(env, fbCfg, kv, note.videoId),
           loadActorTeamContext(env, fbCfg, kv, actor)
@@ -2760,6 +2799,8 @@ export default {
       const ageGroup = body.ageGroup !== undefined ? normalizeAgeGroup(body.ageGroup) : "";
       const rawPps = Number(body.playersPerSide ?? body.tactical2D?.playersPerSide);
       const playersPerSide = rawPps === 5 || rawPps === 6 || rawPps === 7 ? rawPps : undefined;
+      const allowedPlayerUids = cleanUidList(body.allowedPlayerUids);
+      const revokedPlayerUids = cleanUidList(body.revokedPlayerUids);
       const newPlay = {
         id: String(body.id || "").trim() || `pb-team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         teamCallName: String(body.teamCallName || "Team Call").trim(),
@@ -2779,6 +2820,8 @@ export default {
         teamId: playTeamId,
         assignedTeamIds,
         playbookIds,
+        ...(allowedPlayerUids.length ? { allowedPlayerUids } : {}),
+        ...(revokedPlayerUids.length ? { revokedPlayerUids } : {}),
         overallDescription: String(body.overallDescription || body.overview || "").trim(),
         overview: String(body.overview || body.overallDescription || "").trim(),
         whenToUse: String(body.whenToUse || "").trim(),
@@ -2798,11 +2841,20 @@ export default {
         teams.some((t) => isActorTeamCoach(t, actor)) ||
         allTeams.some((t) => isActorTeamCoach(t, actor))
       );
+      const existingCollections = playbookIds.length > 0 && isCoachOrAdmin
+        ? await loadPlaybookCollections(env, fbCfg, kv)
+        : [];
+      const shareTeamIds = new Set([
+        ...(playTeamId ? [playTeamId] : []),
+        ...assignedTeamIds
+      ]);
       if (playbookIds.length > 0 && isCoachOrAdmin) {
-        const existingCollections = await loadPlaybookCollections(env, fbCfg, kv);
         for (const col of existingCollections) {
           if (!col || !playbookIds.includes(col.id)) continue;
           if (!actor.isAdmin && col.coachUid !== actor.uid) continue;
+          for (const tid of Array.isArray(col.assignedTeamIds) ? col.assignedTeamIds : []) {
+            if (tid) shareTeamIds.add(tid);
+          }
           const prevIds = Array.isArray(col.playIds) ? col.playIds : [];
           if (!prevIds.includes(newPlay.id)) {
             await savePlaybookCollection(env, fbCfg, kv, {
@@ -2811,6 +2863,39 @@ export default {
               updatedAt: Date.now()
             });
           }
+        }
+      }
+
+      if (visibility !== "private" && isCoachOrAdmin && body.notifyPlayers !== false) {
+        const notifyRecipients = new Set();
+        let notifyTeamId = playTeamId || "";
+        for (const tid of shareTeamIds) {
+          const team = allTeams.find((t) => t.id === tid);
+          if (!team || (!actor.isAdmin && !isActorTeamCoach(team, actor))) continue;
+          if (!notifyTeamId) notifyTeamId = tid;
+          for (const rUid of resolveTeamPlayerRecipientUids(team, actor.uid, newPlay)) {
+            notifyRecipients.add(rUid);
+          }
+        }
+        if (notifyRecipients.size > 0) {
+          await emitNotificationsForUsers(
+            env,
+            fbCfg,
+            kv,
+            Array.from(notifyRecipients).map((recipientUid) => ({
+              recipientUid,
+              senderUid: actor.uid,
+              senderName: authorName || userProf?.name || "Coach",
+              senderRole: "coach",
+              teamId: notifyTeamId,
+              type: "play_shared",
+              title: `${authorName || "Coach"} shared "${newPlay.teamCallName}"`,
+              body: `${newPlay.category}${playbookIds.length ? " · Added to Playbook" : ""}`,
+              targetKind: "play",
+              targetId: newPlay.id,
+              secondaryId: playbookIds[0] || ""
+            }))
+          );
         }
       }
 
@@ -2853,12 +2938,60 @@ export default {
           ...body,
           name,
           assignedTeamIds,
+          ...(body.allowedPlayerUids !== undefined ? { allowedPlayerUids: cleanUidList(body.allowedPlayerUids) } : {}),
+          ...(body.revokedPlayerUids !== undefined ? { revokedPlayerUids: cleanUidList(body.revokedPlayerUids) } : {}),
           ...(existing ? { id: existing.id, coachUid: existing.coachUid, createdAt: existing.createdAt } : {})
         },
         actor,
         userProf
       );
       await savePlaybookCollection(env, fbCfg, kv, collection);
+
+      // Notify players when shared with new team(s) or explicitly triggered
+      const prevTeamSet = new Set(Array.isArray(existing?.assignedTeamIds) ? existing.assignedTeamIds : []);
+      const prevPlayCount = Array.isArray(existing?.playIds) ? existing.playIds.length : 0;
+      const nextPlayCount = Array.isArray(collection.playIds) ? collection.playIds.length : 0;
+      const addedTeams = assignedTeamIds.filter((tid) => !prevTeamSet.has(tid));
+      const notifyTeamIds =
+        body.notifyPlayers === false
+          ? []
+          : addedTeams.length > 0
+            ? addedTeams
+            : !existing || nextPlayCount > prevPlayCount
+              ? assignedTeamIds
+              : [];
+
+      if (notifyTeamIds.length > 0) {
+        const recipients = new Set();
+        for (const tid of notifyTeamIds) {
+          const team = allTeams.find((t) => t.id === tid);
+          if (!team) continue;
+          for (const rUid of resolveTeamPlayerRecipientUids(team, actor.uid, collection)) {
+            recipients.add(rUid);
+          }
+        }
+        if (recipients.size > 0) {
+          const senderName = String(collection.coachName || userProf?.name || "Coach").trim();
+          await emitNotificationsForUsers(
+            env,
+            fbCfg,
+            kv,
+            Array.from(recipients).map((recipientUid) => ({
+              recipientUid,
+              senderUid: actor.uid,
+              senderName,
+              senderRole: "coach",
+              teamId: notifyTeamIds[0] || "",
+              type: "playbook_shared",
+              title: `${senderName} shared playbook "${collection.name}"`,
+              body: `${nextPlayCount} ${nextPlayCount === 1 ? "play" : "plays"}${collection.ageGroup ? ` · ${collection.ageGroup}` : ""}`,
+              targetKind: "playbook",
+              targetId: collection.id
+            }))
+          );
+        }
+      }
+
       invalidateCache("playbook:");
       const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
       return jsonRes({ ok: true, collection, collections: pb.collections || [] }, existing ? 200 : 201);
@@ -3061,6 +3194,258 @@ export default {
       return jsonRes({ ok: true, play });
     }
 
+    const pbAccessMatch = p.match(/^\/api\/playbook\/([^/]+)\/access$/);
+    if (pbAccessMatch && (request.method === "PATCH" || request.method === "POST")) {
+      const playId = decodeURIComponent(pbAccessMatch[1]);
+      const body = await readJson(request);
+      const [userProf, allTeams, fsPlays, kvPlays, allCollections] = await Promise.all([
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile),
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        listPlaybookPlaysFromFirestore(fbCfg),
+        kvGet(env, "playbookCustomPlays", () => []),
+        loadPlaybookCollections(env, fbCfg, kv)
+      ]);
+      const customSource = Array.isArray(fsPlays) && fsPlays.length
+        ? fsPlays
+        : (Array.isArray(kvPlays) ? kvPlays.filter((x) => x && (x.isCoachCustom || x.isStandard === false)) : []);
+      const existingCustom = customSource.find((pl) => pl && pl.id === playId);
+      const existingStd = INITIAL_PLAYBOOK_PLAYS.find((pl) => pl && pl.id === playId);
+      if (!existingCustom && !existingStd) {
+        return jsonRes({ error: "Play not found." }, 404);
+      }
+
+      const targetTeamId = pickTargetTeamId(
+        allTeams.filter((t) => actor.isAdmin || isActorTeamCoach(t, actor)),
+        userProf,
+        body.teamId || existingCustom?.teamId || ""
+      );
+
+      if (existingCustom) {
+        const playTeamIds = Array.from(
+          new Set([
+            ...(existingCustom.teamId ? [existingCustom.teamId] : []),
+            ...(Array.isArray(existingCustom.assignedTeamIds) ? existingCustom.assignedTeamIds : [])
+          ])
+        );
+        const coachesPlayTeam = playTeamIds.some((tid) => {
+          const team = allTeams.find((t) => t.id === tid);
+          return team && isActorTeamCoach(team, actor);
+        });
+        const ownsPlay =
+          actor.isAdmin ||
+          existingCustom.coachUid === actor.uid ||
+          existingCustom.ownerUid === actor.uid ||
+          coachesPlayTeam;
+        if (!ownsPlay) {
+          return jsonRes({ error: "Coach or owner access required to manage play access." }, 403);
+        }
+
+        const nextVisibility =
+          body.visibility === "private" ? "private" : body.visibility === "team" ? "team" : existingCustom.visibility || "team";
+        const nextAssignedTeams =
+          nextVisibility === "private"
+            ? []
+            : Array.isArray(body.assignedTeamIds)
+              ? cleanStringList(body.assignedTeamIds)
+              : Array.isArray(existingCustom.assignedTeamIds)
+                ? existingCustom.assignedTeamIds
+                : [];
+        const nextPlaybookIds =
+          nextVisibility === "private"
+            ? []
+            : Array.isArray(body.playbookIds)
+              ? cleanStringList(body.playbookIds)
+              : Array.isArray(existingCustom.playbookIds)
+                ? existingCustom.playbookIds
+                : [];
+        const nextAllowed =
+          body.allowedPlayerUids !== undefined
+            ? cleanUidList(body.allowedPlayerUids)
+            : Array.isArray(existingCustom.allowedPlayerUids)
+              ? existingCustom.allowedPlayerUids
+              : [];
+        const nextRevoked =
+          body.revokedPlayerUids !== undefined
+            ? cleanUidList(body.revokedPlayerUids)
+            : Array.isArray(existingCustom.revokedPlayerUids)
+              ? existingCustom.revokedPlayerUids
+              : [];
+        const nextTeamId =
+          nextVisibility === "private"
+            ? ""
+            : body.teamId !== undefined
+              ? String(body.teamId || "").trim()
+              : nextAssignedTeams.length > 0
+                ? nextAssignedTeams[0]
+                : existingCustom.teamId && nextAssignedTeams.length === 0 && !Array.isArray(body.assignedTeamIds)
+                  ? existingCustom.teamId
+                  : "";
+
+        if (nextAssignedTeams.length > 0 && !actor.isAdmin) {
+          for (const tid of nextAssignedTeams) {
+            const tm = allTeams.find((t) => t.id === tid);
+            if (tm && !isActorTeamCoach(tm, actor)) {
+              return jsonRes({ error: "Coach access required for selected team." }, 403);
+            }
+          }
+        }
+
+        // Compute previous visible player recipients vs next visible player recipients
+        const getVisiblePlayerSet = (playObj, colIds) => {
+          const out = new Set();
+          if (playObj.visibility === "private") return out;
+          const tids = new Set([
+            ...(playObj.teamId ? [playObj.teamId] : []),
+            ...(Array.isArray(playObj.assignedTeamIds) ? playObj.assignedTeamIds : [])
+          ]);
+          for (const cid of colIds) {
+            const col = allCollections.find((c) => c.id === cid);
+            for (const tid of Array.isArray(col?.assignedTeamIds) ? col.assignedTeamIds : []) {
+              tids.add(tid);
+            }
+          }
+          for (const tid of tids) {
+            const team = allTeams.find((t) => t.id === tid);
+            if (!team) continue;
+            for (const rUid of resolveTeamPlayerRecipientUids(team, actor.uid, playObj)) {
+              out.add(rUid);
+            }
+          }
+          return out;
+        };
+
+        const prevVisible = getVisiblePlayerSet(existingCustom, Array.isArray(existingCustom.playbookIds) ? existingCustom.playbookIds : []);
+
+        const updatedPlay = {
+          ...existingCustom,
+          visibility: nextVisibility,
+          teamId: nextTeamId,
+          assignedTeamIds: nextAssignedTeams,
+          playbookIds: nextPlaybookIds,
+          allowedPlayerUids: nextAllowed,
+          revokedPlayerUids: nextRevoked,
+          updatedAt: Date.now()
+        };
+        await savePlaybookPlay(env, fbCfg, kv, updatedPlay);
+
+        // Keep collections in sync when play is unshared or moved across playbooks
+        if (nextVisibility === "private" || Array.isArray(body.playbookIds)) {
+          const nextPbSet = new Set(nextPlaybookIds);
+          for (const col of allCollections) {
+            if (!col || (!actor.isAdmin && col.coachUid !== actor.uid)) continue;
+            const prevIds = Array.isArray(col.playIds) ? col.playIds : [];
+            const hasPlay = prevIds.includes(playId);
+            const wantsPlay = nextVisibility !== "private" && nextPbSet.has(col.id);
+            if (hasPlay && !wantsPlay) {
+              await savePlaybookCollection(env, fbCfg, kv, {
+                ...col,
+                playIds: prevIds.filter((pid) => pid !== playId),
+                updatedAt: Date.now()
+              });
+            } else if (!hasPlay && wantsPlay) {
+              await savePlaybookCollection(env, fbCfg, kv, {
+                ...col,
+                playIds: [...prevIds, playId],
+                updatedAt: Date.now()
+              });
+            }
+          }
+        }
+
+        if (body.notifyPlayers !== false && nextVisibility !== "private") {
+          const nextVisible = getVisiblePlayerSet(updatedPlay, nextPlaybookIds);
+          const newlyAdded = Array.from(nextVisible).filter((u) => !prevVisible.has(u));
+          if (newlyAdded.length > 0) {
+            const senderName = String(userProf?.name || "Coach").trim();
+            await emitNotificationsForUsers(
+              env,
+              fbCfg,
+              kv,
+              newlyAdded.map((recipientUid) => ({
+                recipientUid,
+                senderUid: actor.uid,
+                senderName,
+                senderRole: "coach",
+                teamId: nextTeamId || nextAssignedTeams[0] || "",
+                type: "play_shared",
+                title: `${senderName} shared "${updatedPlay.teamCallName || "Coach Play"}"`,
+                body: `${updatedPlay.category || "Team Play"} · Open Playbook to study`,
+                targetKind: "play",
+                targetId: updatedPlay.id,
+                secondaryId: nextPlaybookIds[0] || ""
+              }))
+            );
+          }
+        }
+
+        invalidateCache("playbook:");
+        const hydrated = await hydratePlayWithVoiceNote(env, fbCfg, kv, updatedPlay, signingSecret);
+        return jsonRes({ ok: true, play: hydrated });
+      }
+
+      // Standard play per-team hide/revoke override
+      if (!targetTeamId) return jsonRes({ error: "Select a team squad first." }, 400);
+      const targetTeam = allTeams.find((t) => t.id === targetTeamId);
+      if (!targetTeam || (!actor.isAdmin && !isActorTeamCoach(targetTeam, actor))) {
+        return jsonRes({ error: "Coach access required for this team." }, 403);
+      }
+      const existingOverrides = await listTeamSubdocsFromFirestore(targetTeamId, "playOverrides", fbCfg);
+      const curOv = (existingOverrides || []).find((x) => (x.playId || x.id || x._docId) === playId) || {};
+      const nextOv = {
+        ...curOv,
+        playId,
+        ...(typeof body.hiddenFromTeam === "boolean" ? { hiddenFromTeam: body.hiddenFromTeam } : {}),
+        ...(body.visibility === "private" ? { hiddenFromTeam: true } : {}),
+        ...(body.allowedPlayerUids !== undefined ? { allowedPlayerUids: cleanUidList(body.allowedPlayerUids) } : {}),
+        ...(body.revokedPlayerUids !== undefined ? { revokedPlayerUids: cleanUidList(body.revokedPlayerUids) } : {}),
+        updatedBy: actor.uid,
+        updatedAt: Date.now()
+      };
+      await saveTeamSubdocToFirestore(targetTeamId, "playOverrides", playId, nextOv, fbCfg);
+      invalidateCache(`playbook:${targetTeamId}:`);
+      return jsonRes({
+        ok: true,
+        play: {
+          ...existingStd,
+          ...nextOv,
+          isStandard: true
+        }
+      });
+    }
+
+    const pbDeleteMatch = p.match(/^\/api\/playbook\/([^/]+)$/);
+    if (pbDeleteMatch && request.method === "DELETE") {
+      const playId = decodeURIComponent(pbDeleteMatch[1]);
+      if (["collections", "strategies", "game-plans", "glossary"].includes(playId)) {
+        return jsonRes({ error: "Invalid play id." }, 400);
+      }
+      const [allTeams, fsPlays, kvPlays] = await Promise.all([
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        listPlaybookPlaysFromFirestore(fbCfg),
+        kvGet(env, "playbookCustomPlays", () => [])
+      ]);
+      const customSource = Array.isArray(fsPlays) && fsPlays.length
+        ? fsPlays
+        : (Array.isArray(kvPlays) ? kvPlays.filter((x) => x && (x.isCoachCustom || x.isStandard === false)) : []);
+      const existing = customSource.find((pl) => pl && pl.id === playId);
+      if (!existing) {
+        return jsonRes({ error: "Custom play not found (standard plays cannot be deleted; unshare them via Access Controls)." }, 404);
+      }
+      const coachesPlayTeam = [
+        ...(existing.teamId ? [existing.teamId] : []),
+        ...(Array.isArray(existing.assignedTeamIds) ? existing.assignedTeamIds : [])
+      ].some((tid) => {
+        const tm = allTeams.find((t) => t.id === tid);
+        return tm && isActorTeamCoach(tm, actor);
+      });
+      if (!actor.isAdmin && existing.coachUid !== actor.uid && existing.ownerUid !== actor.uid && !coachesPlayTeam) {
+        return jsonRes({ error: "Only the coach, owner, or admin can delete this play." }, 403);
+      }
+      await deletePlaybookPlay(env, fbCfg, kv, playId);
+      invalidateCache("playbook:");
+      return jsonRes({ ok: true, deletedId: playId });
+    }
+
     const pbPatchMatch = p.match(/^\/api\/playbook\/([^/]+)$/);
     if (pbPatchMatch && request.method === "PATCH") {
       const playId = decodeURIComponent(pbPatchMatch[1]);
@@ -3100,6 +3485,444 @@ export default {
         signingSecret
       );
       return jsonRes({ ok: true, play });
+    }
+
+    // ---------- IN-APP NOTIFICATIONS & COACH <-> PLAYER MESSAGING ----------
+    if (p === "/api/notifications" && request.method === "GET") {
+      const notifications = await loadUserNotifications(env, fbCfg, kv, actor.uid);
+      const unreadCount = notifications.filter((n) => n && !n.read).length;
+      return jsonRes({ notifications, unreadCount });
+    }
+
+    if (p === "/api/notifications/read" && (request.method === "POST" || request.method === "PATCH")) {
+      const body = await readJson(request);
+      const ids = body.all ? [] : Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [];
+      const notifications = await markUserNotificationsRead(env, fbCfg, kv, actor.uid, ids);
+      const unreadCount = notifications.filter((n) => n && !n.read).length;
+      return jsonRes({ ok: true, notifications, unreadCount });
+    }
+
+    const notifDeleteMatch = p.match(/^\/api\/notifications\/([^/]+)$/);
+    if (notifDeleteMatch && request.method === "DELETE") {
+      const notifId = decodeURIComponent(notifDeleteMatch[1]);
+      await deleteUserNotification(env, fbCfg, kv, actor.uid, notifId);
+      const notifications = await loadUserNotifications(env, fbCfg, kv, actor.uid);
+      const unreadCount = notifications.filter((n) => n && !n.read).length;
+      return jsonRes({ ok: true, notifications, unreadCount });
+    }
+
+    if (p === "/api/messages/inbox" && request.method === "GET") {
+      const [teams, notifications] = await Promise.all([
+        loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
+        loadUserNotifications(env, fbCfg, kv, actor.uid)
+      ]);
+      const threads = await loadTeamThreadsForActor(env, fbCfg, kv, actor, teams);
+      const unreadThreads = threads.filter((t) => t.unread).length;
+      const unreadNotifications = notifications.filter((n) => n && !n.read).length;
+      return jsonRes({
+        threads,
+        unreadThreads,
+        unreadNotifications,
+        teams
+      });
+    }
+
+    if (p === "/api/messages/threads" && request.method === "POST") {
+      const body = await readJson(request);
+      const [userProf, allTeams] = await Promise.all([
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile),
+        loadAllTeams(env, fbCfg, kv, seedTeams)
+      ]);
+      const accessibleTeams = actor.isAdmin ? allTeams : allTeams.filter((t) => isActorTeamMember(t, actor));
+      const targetTeamId = pickTargetTeamId(accessibleTeams, userProf, String(body.teamId || "").trim());
+      const team = accessibleTeams.find((t) => t.id === targetTeamId) || allTeams.find((t) => t.id === targetTeamId);
+      if (!team) {
+        return jsonRes({ error: "Join or create a team squad first before messaging." }, 404);
+      }
+
+      const actorIsCoach = actor.isAdmin || isActorTeamCoach(team, actor);
+      const rawKind = String(body.kind || body.audience || "").trim().toLowerCase();
+      const kind =
+        rawKind === "broadcast" && actorIsCoach
+          ? "broadcast"
+          : rawKind === "group" && actorIsCoach
+            ? "group"
+            : "direct";
+
+      if ((rawKind === "broadcast" || rawKind === "group") && !actorIsCoach) {
+        return jsonRes({ error: "Only coaches can message multiple players or the entire roster." }, 403);
+      }
+
+      const coachUid = String(team.coachUid || actor.uid).trim();
+      const allCoachUids = Array.from(
+        new Set([coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])].filter(Boolean))
+      );
+
+      let participantUids = [];
+      let recipientLabels = [];
+      let threadTitle = String(body.title || "").trim().slice(0, 140);
+
+      if (kind === "broadcast") {
+        const rosterPlayerUids = resolveTeamPlayerRecipientUids(team, actor.uid);
+        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...rosterPlayerUids]));
+        recipientLabels = [`Entire Roster (${team.name})`];
+        if (!threadTitle) threadTitle = `${team.name} · Team Updates`;
+      } else if (kind === "group") {
+        const reqPlayerUids = cleanUidList(body.recipientUids || body.participantUids);
+        if (reqPlayerUids.length === 0) {
+          return jsonRes({ error: "Select at least one player." }, 400);
+        }
+        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...reqPlayerUids]));
+        const labelMap = new Map(
+          (Array.isArray(team.players) ? team.players : [])
+            .filter((pl) => pl?.uid)
+            .map((pl) => [pl.uid, `${pl.capNum ? `#${pl.capNum} ` : ""}${pl.name || "Player"}`.trim()])
+        );
+        recipientLabels = reqPlayerUids.map((u) => labelMap.get(u) || "Player");
+        if (!threadTitle) {
+          threadTitle =
+            recipientLabels.length <= 2
+              ? recipientLabels.join(" & ")
+              : `${recipientLabels[0]}, ${recipientLabels[1]} +${recipientLabels.length - 2}`;
+        }
+      } else {
+        // direct (1-on-1 Coach <-> Player)
+        const targetUid = actorIsCoach
+          ? String(body.targetPlayerUid || body.recipientUids?.[0] || "").trim()
+          : coachUid;
+        if (!targetUid) {
+          return jsonRes({ error: "Select a player or coach recipient." }, 400);
+        }
+        const playerUid = actorIsCoach ? targetUid : actor.uid;
+        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, playerUid]));
+        const targetRosterEntry = (Array.isArray(team.players) ? team.players : []).find((pl) => pl?.uid === playerUid);
+        const playerLabel = targetRosterEntry
+          ? `${targetRosterEntry.capNum ? `#${targetRosterEntry.capNum} ` : ""}${targetRosterEntry.name || "Player"}`.trim()
+          : String(userProf?.name || "Player").trim();
+        recipientLabels = [actorIsCoach ? playerLabel : team.coachName || "Coach"];
+        if (!threadTitle) {
+          threadTitle = actorIsCoach
+            ? `${playerLabel}`
+            : `${team.coachName || "Coach"} · ${team.name}`;
+        }
+
+        // Reuse existing direct thread between this player & this team
+        const existingThreads = await loadAllTeamThreads(env, fbCfg, kv);
+        const existingDirect = existingThreads.find(
+          (t) =>
+            t &&
+            t.teamId === team.id &&
+            t.kind === "direct" &&
+            Array.isArray(t.participantUids) &&
+            t.participantUids.includes(playerUid) &&
+            (t.participantUids.includes(coachUid) || t.coachUid === coachUid)
+        );
+        if (existingDirect) {
+          // Optionally append initial message right away
+          const attachment = sanitizeMessageAttachment(body.attachment);
+          const cleanText = String(body.text || "").trim().slice(0, 4000);
+          const voiceNoteId = String(body.voiceNoteId || "").trim();
+          let finalThread = existingDirect;
+          let sentMessage = null;
+          if (cleanText || attachment || voiceNoteId) {
+            const now = Date.now();
+            const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
+            if (voiceRecord && !voiceRecord.threadId) {
+              await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId: existingDirect.id });
+            }
+            const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
+            const msg = {
+              id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
+              threadId: existingDirect.id,
+              teamId: team.id,
+              senderUid: actor.uid,
+              senderName,
+              senderRole: actorIsCoach ? "coach" : "player",
+              ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
+              text: cleanText,
+              ...(attachment ? { attachment } : {}),
+              ...(voiceNoteId ? { voiceNoteId } : {}),
+              createdAt: now,
+              updatedAt: now
+            };
+            const appended = await appendMessageToThread(env, fbCfg, kv, existingDirect, msg);
+            finalThread = appended.thread;
+            sentMessage = appended.message;
+            if (voiceRecord) {
+              const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
+              sentMessage = { ...sentMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
+            }
+            const notifyUids = actorIsCoach ? [playerUid].filter((u) => u !== actor.uid) : resolveTeamCoachRecipientUids(team, actor.uid);
+            await emitNotificationsForUsers(
+              env,
+              fbCfg,
+              kv,
+              notifyUids.map((recipientUid) => ({
+                recipientUid,
+                senderUid: actor.uid,
+                senderName,
+                senderRole: actorIsCoach ? "coach" : "player",
+                teamId: team.id,
+                type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
+                title: actorIsCoach
+                  ? `${senderName} sent a message`
+                  : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
+                body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
+                targetKind: "thread",
+                targetId: existingDirect.id,
+                secondaryId: attachment?.targetId || ""
+              }))
+            );
+          }
+          const messages = await loadThreadMessagesRaw(env, fbCfg, kv, existingDirect.id);
+          const voiceMap = await loadVoiceNotesMap(env, fbCfg, kv, "message");
+          const hydratedMsgs = await Promise.all(
+            messages.map(async (m) => {
+              const rec = m.voiceNoteId ? (await loadVoiceNoteById(env, fbCfg, kv, m.voiceNoteId)) || voiceMap.get(`message:${m.id}`) : voiceMap.get(`message:${m.id}`);
+              if (!rec) return m;
+              const audioUrl = await buildSignedVoiceAudioUrl(rec.id, 21600, signingSecret);
+              return { ...m, voiceNote: sanitizeVoiceNoteForApi(rec, audioUrl) };
+            })
+          );
+          return jsonRes({ ok: true, thread: finalThread, message: sentMessage, messages: hydratedMsgs, reused: true });
+        }
+      }
+
+      const now = Date.now();
+      const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
+      let thread = {
+        id: `thr-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        teamId: team.id,
+        coachUid,
+        kind,
+        title: threadTitle,
+        participantUids,
+        recipientLabels,
+        createdByUid: actor.uid,
+        createdByName: senderName,
+        createdByRole: actorIsCoach ? "coach" : "player",
+        lastMessageText: "",
+        lastMessageHasVoice: false,
+        lastAttachmentTitle: "",
+        lastAttachmentKind: "",
+        lastSenderUid: actor.uid,
+        lastSenderName: senderName,
+        lastMessageAt: now,
+        lastReadAtByUid: { [actor.uid]: now },
+        createdAt: now,
+        updatedAt: now
+      };
+      await saveTeamThread(env, fbCfg, kv, thread);
+
+      const attachment = sanitizeMessageAttachment(body.attachment);
+      const cleanText = String(body.text || "").trim().slice(0, 4000);
+      const voiceNoteId = String(body.voiceNoteId || "").trim();
+      let sentMessage = null;
+
+      if (cleanText || attachment || voiceNoteId) {
+        const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
+        if (voiceRecord && !voiceRecord.threadId) {
+          await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId: thread.id });
+        }
+        const msg = {
+          id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
+          threadId: thread.id,
+          teamId: team.id,
+          senderUid: actor.uid,
+          senderName,
+          senderRole: actorIsCoach ? "coach" : "player",
+          ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
+          text: cleanText,
+          ...(attachment ? { attachment } : {}),
+          ...(voiceNoteId ? { voiceNoteId } : {}),
+          createdAt: now,
+          updatedAt: now
+        };
+        const appended = await appendMessageToThread(env, fbCfg, kv, thread, msg);
+        thread = appended.thread;
+        sentMessage = appended.message;
+        if (voiceRecord) {
+          const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
+          sentMessage = { ...sentMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
+        }
+        const notifyUids = actorIsCoach
+          ? (kind === "broadcast"
+              ? resolveTeamPlayerRecipientUids(team, actor.uid)
+              : participantUids.filter((u) => !allCoachUids.includes(u) && u !== actor.uid))
+          : resolveTeamCoachRecipientUids(team, actor.uid);
+        await emitNotificationsForUsers(
+          env,
+          fbCfg,
+          kv,
+          notifyUids.map((recipientUid) => ({
+            recipientUid,
+            senderUid: actor.uid,
+            senderName,
+            senderRole: actorIsCoach ? "coach" : "player",
+            teamId: team.id,
+            type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
+            title: actorIsCoach
+              ? kind === "broadcast"
+                ? `${senderName} posted to ${team.name}`
+                : `${senderName} sent a message`
+              : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
+            body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
+            targetKind: "thread",
+            targetId: thread.id,
+            secondaryId: attachment?.targetId || ""
+          }))
+        );
+      }
+
+      return jsonRes({ ok: true, thread, message: sentMessage, messages: sentMessage ? [sentMessage] : [] }, 201);
+    }
+
+    const threadMatch = p.match(/^\/api\/messages\/threads\/([^/]+)$/);
+    if (threadMatch && request.method === "GET") {
+      const threadId = decodeURIComponent(threadMatch[1]);
+      const [teams, allThreads] = await Promise.all([
+        loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
+        loadAllTeamThreads(env, fbCfg, kv)
+      ]);
+      const thread = allThreads.find((t) => t.id === threadId) || (await getTeamThreadFromFirestore(threadId, fbCfg));
+      if (!thread) return jsonRes({ error: "Message thread not found." }, 404);
+      if (!canActorAccessTeamThread(thread, actor, teams)) {
+        return jsonRes({ error: "Access denied for this conversation." }, 403);
+      }
+      const [messagesRaw, readThread, voiceMap] = await Promise.all([
+        loadThreadMessagesRaw(env, fbCfg, kv, threadId),
+        markThreadReadForUser(env, fbCfg, kv, thread, actor.uid),
+        loadVoiceNotesMap(env, fbCfg, kv, "message")
+      ]);
+      const messages = await Promise.all(
+        messagesRaw.map(async (m) => {
+          const rec = m.voiceNoteId ? (await loadVoiceNoteById(env, fbCfg, kv, m.voiceNoteId)) || voiceMap.get(`message:${m.id}`) : voiceMap.get(`message:${m.id}`);
+          if (!rec) return m;
+          const audioUrl = await buildSignedVoiceAudioUrl(rec.id, 21600, signingSecret);
+          return { ...m, voiceNote: sanitizeVoiceNoteForApi(rec, audioUrl) };
+        })
+      );
+      return jsonRes({ thread: readThread, messages });
+    }
+
+    if (threadMatch && request.method === "DELETE") {
+      const threadId = decodeURIComponent(threadMatch[1]);
+      const [allTeams, allThreads] = await Promise.all([
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        loadAllTeamThreads(env, fbCfg, kv)
+      ]);
+      const thread = allThreads.find((t) => t.id === threadId);
+      if (!thread) return jsonRes({ error: "Thread not found." }, 404);
+      const team = allTeams.find((t) => t.id === thread.teamId);
+      const canDelete =
+        actor.isAdmin ||
+        (team && isActorTeamCoach(team, actor)) ||
+        thread.createdByUid === actor.uid;
+      if (!canDelete) return jsonRes({ error: "Access denied." }, 403);
+      await deleteTeamThreadRecord(env, fbCfg, kv, threadId);
+      return jsonRes({ ok: true, deletedId: threadId });
+    }
+
+    const threadMessagesMatch = p.match(/^\/api\/messages\/threads\/([^/]+)\/messages$/);
+    if (threadMessagesMatch && request.method === "POST") {
+      const threadId = decodeURIComponent(threadMessagesMatch[1]);
+      const body = await readJson(request);
+      const cleanText = String(body.text || "").trim().slice(0, 4000);
+      const attachment = sanitizeMessageAttachment(body.attachment);
+      const voiceNoteId = String(body.voiceNoteId || "").trim();
+      if (!cleanText && !attachment && !voiceNoteId) {
+        return jsonRes({ error: "Enter a message, attach a play/film link, or record a voice note." }, 400);
+      }
+      const [userProf, allTeams, allThreads] = await Promise.all([
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile),
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        loadAllTeamThreads(env, fbCfg, kv)
+      ]);
+      const accessibleTeams = actor.isAdmin ? allTeams : allTeams.filter((t) => isActorTeamMember(t, actor));
+      const thread = allThreads.find((t) => t.id === threadId) || (await getTeamThreadFromFirestore(threadId, fbCfg));
+      if (!thread) return jsonRes({ error: "Thread not found." }, 404);
+      if (!canActorAccessTeamThread(thread, actor, accessibleTeams)) {
+        return jsonRes({ error: "Access denied for this conversation." }, 403);
+      }
+
+      const team = allTeams.find((t) => t.id === thread.teamId);
+      const actorIsCoach = actor.isAdmin || (team && isActorTeamCoach(team, actor));
+      const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
+      const now = Date.now();
+      const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
+      if (voiceRecord && !voiceRecord.threadId) {
+        await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId });
+      }
+      const msg = {
+        id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        threadId,
+        teamId: thread.teamId,
+        senderUid: actor.uid,
+        senderName,
+        senderRole: actorIsCoach ? "coach" : "player",
+        ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
+        text: cleanText,
+        ...(attachment ? { attachment } : {}),
+        ...(voiceNoteId ? { voiceNoteId } : {}),
+        createdAt: now,
+        updatedAt: now
+      };
+      const appended = await appendMessageToThread(env, fbCfg, kv, thread, msg);
+      let hydratedMessage = appended.message;
+      if (voiceRecord) {
+        const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
+        hydratedMessage = { ...hydratedMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
+      }
+
+      const coachSet = new Set(
+        team ? [team.coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])] : [thread.coachUid]
+      );
+      const notifyUids = actorIsCoach
+        ? thread.kind === "broadcast" && team
+          ? resolveTeamPlayerRecipientUids(team, actor.uid)
+          : (Array.isArray(thread.participantUids) ? thread.participantUids : []).filter((u) => !coachSet.has(u) && u !== actor.uid)
+        : team
+          ? resolveTeamCoachRecipientUids(team, actor.uid)
+          : [thread.coachUid].filter((u) => u && u !== actor.uid);
+
+      await emitNotificationsForUsers(
+        env,
+        fbCfg,
+        kv,
+        notifyUids.map((recipientUid) => ({
+          recipientUid,
+          senderUid: actor.uid,
+          senderName,
+          senderRole: actorIsCoach ? "coach" : "player",
+          teamId: thread.teamId,
+          type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
+          title: actorIsCoach
+            ? `${senderName} replied in ${thread.title}`
+            : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
+          body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
+          targetKind: "thread",
+          targetId: threadId,
+          secondaryId: attachment?.targetId || ""
+        }))
+      );
+
+      return jsonRes({ ok: true, thread: appended.thread, message: hydratedMessage }, 201);
+    }
+
+    const threadReadMatch = p.match(/^\/api\/messages\/threads\/([^/]+)\/read$/);
+    if (threadReadMatch && (request.method === "POST" || request.method === "PATCH")) {
+      const threadId = decodeURIComponent(threadReadMatch[1]);
+      const [teams, allThreads] = await Promise.all([
+        loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
+        loadAllTeamThreads(env, fbCfg, kv)
+      ]);
+      const thread = allThreads.find((t) => t.id === threadId);
+      if (!thread) return jsonRes({ error: "Thread not found." }, 404);
+      if (!canActorAccessTeamThread(thread, actor, teams)) {
+        return jsonRes({ error: "Access denied." }, 403);
+      }
+      const next = await markThreadReadForUser(env, fbCfg, kv, thread, actor.uid);
+      return jsonRes({ ok: true, thread: next });
     }
 
     // ---------- COACH AI & SLICE PLAY ----------

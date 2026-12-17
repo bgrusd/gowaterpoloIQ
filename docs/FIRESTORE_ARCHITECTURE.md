@@ -114,8 +114,10 @@ Every concrete piece of data created or read in goWaterPoloIQ is mapped below to
 | **Team & Roster (`coachUid`, `memberUids[]`, `players[]`, `ageGroup`, `division`, `playersPerSide`, `joinCode`)** | Firestore `teams/{teamId}` | KV `teams` + Isolate cache | `gwpiq_selected_coach_team` (Coach Board selected team ID) | `GET/POST/PATCH /api/coach/teams`, `GET /api/teams/join/:code` | Members & coaches read; head/assistant coach mutates roster & format |
 | **Team Play Overrides, Game Plans, Matchup Strategies, Glossary** | Firestore `teams/{teamId}/{playOverrides, gamePlans, matchupStrategies, glossary}` | KV `playbookGamePlans`, `playbookStrategies`, `playbookGlossary` | Cached inside `gwpiq_playbook_cache_v1` | `GET /api/playbook`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary` | Team members read; team coaches write |
 | **Player Play Study Logs** | Firestore `teams/{teamId}/studyLogs/{logId}` | KV `playbookStudyLog` | Included in `/api/playbook` | `POST /api/playbook/:id/study` | Players log own study; coaches read team progress |
-| **Named Playbook Collections (`12U`, `14U`, `Varsity`)** | Firestore `playbookCollections/{collectionId}` | KV `playbookCollections` + Isolate `playbook:` | Cached inside `gwpiq_playbook_cache_v1` | `POST/DELETE /api/playbook/collections` | Owner coach / admin creates & assigns `assignedTeamIds[]`; assigned team members read |
-| **Custom, Team & Personal Playbook Plays (`filmLink`, `courtMode`)** | Firestore `playbookPlays/{playId}` | KV `playbookCustomPlays` + Isolate `playbook:` | `gwpiq_playbook_cache_v1` | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `POST /api/playbook/:id/film-link` | Public plays read by all; `team` plays read by assigned team; `private` plays owned by player or coach |
+| **Named Playbook Collections (`12U`, `14U`, `Varsity`)** | Firestore `playbookCollections/{collectionId}` | KV `playbookCollections` + Isolate `playbook:` | Cached inside `gwpiq_playbook_cache_v1` | `POST/DELETE /api/playbook/collections` | Owner coach / admin creates & assigns `assignedTeamIds[]`, optional `allowedPlayerUids[]` / `revokedPlayerUids[]`; authorized team members read |
+| **Custom, Team & Personal Playbook Plays (`filmLink`, `courtMode`, ACLs)** | Firestore `playbookPlays/{playId}` | KV `playbookCustomPlays` + Isolate `playbook:` | `gwpiq_playbook_cache_v1` | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `PATCH /api/playbook/:id/access`, `POST /api/playbook/:id/film-link` | Public plays read by all; `team` plays enforce `assignedTeamIds` + `allowedPlayerUids` + `revokedPlayerUids`; coaches can unshare (`private`) or delete anytime |
+| **In-App Notifications (`play_shared`, `playbook_shared`, `coach_message`, `player_question`, `voice_note`)** | Firestore `notifications/{notificationId}` | KV `notifications:{uid}` + Isolate `notifications:{uid}` | Live state in `CommsProvider` | `GET /api/notifications`, `POST /api/notifications/read`, `DELETE /api/notifications/:id` | Recipient-isolated read/mark-read/delete; emitted on playbook/play shares & team messages |
+| **Coach <-> Player Threads & Messages (`broadcast \| group \| direct`, Play/Film Links & Voice Memos)** | Firestore `teamThreads/{threadId}` + `teamThreads/{threadId}/messages/{messageId}` | KV `teamThreads`, `teamMessages:{threadId}` | Live state in `CommsProvider` | `GET /api/messages/inbox`, `POST /api/messages/threads`, `GET/DELETE /api/messages/threads/:id`, `POST /api/messages/threads/:id/messages` | Broadcast/Group coaches-write & team/subset read; Direct 1-on-1 Coach <-> Player; R2 voice notes via `targetType: "message"` |
 | **Personal Athlete Notes on a Play** | Firestore `users/{uid}/playNotes/{playId}` | Included on `/api/playbook` merge | Step explanations cached at `gwpiq_play_explanations_v1:{playId}` | `POST/PATCH /api/playbook/:id` (`scope: "personal"` / `playerNotes`) | Owner read/write only |
 | **Coach Whiteboard / Quickboard Drafts** | Firestore `coachDrafts/{draftId}` | KV `coachDrafts` | Editor auto-save + `/api/coach/drafts` | `GET/POST /api/coach/drafts` | Owner coach / admin read & write |
 | **Built-in Playbook Coach Brief Audio (25 Plays)** | Worker Static Assets `public/audio/playbook/{playId}.mp3` | Cloudflare Edge CDN (`max-age=604800`) | Browser / AVPlayer HTTP cache | `GET /audio/playbook/:id.mp3` | Public static asset (works seamlessly in web & native `expo-audio`) |
@@ -457,7 +459,7 @@ erDiagram
 
 #### 5–9. Team Subcollections under `teams/{teamId}/...`
 All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
-1. **`teams/{teamId}/playOverrides/{playId}`** — Coach custom tweaks/notes overlaid onto built-in plays for that squad (Team reads; Coach writes).
+1. **`teams/{teamId}/playOverrides/{playId}`** — Coach custom tweaks/notes overlaid onto built-in plays for that squad, plus optional `hiddenFromTeam` / `allowedPlayerUids` / `revokedPlayerUids` ACL overrides (Team reads; Coach writes).
 2. **`teams/{teamId}/gamePlans/{planId}`** — Named opponent scouting/game plans linking ordered `playIds[]` and coaching keys (Team reads; Coach writes).
 3. **`teams/{teamId}/matchupStrategies/{stratId}`** — `{ id, focus ("defense"|"offense"|"special"), opponentTrait, headline, overview, zoneScheme, offensePlan, defensePlan, updatedAt }` (Team reads; Coach writes).
 4. **`teams/{teamId}/glossary/{termId}`** — `{ id, term, definition, category, updatedAt }` (Team reads; Coach writes).
@@ -474,6 +476,7 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
   - `ageGroup` (`string`), `division` (`"Girls" | "Boys" | "Women" | "Men" | "Co-Ed" | ""`), `playersPerSide` (`5 | 6 | 7`), `description` (`string`), `accent` (`string`, hex color)
   - `coachUid` (`string`), `coachName` (`string`)
   - `assignedTeamIds` (`string[]`, teams whose roster receives this named playbook)
+  - `allowedPlayerUids` / `revokedPlayerUids` (`string[]`, optional per-athlete inclusion/exclusion ACL lists)
   - `playIds` (`string[]`, optional linked play IDs)
   - `createdAt` (`number`), `updatedAt` (`number`)
 - **RBAC:** Owner coach or admin creates/updates/deletes; team coaches & assigned team athletes read collections where `assignedTeamIds` intersects `user.teamIds[]`.
@@ -482,7 +485,7 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 - **Doc ID:** `play-{timestamp}` or standard ID
 - **Fields:**
   - **Core:** `id` (`string`), `name` (`string`), `category` (`string`, e.g. `6-on-5`, `10U 4-on-3 Man-Up`, `12U 5-on-5`, `Counter Attack`, `Defense`), `ageGroup` (`string`), `playersPerSide` (`5 | 6 | 7`), `courtMode` (`"half" | "full"`), `isStandard` (`boolean`), `summary` (`string`), `coachNotes` (`string`)
-  - **Scope & Ownership:** `visibility` (`"system" | "public" | "team" | "private"`), `teamId` (`string | null`), `assignedTeamIds` (`string[]`), `playbookIds` (`string[]`, links into `playbookCollections`), `coachUid` (`string`), `ownerUid` (`string`), `authorRole` (`"coach" | "player" | "admin"`), `authorName` (`string`)
+  - **Scope & Ownership:** `visibility` (`"system" | "public" | "team" | "private"`), `teamId` (`string | null`), `assignedTeamIds` (`string[]`), `playbookIds` (`string[]`, links into `playbookCollections`), `allowedPlayerUids` (`string[]`, optional restrict list), `revokedPlayerUids` (`string[]`, optional block list), `coachUid` (`string`), `ownerUid` (`string`), `authorRole` (`"coach" | "player" | "admin"`), `authorName` (`string`)
   - **Tactical Geometry:** `phases` (`array` of step animations/keyframes), `markers` (`array`), `paths` (`array`)
   - **Film Deep-Link:** `filmLink` (`{ videoId, timestampSec, clipId?, title? }` — powers the `"From Film"` badge & click-to-jump back to the Film Room timestamp)
   - **Timestamps:** `createdAt` (`number`), `updatedAt` (`number`)
@@ -528,11 +531,22 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 ### 6.5 Voice Memos, Leaderboards, Drills, Avatars & System Config Domain
 
 #### 17. `voiceNotes/{targetType}_{safeTargetId}`
-- **Doc ID:** Deterministic composite ID, e.g., `play_pb-6v5-umbrella` or `clip_kf-17659123`
-- **Fields:** `id` (`"vn-{ts}-{rand}"`), `targetType` (`"play" | "clip"`), `targetId` (`string`), `videoId` (`string`, present when `targetType == "clip"`), `r2Key` (`"voice-notes/{targetType}/{safeTargetId}/{noteId}.{ext}"`), `mimeType` (`string`), `durationSec` (`number`), `sizeBytes` (`number`), `authorUid` (`string`), `authorName` (`string`), `updatedAt` (`number`)
-- **RBAC:** Coaches/admins, clip authors, and private play owners can upload/replace; authors/coaches/admins can delete; actual audio bytes live in R2 and stream via 6h HMAC-signed `/api/voice-notes/{noteId}/audio`.
+- **Doc ID:** Deterministic composite ID, e.g., `play_pb-6v5-umbrella`, `clip_kf-17659123`, or `message_msg-1797...`
+- **Fields:** `id` (`"vn-{ts}-{rand}"`), `targetType` (`"play" | "clip" | "message"`), `targetId` (`string`), `videoId` (`string`, present when `targetType == "clip"`), `threadId` (`string`, optional when `targetType == "message"`), `r2Key` (`"voice-notes/{targetType}/{safeTargetId}/{noteId}.{ext}"`), `mimeType` (`string`), `durationSec` (`number`), `sizeBytes` (`number`), `authorUid` (`string`), `authorName` (`string`), `updatedAt` (`number`)
+- **RBAC:** Coaches/admins, clip authors, private play owners, and team message thread participants can upload/replace; authors/coaches/admins can delete; actual audio bytes live in R2 and stream via 6h HMAC-signed `/api/voice-notes/{noteId}/audio`.
 
-#### 18. `leaderboards/global` *(Singleton Summary Document)*
+#### 18. `notifications/{notificationId}`
+- **Doc ID:** `ntf-{timestamp}-{rand}`
+- **Fields:** `id`, `recipientUid`, `senderUid`, `senderName`, `senderRole`, `teamId`, `type` (`"play_shared" | "playbook_shared" | "film_shared" | "coach_message" | "player_question" | "voice_note" | "access_updated"`), `title`, `body`, `targetKind` (`"play" | "playbook" | "film" | "thread" | "team"`), `targetId`, `secondaryId`, `timestampSec`, `read` (`bool`), `readAt`, `createdAt`, `updatedAt`
+- **RBAC:** Recipient (`recipientUid == uid`) or admin reads, marks read (`read` / `readAt`), or deletes; Worker fans out notifications automatically when plays/playbooks are shared or messages/voice notes are sent.
+
+#### 19. `teamThreads/{threadId}` & Subcollection `teamThreads/{threadId}/messages/{messageId}`
+- **Thread Doc ID:** `thr-{timestamp}-{rand}`
+- **Thread Fields:** `id`, `teamId`, `coachUid`, `kind` (`"broadcast" | "group" | "direct"`), `title`, `participantUids[]`, `recipientLabels[]`, `createdByUid`, `createdByName`, `createdByRole`, `lastMessageText`, `lastMessageHasVoice`, `lastAttachmentTitle`, `lastAttachmentKind` (`"" | "play" | "film"`), `lastSenderUid`, `lastSenderName`, `lastMessageAt`, `lastReadAtByUid` (per-UID read timestamps), `createdAt`, `updatedAt`
+- **Message Subdoc Fields (`teamThreads/{threadId}/messages/{messageId}`):** `id`, `threadId`, `teamId`, `senderUid`, `senderName`, `senderRole`, `senderCapNum`, `text`, `attachment` (`{ kind: "play" | "film", targetId, title, subtitle?, timestampSec?, youtubeUrl?, videoId?, playId? }`), `voiceNoteId` (linked R2 `voiceNotes` record), `createdAt`, `updatedAt`
+- **RBAC:** Team coaches & included thread participants read/reply (`broadcast` readable by entire team roster; `group` limited to chosen `participantUids`; `direct` reuses single Coach <-> Player thread per squad).
+
+#### 20. `leaderboards/global` *(Singleton Summary Document)*
 - **Doc ID:** `"global"`
 - **Fields:**
   - `updatedAt` (`number`)
@@ -552,7 +566,7 @@ All 5 share the core shape `{ id, teamId, updatedAt, ...payload }`:
 - **`systemConfig/betaAllowlist`:** Additional approved tester emails & revoked email controls alongside `env.ADMIN_EMAILS`.
 - **`betaCodes/{code}`:** Coach/beta invite codes (protected, admin/Worker managed).
 
-*(Summary: 15 top-level root collections + 7 subcollections — `users/{uid}/attempts`, `users/{uid}/playNotes`, and 5 subcollections under `teams/{teamId}`.)*
+*(Summary: 17 top-level root collections — adding `notifications` and `teamThreads` — plus 8 subcollections including `teamThreads/{threadId}/messages`, `users/{uid}/attempts`, `users/{uid}/playNotes`, and 5 subcollections under `teams/{teamId}`.)*
 
 ---
 
@@ -606,7 +620,8 @@ Used as a fast edge cache and fallback/local-test mirror (Firestore remains the 
 | **Auth & Onboarding** | `POST /api/auth/web-login`, `POST /api/auth/mobile-login`, `POST /api/auth/web-logout`, `GET /logout`, `GET /api/auth/me`, `POST /api/auth/demo`, `GET /api/teams/join/:code`, `POST /api/auth/onboard` |
 | **Profile, Drills & Leaderboard** | `GET/PATCH /api/profile`, `GET /api/drills`, `POST /api/attempts`, `POST /api/progress/reset`, `GET /api/leaderboard` |
 | **Teams & Rosters** | `GET/POST /api/coach/teams`, `PATCH /api/coach/teams/:teamId`, `POST /api/coach/teams/:teamId/players`, `PATCH/DELETE /api/coach/teams/:teamId/players/:playerId` |
-| **Playbooks, Collections & Drafts** | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `POST /api/playbook/:id/study`, `POST /api/playbook/:id/film-link`, `POST/DELETE /api/playbook/collections`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary`, `GET/POST /api/coach/drafts` |
+| **Playbooks, Collections, Access & Drafts** | `GET/POST /api/playbook`, `PATCH/DELETE /api/playbook/:id`, `PATCH /api/playbook/:id/access`, `POST /api/playbook/:id/study`, `POST /api/playbook/:id/film-link`, `POST/DELETE /api/playbook/collections`, `POST /api/playbook/strategies`, `POST /api/playbook/game-plans`, `POST /api/playbook/glossary`, `GET/POST /api/coach/drafts` |
+| **In-App Notifications & Team Comms** | `GET /api/notifications`, `POST/PATCH /api/notifications/read`, `DELETE /api/notifications/:id`, `GET /api/messages/inbox`, `POST /api/messages/threads`, `GET/DELETE /api/messages/threads/:threadId`, `POST /api/messages/threads/:threadId/messages`, `POST /api/messages/threads/:threadId/read` |
 | **Voice Memos & Media** | `GET/POST /api/voice-notes`, `DELETE /api/voice-notes/:noteId`, `GET/HEAD /api/voice-notes/:noteId/audio`, `POST /api/ai/play-voice`, `GET/HEAD /api/ai/play-voice/:hash.mp3`, `GET /audio/playbook/:id.mp3`, `POST /api/media/avatar`, `GET /api/media/avatar/:id` |
 | **Film Room & Uploads** | `GET /api/ai/film-library`, `PATCH /api/ai/film-meta`, `GET /api/film/playlists`, `POST/DELETE /api/film/playlists`, `POST /api/film/playlists/sync`, `POST /api/film/upload/init`, `PUT /api/film/upload/:id/part`, `POST /api/film/upload/:id/complete`, `GET /api/film/media-url/:id`, `GET/HEAD /api/film/media/:id`, `DELETE /api/film/upload/:id`, `GET/POST /api/film/trace` |
 | **AI Coaching & Video Extraction** | `POST /api/coach/text-to-play`, `POST /api/coach/review-play`, `POST /api/coach/sketch-to-play`, `POST /api/coach/explain-play`, `POST /api/coach/spotlight`, `POST /api/coach/slice-play`, `POST /api/ai/detect-frame`, `POST /api/ai/narrate-step`, `POST/PATCH /api/ai/film-play`, `POST /api/ai/youtube-to-drills`, `GET /api/youtube/search` |

@@ -950,6 +950,188 @@ export async function saveSystemConfigToFirestore(docId, data = {}, cfgOverride 
   );
 }
 
+// =====================================================================
+// In-App Notifications (`notifications/{notificationId}`)
+// =====================================================================
+
+export async function fsQueryWhereEqual(collectionId, fieldPath, matchValue, cfgOverride = {}, idToken = "", limit = 200) {
+  const cfg = getFirebaseConfig(cfgOverride);
+  if (!cfg.enabled || !collectionId || !fieldPath) return null;
+  const { headers } = await buildFsHeaders(cfg, idToken, true);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents:runQuery`;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath },
+              op: "EQUAL",
+              value: toFsValue(matchValue)
+            }
+          },
+          limit: Math.min(300, Math.max(1, Number(limit) || 200))
+        }
+      })
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return [];
+    const out = [];
+    for (const row of rows) {
+      if (row && row.document) {
+        const parsed = fromFsDoc(row.document);
+        if (parsed) out.push(parsed);
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveNotificationToFirestore(notif = {}, cfgOverride = {}, idToken = "") {
+  if (!notif?.id || !notif?.recipientUid) return { synced: false };
+  const docId = safeDocId(notif.id);
+  const now = Date.now();
+  return fsSetDoc(
+    "notifications",
+    docId,
+    {
+      ...notif,
+      id: docId,
+      recipientUid: safeDocId(notif.recipientUid),
+      senderUid: safeDocId(notif.senderUid || "admin-owner"),
+      read: Boolean(notif.read),
+      createdAt: Number(notif.createdAt) || now,
+      updatedAt: Number(notif.updatedAt) || now
+    },
+    cfgOverride,
+    idToken
+  );
+}
+
+export async function saveNotificationsBatchToFirestore(notifs = [], cfgOverride = {}, idToken = "") {
+  const valid = (Array.isArray(notifs) ? notifs : []).filter((n) => n?.id && n?.recipientUid);
+  if (valid.length === 0) return { syncedCount: 0, errors: [] };
+  const now = Date.now();
+  return fsBatchSetDocs(
+    valid.map((notif) => ({
+      collectionPath: "notifications",
+      docId: safeDocId(notif.id),
+      data: {
+        ...notif,
+        id: safeDocId(notif.id),
+        recipientUid: safeDocId(notif.recipientUid),
+        senderUid: safeDocId(notif.senderUid || "admin-owner"),
+        read: Boolean(notif.read),
+        createdAt: Number(notif.createdAt) || now,
+        updatedAt: Number(notif.updatedAt) || now
+      }
+    })),
+    cfgOverride,
+    idToken
+  );
+}
+
+export async function listUserNotificationsFromFirestore(uid, cfgOverride = {}, idToken = "") {
+  if (!uid) return null;
+  const cleanUid = safeDocId(uid);
+  const queried = await fsQueryWhereEqual("notifications", "recipientUid", cleanUid, cfgOverride, idToken, 150);
+  if (Array.isArray(queried)) {
+    return queried.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  }
+  const allRows = await fsListDocs("notifications", { pageSize: 250 }, cfgOverride, idToken);
+  if (!Array.isArray(allRows)) return null;
+  return allRows
+    .filter((n) => n && n.recipientUid === cleanUid)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+}
+
+export async function deleteNotificationFromFirestore(id, cfgOverride = {}, idToken = "") {
+  if (!id) return { synced: false };
+  return fsDeleteDoc("notifications", safeDocId(id), cfgOverride, idToken);
+}
+
+// =====================================================================
+// Coach <-> Player Messaging (`teamThreads/{threadId}` + `messages`)
+// =====================================================================
+
+export async function saveTeamThreadToFirestore(thread = {}, cfgOverride = {}, idToken = "") {
+  if (!thread?.id || !thread?.teamId) return { synced: false };
+  const docId = safeDocId(thread.id);
+  const now = Date.now();
+  return fsSetDoc(
+    "teamThreads",
+    docId,
+    {
+      ...thread,
+      id: docId,
+      teamId: safeDocId(thread.teamId),
+      coachUid: safeDocId(thread.coachUid || "admin-owner"),
+      createdByUid: safeDocId(thread.createdByUid || thread.coachUid || "admin-owner"),
+      participantUids: Array.isArray(thread.participantUids) ? thread.participantUids : [],
+      createdAt: Number(thread.createdAt) || now,
+      updatedAt: Number(thread.updatedAt) || now
+    },
+    cfgOverride,
+    idToken
+  );
+}
+
+export async function getTeamThreadFromFirestore(threadId, cfgOverride = {}, idToken = "") {
+  if (!threadId) return null;
+  return fsGetDoc("teamThreads", safeDocId(threadId), cfgOverride, idToken);
+}
+
+export async function listTeamThreadsFromFirestore(cfgOverride = {}, idToken = "") {
+  const rows = await fsListDocs("teamThreads", { pageSize: 200 }, cfgOverride, idToken);
+  if (!Array.isArray(rows)) return null;
+  return rows.sort((a, b) => Number(b.lastMessageAt || b.updatedAt || b.createdAt || 0) - Number(a.lastMessageAt || a.updatedAt || a.createdAt || 0));
+}
+
+export async function deleteTeamThreadFromFirestore(threadId, cfgOverride = {}, idToken = "") {
+  if (!threadId) return { synced: false };
+  return fsDeleteDoc("teamThreads", safeDocId(threadId), cfgOverride, idToken);
+}
+
+export async function saveTeamMessageToFirestore(threadId, message = {}, cfgOverride = {}, idToken = "") {
+  if (!threadId || !message?.id) return { synced: false };
+  const safeThread = safeDocId(threadId);
+  const docId = safeDocId(message.id);
+  const now = Date.now();
+  return fsSetDoc(
+    `teamThreads/${safeThread}/messages`,
+    docId,
+    {
+      ...message,
+      id: docId,
+      threadId: safeThread,
+      teamId: safeDocId(message.teamId || ""),
+      senderUid: safeDocId(message.senderUid || "admin-owner"),
+      createdAt: Number(message.createdAt) || now,
+      updatedAt: Number(message.updatedAt) || now
+    },
+    cfgOverride,
+    idToken
+  );
+}
+
+export async function listTeamMessagesFromFirestore(threadId, cfgOverride = {}, idToken = "") {
+  if (!threadId) return null;
+  const rows = await fsListDocs(`teamThreads/${safeDocId(threadId)}/messages`, { pageSize: 250 }, cfgOverride, idToken);
+  if (!Array.isArray(rows)) return null;
+  return rows.sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+}
+
+export async function deleteTeamMessageFromFirestore(threadId, messageId, cfgOverride = {}, idToken = "") {
+  if (!threadId || !messageId) return { synced: false };
+  return fsDeleteDoc(`teamThreads/${safeDocId(threadId)}/messages`, safeDocId(messageId), cfgOverride, idToken);
+}
+
 // Legacy compatibility helpers preserved for server/index.js
 export async function pushUserDocumentToFirestore(user, idToken, cfgOverride = {}) {
   const cfg = getFirebaseConfig(cfgOverride);

@@ -11,7 +11,9 @@
 
 Approximately **70% of the platform infrastructure is already sport-agnostic**: authentication & closed-beta gating, Cloudflare Worker + KV + R2 multipart video streaming, Cloud Firestore persistence + security rules, Expo cross-platform UI (iOS/iPadOS/Web), gesture drawing canvas, pen-lift stroke sequence capture, DLT planar homography math, 2-pass Gemini video extraction, TTS audio synthesis & Range streaming, synced coach voice memos, multi-team playbook collections, and roster IQ analytics.
 
-The remaining **~30% is coupled to Water Polo** across geometry/markings, cap counts (`4+GK` to `6+GK`), tactical action verbs (`swim`, `wet`, `dry`, `skip`, `lob`), period/shot-clock rules, YouTube search filters, Gemini prompts, and seed drill/playbook libraries. Extracting those touchpoints into a shared **`SportConfig`** registry enables porting to **Basketball, Soccer, Lacrosse, Field Hockey, American Football**, and several additional high-fit team sports (**Ice Hockey, Team Handball, Rugby, Volleyball, Ultimate Frisbee**) on top of one shared engine.
+The remaining **~30% is coupled to Water Polo** across geometry/markings, cap counts (`4+GK` to `6+GK`), tactical action verbs (`swim`, `wet`, `dry`, `skip`, `lob`), period/shot-clock rules, YouTube search filters, Gemini prompts, and seed drill/playbook libraries. Extracting those touchpoints into a shared **`SportConfig`** registry enables porting to **Basketball, Soccer, Futsal, Lacrosse, Field Hockey (`11v11`, `Hockey5s`, `Indoor`), American Football (`Flag`, `7s`, `8-Man`, `11v11`)**, and several additional high-fit team sports (**Ice Hockey, Team Handball, Rugby, Volleyball, Ultimate Frisbee**) on top of one shared engine.
+
+All core collaboration modules — **per-player/per-team Play Access Controls (`PlayAccessSheet`)**, **in-app Notifications (`notifications`)**, **context-aware Floating Comms (`CommsProvider` / `FloatingCommsButton` / `CommsHubModal`)**, and **R2 Voice Memos** — are **100% sport-agnostic** and ship ready for every sport on day one.
 
 ---
 
@@ -87,10 +89,10 @@ flowchart TB
 | **Tactical 2D Engine** | `src/components/PoolBoard.tsx`, `PoolThumb.tsx`, `board/model.ts`, `BoardCanvas.tsx`, `board/playback.ts` | Canonical `100 × 68` SVG viewBox with piecewise half-court Y warp (`toSvgY`/`fromSvgY`), horizontal `FullCourtPoolMarkings` (`4..96 × 2.2..65.8`), multi-step keyframe playback, `BoardCanvas` pan/draw/erase/pinch-zoom gestures, live deterministic conversion (`circle-o` → Cap + Player/Ball chooser, crossed lines → `x-mark`, lines/curves → `swim`/`pass`/`shot`), near-side/cross-cage/center shot aim preservation, `computePoolAdvisory` legality warnings. |
 | **Board AI Panels** | `src/components/board/panels/` (`MakeItAPlay.tsx`, `VoiceAISheet.tsx`, `InsightsDrawer.tsx`, `PublishSheet.tsx`, `TemplatesSheet.tsx`, `RosterDrawer.tsx`, `PlaysSheet.tsx`) | Sketch-to-Play (chronological stroke timing + PNG vision + instant heuristic fallback), Voice/Text-to-Play, AI Play Review + pinned issue markers, Step-by-Step Explanations, AI Play Naming, Per-Cap Spotlight, Slice Play to Drills, Roster-to-Cap auto-mapping, Save/Publish to team Playbooks. |
 | **Train & Gamification** | `app/(tabs)/index.tsx`, `src/components/train/` (`TrainLobby.tsx`, `DrillSession.tsx`, `worlds.ts`, `sound.ts`, `voiceClips.ts`, `SessionComplete.tsx`, `DrillBrowserSheet.tsx`) | 6 Skill Worlds (`man-up`, `front-court`, `counterattack`, `defense-press`, `drops-zones`, `goalie-blocks`), 4 interactive game modes (`tap`, `drag-position`, `draw-path`, `pass-craft`), `Shot-Clock Blitz` (`8s`/`12s`), shot-clock expiration `Turnover` lockout + Web Audio whistle/horn, 13 pre-baked voice feedback MP3s, 13 unlockable `ACHIEVEMENT_CATALOG` badges (`src/ui/AthleticBadges.tsx`). |
-| **Playbook & Zone Lab** | `app/(tabs)/playbook.tsx`, `src/components/playbook/` (`PlayGallery.tsx`, `PlayTheater.tsx`, `ZoneLabView.tsx`, `playbookUtils.ts`), `src/utils/playNarration.ts`, `src/data/playbookVoiceManifest.ts` | Multi-collection & multi-team filters (`team-playbooks`, `my-plays`, `library`, `from-film`), Play Theater beat scrubber, `"My Role"` single-cap spotlight, synced Coach Brief voice audio (31 manifest MP3s + deterministic TTS/Web Speech fallback), Quiz Me checks, `ZoneLabView` 5-spot drop/press/zone simulator, `From Film` video deep links. |
+| **Playbook, Access & Comms** | `app/(tabs)/playbook.tsx`, `src/components/playbook/` (`PlayGallery.tsx`, `PlayTheater.tsx`, `PlayAccessSheet.tsx`, `ZoneLabView.tsx`, `PlaybookCollectionSheet.tsx`), `src/components/comms/` (`CommsContext.tsx`, `FloatingCommsButton.tsx`, `CommsHubModal.tsx`) | Multi-collection & multi-team filters, per-player & per-team Play Access Controls (`allowedPlayerUids`, `revokedPlayerUids`, 1-tap unshare/delete), synced Coach Brief voice audio (31 manifest MP3s), `ZoneLabView`, `From Film` deep links, in-app `notifications`, and a persistent context-aware Floating Comms bubble supporting Broadcast / Group / Direct threads with Play/Film links & R2 Voice Memos. |
 | **Film Studio & Homography** | `app/(tabs)/film.tsx`, `src/components/film/` (`FilmLibraryView.tsx`, `FilmViewer.tsx`, `TraceFrameOverlay.tsx`, `homography.ts`, `FilmPlaybookModal.tsx`, `NarratePlayBar.tsx`, `FilmUploadSheet.tsx`, `filmHelpers.ts`) | Merged YouTube + multipart R2 upload library with team/private/shared ACLs; Hartley centroid-shifted DLT homography (`solveHomographyDLT`, `solveFromVisibleLandmarks` for off-screen corners, Half/Full toggle); live AR player/line overlay; Video Playbook timeline, Beat Markers, Voice Sync (`UnifiedPlayVoiceBar`), and YouTube IFrame quality/no-captions configuration. |
 | **Team Command & Lineups** | `app/(tabs)/team.tsx`, `src/components/team/` (`SquadListPane.tsx`, `RosterPane.tsx`, `TeamBoardPreviewCard.tsx`, `TeamInsightsSection.tsx`, `TeamSheets.tsx`, `teamHelpers.ts`) | Squad switching, Join Code sharing, swipe-to-delete roster rows, cap/first/last sort, split first/last names, Shared Playbook assignment, Team Insights & leaderboard ranks, plus the swipeable **Squad Plays & 2D Board Preview** carousel with athlete-to-cap highlighting/subbing, inline `+ Add Athlete`, and `Load on Board` handoff (`gwpiq_riff_play`). |
-| **Walkthrough & Tours** | `src/components/WalkthroughModal.tsx`, `src/components/walkthrough/`, `src/components/tour/` (`ProductTour.tsx`, `tourDefinitions.ts`) | 10-chapter kinetic onboarding walkthrough (`CANONICAL_CHAPTERS`) with 15 pre-baked voiceovers and frame-tracked hero video homography (`heroFilmTracking.ts`), plus 8 interactive screen-by-screen spotlight tours anchored via `<TourTarget>`. |
+| **Walkthrough & Tours** | `src/components/WalkthroughModal.tsx`, `src/components/walkthrough/`, `src/components/tour/` (`ProductTour.tsx`, `tourDefinitions.ts`) | 11-chapter kinetic onboarding walkthrough (`CANONICAL_CHAPTERS`, including **Team Comms, Alerts & Access** with simulated typing & voice memo playback) using pre-baked voiceovers and frame-tracked hero video homography (`heroFilmTracking.ts`), plus 8 interactive screen-by-screen spotlight tours anchored via `<TourTarget>`. |
 
 ---
 
@@ -182,10 +184,11 @@ Below is an evaluation of the **five requested sports** plus **five additional h
 | **Basketball** | **Tier S** | ~95% | 5v5 · Youth 3v3 / 4v4 | Hardwood baseline/sideline/paint/3pt arc = ideal half/full court & DLT | No GK; `"screen"` (T-bar) & `"dribble"` stroke/render types; Zone Lab (2-3, 3-2) |
 | **Ultimate Frisbee** | **Tier S** | ~95% | 7v7 (exact match!) · Youth 5v5 | Flat turf/brick marks; elevated sideline/endzone cameras | End-zone line target (instead of cage); stack/force terminology |
 | **Soccer** | **Tier A+** | ~88% | 11v11 (`10+GK`); **4v4 → 7v7 → 9v9 → 11v11** | Full pitch (`105×68m`) matches `100×68` ratio; box/touchline DLT | Lift `playersPerSide` cap to `11`; compact mobile token sizing; pressing-trap timer |
-| **Field Hockey** | **Tier A+** | ~90% | 11v11 · Indoor 6v6 · Hockey5s; 7v7/9v9 youth | Shooting circle ("D"), 23m line, penalty corners = man-up analogs | Shooting circle D landmark; `push \| hit \| sweep \| aerial \| drag-flick` pass types |
+| **Futsal** | **Tier S** | ~97% | **5v5 (`4+GK`)** (`40m × 20m` hard court) | Basketball-sized hardwood court with penalty arcs = near-100% DLT accuracy | Fits existing `5` players/side validator immediately! Swap pool markings for court penalty arc + `4s` kick-in/GK restart rules |
+| **Field Hockey (`11v11`, `Hockey5s`, `Indoor`)** | **Tier A+** | ~90% | **Hockey5s (5v5) · Indoor (6v6) · 11v11 · 7v7/9v9 youth** | Shooting circle ("D"), `23m` line, penalty corners, Hockey5s perimeter boards | Shooting circle D landmark & Hockey5s sideboards (`5v5` / `6v6` fit current schema out of the box!); `push \| hit \| sweep \| aerial \| drag-flick` |
 | **Rugby (7s & 15s)** | **Tier A** | ~85% | Rugby 7s (`7v7` exact!) · 15v15 · Youth 7s/10s | Rectangular grass 22m / half / try-line grid | Enforce backward-pass visual validation + forward kick arrows; ruck/set-piece origins |
 | **Volleyball** | **Tier A** | ~85% | 6v6 · Youth 4v4 | Fixed 18m×9m court + elevated end/side cameras = super accurate DLT | Center net divider, Rotation 1–6 tracker, 3D arc height badge (`tempo/set`) |
-| **American Football (Flag & Tackle)** | **Tier B+** | ~75% | Flag 5v5/7v7 · Tackle 11v11 | Yard-line + hash intersections; All-22 / End-zone cameras | Advancing Line of Scrimmage + downs/yardage; Pre-snap vs Post-snap; O-line/DB shapes |
+| **American Football (`Flag 5v5`, `7s`, `8-Man / 8s`, `11v11`)** | **Tier B+** | ~75% | **Flag 5v5 · 7v7 Passing/7s · 8-Man (`8s`) · 11v11 Tackle** | Yard-line + hash intersections; All-22 / End-zone / 7v7 40-yd cameras | Advancing Line of Scrimmage + downs/yardage; Pre-snap vs Post-snap; O-line/DB shapes (`5s`/`7s` already near existing `5..7` token budgets!) |
 
 ---
 
@@ -216,32 +219,35 @@ Below is an evaluation of the **five requested sports** plus **five additional h
   - **Behind-the-Cage (`"X"` spot) Canvas Space:** Adjust half-court `top` padding (`POOL_Y_GOAL` shifted from `6.5` down to `~15`) so attackers/feeders can operate behind Goal Line Extended (`GLE`) in Men's & Women's Field Lacrosse!
   - Support `10v10` (`3 Attack, 3 Midfield, 3 Defense, GK`) alongside `6v6` / `Sixes` / Youth `7v7`, plus `1-4-1`, `2-3-1`, `1-3-2` Box sets.
 
-#### 4. Field Hockey — **Tier A+ (~90% Reuse)**
-- **Why It Maps Cleanly:** Hockey **Penalty Corners** (injector, stopper, drag-flicker/variant options vs 4 defenders + GK inside the shooting circle) and **attacking 23m zone** entries map directly to Half-Court + Man-Up plays! **Hockey5s (`5v5`)** and **Indoor Hockey (`6v6`)** share exact player counts with Youth/Varsity Water Polo.
+#### 4. Field Hockey (`11v11`, `Indoor 6v6`, & `Hockey5s`) — **Tier A+ (~90% Reuse)**
+- **Why It Maps Cleanly:** Hockey **Penalty Corners** (injector, stopper, drag-flicker/variant options vs 4 defenders + GK inside the shooting circle) and **attacking 23m zone** entries map directly to Half-Court + Man-Up plays! **Hockey5s (`5v5` with rebound boards)** and **Indoor Hockey (`6v6`)** share exact player counts with Youth/Varsity Water Polo and immediately use our `5..6` players/side format without waiting for `11v11` token compaction!
 - **Required Engine Additions:**
-  - Draw the **14.63m semicircular Shooting Circle ("D")** and broken `5m` dotted circle + `23m` line on `SportBoard`.
-  - Allow up to `11v11` (Full-Field) alongside `5v5`, `6v6`, `7v7`, `9v9`.
-  - Action types: `push`, `slap`, `hit`, `aerial`, `drag-flick`, `shot`.
+  - Draw the **14.63m semicircular Shooting Circle ("D")**, broken `5m` dotted circle, `23m` line, and optional **Hockey5s perimeter rebound sideboards** on `SportBoard`.
+  - Allow up to `11v11` (Full-Field) alongside `Hockey5s (5v5)`, `Indoor (6v6)`, `7v7`, and `9v9` youth formats.
+  - Action types: `push`, `slap`, `hit`, `aerial`, `drag-flick`, `shot`, plus backboard rebound paths in `Hockey5s`.
   - Gemini video prompts trained to detect blue/green turf + circular D arc + backboards.
 
-#### 5. American Football (7v7 Flag, HS/College/Pro 11v11) — **Tier B+ (~75% Reuse)**
+#### 5. American Football (`Flag 5v5`, `7v7 / 7s`, `8-Man Football / 8s`, & `11v11 Tackle`) — **Tier B+ (~75% Reuse)**
 - **Why It Maps Cleanly:** Pre-snap motion, route trees (`slant`, `post`, `corner`, `wheel`, `seam`), **RPO / Read-Option / QB progression reads (`1st Read → 2nd Read`)**, and coverage recognition (**Cover 1 / 2 / 3 / 4 / Tampa 2 / Man Blitz**) are extraordinary fits for our Pause-and-Predict IQ loop, **`Opt A / Opt B (2nd Read)`** branching, and Voice/Sketch-to-Play (`Coach draws WR routes → animates play + defensive coverage`)!
-- **Flag Football (`5v5` / `7v7`) Quick Win:** Fits current player count limits cleanly and avoids complex O-line/D-line trench clutter.
-- **Required Engine Additions (beyond Flag Football):**
-  - Replace fixed top goal cage with an **End Zone + Yard Lines / Hash Marks / Line of Scrimmage (LOS)** renderer that can anchor scrimmage anywhere (`Red Zone`, `Backed Up`, `Open Field`).
+- **Small-Sided Variants as Fast Launch Wedge (`5v5 Flag`, `7v7 Passing / 7s`, `8-Man Football / 8s`):**
+  - **`Flag 5v5` & `7v7 / 7s`:** Match our existing `5` to `7` players-per-side token density cleanly (no linemen trench clutter; pure route concepts + LB/DB zone drops on a 40-yard half-field + end zone). Ideal first football launch!
+  - **`8-Man Football (8s)`:** Widely played in small high schools & youth leagues (`5` on O-line / skill balance: `C`, `2 Guards/Ends`, `QB`, `RB`, `2-3 WRs`) — slightly widens `playersPerSide` to `8` on an `80 × 40` yard field without the visual density of full `11v11`.
+- **Required Engine Additions:**
+  - Replace fixed top goal cage with an **End Zone + Yard Lines / Hash Marks / Line of Scrimmage (LOS)** renderer supporting 40-yard `7s` mode, `80yd` `8-man` mode, and `100yd` `11v11` (`Red Zone`, `Backed Up`, `Open Field`).
   - Distinct token shapes: Offense circles/squares (`C` square + OL/WR/TE/RB), Defense `X`s (`DL`, `LB`, `CB`, `S`), plus optional directional cone/zone shading (`ZoneLabView` → **Coverage Cloud Visualizer**).
   - Pre-snap vs Post-snap Step 0 phase separation.
   - Up to `11v11` (`22` players) canvas scaling + All-22 / Sideline yard-line intersection homography.
 
 ---
 
-### 5.2 Recommended Additional High-Fit Sports
+### 5.2 Recommended Additional High-Fit Sports (Now 6 Additional Sports!)
 
-1. **Ice Hockey — Tier S (~94% Reuse):** Exact `5 skaters + 1 GK` (`6v6`), `5v4`/`5v3` powerplay, blue lines & faceoff circles give ultra-reliable homography, behind-the-net trapezoid is cleanly modeled alongside Lacrosse's "X" space, and youth cross-ice `3v3`/`4v4` matches our small-sided format model.
-2. **Team Handball — Tier S (~97% Reuse):** Exact **7v7 (`6 court + GK`)**, identical `6m` & `9m` arcs, 2-minute exclusion (`6v5`), pivot + backcourt + wing numbering (`1..6 + GK`), nearly 1:1 with Water Polo.
-3. **Ultimate Frisbee — Tier S (~95% Reuse):** Exact **7v7** standard (and `5v5` indoor/beach), rectangular turf with brick marks, end zones, vertical/horizontal stack formations, `force` / `dump-swing` reads — very fast launch with tiny asset lift.
-4. **Rugby (7s & 15s) — Tier A (~85% Reuse):** **Rugby 7s** already matches `7` players per side! Needs rugby-specific backward-pass geometry enforcement vs forward kick arrows, try-line goal zones, and pod/strike-play terminology.
-5. **Volleyball — Tier A (~85% Reuse):** Fixed `9m × 18m` court with central net, **6v6** (`S`, `OH`, `MB`, `OPP`, `L`) rotations (`Rot 1–6`), crisp elevated camera homography, and high-value "Read the Setter / Blocker Seam" Pause-and-Predict IQ drills.
+1. **Futsal (`5v5` — `4+GK`) — Tier S (~97% Reuse):** Arguably an even cleaner hardware/board match than 11v11 outdoor Soccer! `4` court players + `1` GK (`playersPerSide = 5`, already supported out-of-the-box!), crisp hardwood/sport-court baselines & penalty arcs give **rock-solid 4-corner DLT homography**, `4-0` / `3-1` pivot rotations mirror Water Polo front-court shifts, and `4-second` restart/set-piece clocks map straight to our Blitz countdown.
+2. **Team Handball (`7v7` — `6+GK`) — Tier S (~97% Reuse):** Exact **7v7 (`6 court + GK`)**, identical `6m` & `9m` arcs, 2-minute exclusion (`6v5`), pivot + backcourt + wing numbering (`1..6 + GK`), nearly 1:1 with Water Polo.
+3. **Lacrosse (`Field 10v10`, `Box / Sixes 6v6`) — Tier S (~96% Reuse):** Already detailed above alongside Water Polo's perimeter & EMO structures.
+4. **Ultimate Frisbee (`7v7` & `5v5`) — Tier S (~95% Reuse):** Exact **7v7** standard (and `5v5` indoor/beach), rectangular turf with brick marks, end zones, vertical/horizontal stack formations, `force` / `dump-swing` reads — very fast launch with tiny asset lift.
+5. **Ice Hockey (`6v6` — `5+GK`) — Tier S (~94% Reuse):** Exact `5 skaters + 1 GK` (`6v6`), `5v4`/`5v3` powerplay, blue lines & faceoff circles give ultra-reliable homography, behind-the-net trapezoid is cleanly modeled alongside Lacrosse's "X" space, and youth cross-ice `3v3`/`4v4` matches our small-sided format model.
+6. **Rugby (`7s` & `15s`) & Volleyball (`6v6`) — Tier A (~85% Reuse):** **Rugby 7s** already matches `7` players per side (with backward-pass geometry & try zones), and **Volleyball `6v6`** (`Rot 1–6`, center net, super crisp elevated court DLT) excels at Pause-and-Predict setter/block reads.
 
 ---
 

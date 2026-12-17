@@ -126,6 +126,9 @@ rules_version = '2';
 //   - playerNotes: string (optional, 0..5000 chars)
 //   - isStandard: bool (optional)
 //   - filmLink: map (optional, allowed keys: videoId, youtubeUrl, title, timestampSec)
+//   - hiddenFromTeam: bool (optional)
+//   - allowedPlayerUids: list<string> (optional, <= 150 entries)
+//   - revokedPlayerUids: list<string> (optional, <= 150 entries)
 //   - updatedBy: string (optional, 1..128 chars)
 //   - createdAt: timestamp or int >= 0 (optional, immutable)
 //   - updatedAt: timestamp or int >= 0 (optional)
@@ -222,6 +225,8 @@ rules_version = '2';
 //   - teamId: string (0..128 chars) or null (optional)
 //   - assignedTeamIds: list (optional, <= 20 entries)
 //   - playbookIds: list (optional, <= 20 entries)
+//   - allowedPlayerUids: list<string> (optional, <= 150 entries)
+//   - revokedPlayerUids: list<string> (optional, <= 150 entries)
 //   - createdAt: timestamp or int >= 0 (optional, immutable)
 //   - updatedAt: timestamp or int >= 0 (optional)
 //
@@ -235,10 +240,13 @@ rules_version = '2';
 //   - playersPerSide: int (optional, 5..7) - 5 = 4+GK (10U), 6 = 5+GK (12U), 7 = 6+GK (14U+)
 //   - description: string (optional, 0..1000 chars)
 //   - accent: string (optional, 0..40 chars)
+//   - color: string (optional, 0..40 chars)
 //   - coachUid: string (required, 1..128 chars, immutable)
 //   - coachName: string (optional, 0..100 chars)
 //   - assignedTeamIds: list (optional, <= 20 entries)
 //   - playIds: list (optional, <= 200 entries)
+//   - allowedPlayerUids: list<string> (optional, <= 150 entries)
+//   - revokedPlayerUids: list<string> (optional, <= 150 entries)
 //   - createdAt: timestamp or int >= 0 (optional, immutable)
 //   - updatedAt: timestamp or int >= 0 (optional)
 //
@@ -365,6 +373,68 @@ rules_version = '2';
 // Collection: voiceNotes
 // Document ID: {noteId}
 // Read-only from client SDK; writes exclusively via Worker Service Account (R2 audio sync).
+// Note: `targetType` supports 'message' (in addition to 'play' / 'film') and supports `threadId` for team thread voice messages.
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - recipientUid: string (required, 1..128 chars, immutable)
+//   - senderUid: string (required, 1..128 chars, immutable)
+//   - senderName: string (optional, 0..120 chars)
+//   - senderRole: string (optional, enum: 'coach' | 'player' | 'admin')
+//   - teamId: string (0..128 chars) or null (optional)
+//   - type: string (required, enum: 'play_shared' | 'playbook_shared' | 'film_shared' | 'coach_message' | 'player_question' | 'voice_note' | 'access_updated', immutable)
+//   - title: string (required, 1..160 chars)
+//   - body: string (optional, 0..1000 chars)
+//   - targetKind: string (optional, enum: '' | 'play' | 'playbook' | 'film' | 'thread' | 'team', immutable)
+//   - targetId: string (optional, 0..128 chars, immutable)
+//   - secondaryId: string (optional, 0..128 chars)
+//   - timestampSec: number (0..86400) or null (optional)
+//   - read: bool (required)
+//   - readAt: timestamp or int >= 0 or null (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Collection: teamThreads
+// Document ID: {threadId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - teamId: string (required, 1..128 chars, immutable)
+//   - coachUid: string (required, 1..128 chars, immutable)
+//   - kind: string (required, enum: 'broadcast' | 'group' | 'direct', immutable)
+//   - title: string (required, 1..160 chars)
+//   - participantUids: list<string> (required, 1..150 entries)
+//   - recipientLabels: list<string> (optional, <= 150 entries)
+//   - createdByUid: string (required, 1..128 chars, immutable)
+//   - createdByName: string (optional, 0..120 chars)
+//   - createdByRole: string (optional, enum: 'coach' | 'player' | 'admin')
+//   - lastMessageText: string (optional, 0..1000 chars)
+//   - lastMessageHasVoice: bool (optional)
+//   - lastAttachmentTitle: string (optional, 0..200 chars)
+//   - lastAttachmentKind: string (optional, enum: '' | 'play' | 'film')
+//   - lastSenderUid: string (optional, 0..128 chars)
+//   - lastSenderName: string (optional, 0..120 chars)
+//   - lastMessageAt: timestamp or int >= 0 (optional)
+//   - lastReadAtByUid: map (optional, <= 150 keys)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
+//
+// Subcollection: teamThreads/{threadId}/messages
+// Document ID: {messageId}
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - threadId: string (required, must match {threadId}, 1..128 chars, immutable)
+//   - teamId: string (required, 1..128 chars, immutable)
+//   - senderUid: string (required, 1..128 chars, immutable)
+//   - senderName: string (optional, 0..120 chars)
+//   - senderRole: string (optional, enum: 'coach' | 'player' | 'admin')
+//   - senderCapNum: string (0..12 chars) or int (0..99) (optional)
+//   - text: string (optional, 0..4000 chars)
+//   - attachment: map or null (optional, <= 10 keys, allowed keys: 'kind', 'targetId', 'title', 'subtitle', 'timestampSec', 'youtubeUrl', 'videoId', 'playId')
+//   - voiceNoteId: string (0..128 chars) or null (optional)
+//   - createdAt: timestamp or int >= 0 (optional, immutable)
+//   - updatedAt: timestamp or int >= 0 (optional)
 //
 // Collection: leaderboards
 // Document ID: {docId}
@@ -675,6 +745,112 @@ service cloud.firestore {
         (teamIds.size() < 4 || isTeamCoachByIdFast(teamIds[3]));
     }
 
+    // Per-player access control & single-get team-scoped read helpers (budget <= 10 get()/exists() calls)
+    function getTeamDoc(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId));
+    }
+
+    function isPlayerAllowedOnResource(data) {
+      return !('revokedPlayerUids' in data &&
+               data.revokedPlayerUids is list &&
+               request.auth.uid in data.revokedPlayerUids) &&
+        (!('allowedPlayerUids' in data &&
+           data.allowedPlayerUids is list &&
+           data.allowedPlayerUids.size() > 0) ||
+         request.auth.uid in data.allowedPlayerUids);
+    }
+
+    function canReadTeamScopedResourceByTeamDoc(teamDoc, data) {
+      return teamDoc != null && (
+        isTeamCoachData(teamDoc.data) ||
+        (isTeamMemberData(teamDoc.data) && isPlayerAllowedOnResource(data))
+      );
+    }
+
+    function canReadTeamScopedById(teamId, data) {
+      return isAuthenticated() &&
+        teamId is string &&
+        teamId.size() > 0 &&
+        canReadTeamScopedResourceByTeamDoc(getTeamDoc(teamId), data);
+    }
+
+    function canReadTeamScopedByIds(teamIds, data) {
+      return isAuthenticated() &&
+        teamIds is list && (
+          (teamIds.size() > 0 && canReadTeamScopedById(teamIds[0], data)) ||
+          (teamIds.size() > 1 && canReadTeamScopedById(teamIds[1], data)) ||
+          (teamIds.size() > 2 && canReadTeamScopedById(teamIds[2], data)) ||
+          (teamIds.size() > 3 && canReadTeamScopedById(teamIds[3], data))
+        );
+    }
+
+    // Team Thread & Messaging helpers (budget <= 10 get()/exists() calls)
+    function canAccessTeamThreadWithTeamDoc(data, teamDoc) {
+      return teamDoc != null && (
+        isTeamCoachData(teamDoc.data) ||
+        (isTeamMemberData(teamDoc.data) && (
+          data.kind == 'broadcast' ||
+          ('participantUids' in data && data.participantUids is list && request.auth.uid in data.participantUids)
+        ))
+      );
+    }
+
+    function canAccessTeamThreadData(data) {
+      return isAuthenticated() && (
+        isAdmin() ||
+        ('teamId' in data &&
+         data.teamId is string &&
+         data.teamId.size() > 0 &&
+         canAccessTeamThreadWithTeamDoc(data, getTeamDoc(data.teamId)))
+      );
+    }
+
+    function canAccessTeamThreadDoc(threadDoc) {
+      return threadDoc != null && canAccessTeamThreadData(threadDoc.data);
+    }
+
+    function canAccessTeamThreadById(threadId) {
+      return isAuthenticated() &&
+        threadId is string &&
+        threadId.size() > 0 &&
+        canAccessTeamThreadDoc(get(/databases/$(database)/documents/teamThreads/$(threadId)));
+    }
+
+    function canAccessTeamThreadDocWithTeam(threadDoc, expectedTeamId) {
+      return threadDoc != null &&
+        'teamId' in threadDoc.data &&
+        threadDoc.data.teamId == expectedTeamId &&
+        canAccessTeamThreadData(threadDoc.data);
+    }
+
+    function canCreateMessageInThread(threadId, expectedTeamId) {
+      return isAuthenticated() &&
+        threadId is string &&
+        threadId.size() > 0 &&
+        canAccessTeamThreadDocWithTeam(
+          get(/databases/$(database)/documents/teamThreads/$(threadId)),
+          expectedTeamId
+        );
+    }
+
+    function isValidThreadAttachment(att) {
+      return att is map &&
+        att.size() <= 10 &&
+        att.keys().hasOnly([
+          'kind', 'targetId', 'title', 'subtitle',
+          'timestampSec', 'youtubeUrl', 'videoId', 'playId'
+        ]) &&
+        (!('kind' in att) || isValidString(att.kind, 0, 40)) &&
+        (!('targetId' in att) || att.targetId == null || isValidString(att.targetId, 0, 128)) &&
+        (!('title' in att) || isValidString(att.title, 0, 200)) &&
+        (!('subtitle' in att) || isValidString(att.subtitle, 0, 200)) &&
+        (!('timestampSec' in att) || att.timestampSec == null ||
+          (att.timestampSec is number && att.timestampSec >= 0 && att.timestampSec <= 86400)) &&
+        (!('youtubeUrl' in att) || att.youtubeUrl == null || att.youtubeUrl == '' || isValidUrl(att.youtubeUrl)) &&
+        (!('videoId' in att) || att.videoId == null || isValidString(att.videoId, 0, 80)) &&
+        (!('playId' in att) || att.playId == null || isValidString(att.playId, 0, 128));
+    }
+
     // ===============================================================
     // Domain Validators (Called in BOTH create and update rules)
     // ===============================================================
@@ -832,7 +1008,8 @@ service cloud.firestore {
       return data.size() >= 1 &&
         hasOnlyAllowedFields([
           'id', 'playId', 'teamCallName', 'playerNotes', 'isStandard',
-          'filmLink', 'updatedBy', 'createdAt', 'updatedAt'
+          'filmLink', 'hiddenFromTeam', 'allowedPlayerUids', 'revokedPlayerUids',
+          'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         (!('playId' in data) || (isValidString(data.playId, 1, 128) && data.playId == playId)) &&
@@ -840,6 +1017,9 @@ service cloud.firestore {
         isValidOptionalString(data, 'playerNotes', 0, 5000) &&
         (!('isStandard' in data) || data.isStandard is bool) &&
         (!('filmLink' in data) || isValidFilmLink(data.filmLink)) &&
+        (!('hiddenFromTeam' in data) || data.hiddenFromTeam is bool) &&
+        isValidOptionalList(data, 'allowedPlayerUids', 150) &&
+        isValidOptionalList(data, 'revokedPlayerUids', 150) &&
         isValidOptionalString(data, 'updatedBy', 1, 128) &&
         isValidOptionalTimestampOrInt(data, 'createdAt') &&
         isValidOptionalTimestampOrInt(data, 'updatedAt');
@@ -931,7 +1111,8 @@ service cloud.firestore {
           'markers', 'paths', 'tactical2D', 'positionBreakdown', 'filmLink',
           'isStandard', 'isCoachCustom', 'visibility', 'coachUid', 'ownerUid',
           'authorRole', 'authorName', 'teamId', 'assignedTeamIds',
-          'playbookIds', 'createdAt', 'updatedAt'
+          'playbookIds', 'allowedPlayerUids', 'revokedPlayerUids',
+          'createdAt', 'updatedAt'
         ]) &&
         (data.isStandard == true ||
           ('coachUid' in data && isValidString(data.coachUid, 1, 128)) ||
@@ -972,9 +1153,12 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'teamId', 0, 128) &&
         isValidOptionalList(data, 'assignedTeamIds', 20) &&
         isValidOptionalList(data, 'playbookIds', 20) &&
+        isValidOptionalList(data, 'allowedPlayerUids', 150) &&
+        isValidOptionalList(data, 'revokedPlayerUids', 150) &&
         (!('visibility' in data) || data.visibility != 'team' ||
           ('teamId' in data && isValidString(data.teamId, 1, 128)) ||
-          ('assignedTeamIds' in data && isValidList(data.assignedTeamIds, 20) && data.assignedTeamIds.size() > 0)) &&
+          ('assignedTeamIds' in data && isValidList(data.assignedTeamIds, 20) && data.assignedTeamIds.size() > 0) ||
+          ('playbookIds' in data && isValidList(data.playbookIds, 20) && data.playbookIds.size() > 0)) &&
         isValidOptionalTimestampOrInt(data, 'createdAt') &&
         isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
@@ -983,8 +1167,9 @@ service cloud.firestore {
       return hasRequiredFields(['name', 'coachUid']) &&
         hasOnlyAllowedFields([
           'id', 'name', 'ageGroup', 'division', 'playersPerSide',
-          'description', 'accent', 'coachUid', 'coachName', 'assignedTeamIds',
-          'playIds', 'createdAt', 'updatedAt'
+          'description', 'accent', 'color', 'coachUid', 'coachName',
+          'assignedTeamIds', 'playIds', 'allowedPlayerUids', 'revokedPlayerUids',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         isValidString(data.name, 1, 150) &&
@@ -993,10 +1178,13 @@ service cloud.firestore {
         isValidOptionalInt(data, 'playersPerSide', 5, 7) &&
         isValidOptionalString(data, 'description', 0, 1000) &&
         isValidOptionalString(data, 'accent', 0, 40) &&
+        isValidOptionalString(data, 'color', 0, 40) &&
         isValidString(data.coachUid, 1, 128) &&
         isValidOptionalString(data, 'coachName', 0, 100) &&
         isValidOptionalList(data, 'assignedTeamIds', 20) &&
         isValidOptionalList(data, 'playIds', 200) &&
+        isValidOptionalList(data, 'allowedPlayerUids', 150) &&
+        isValidOptionalList(data, 'revokedPlayerUids', 150) &&
         isValidOptionalTimestampOrInt(data, 'createdAt') &&
         isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
@@ -1206,6 +1394,92 @@ service cloud.firestore {
         isValidOptionalTimestampOrInt(data, 'updatedAt');
     }
 
+    function isValidNotification(data) {
+      return hasRequiredFields(['recipientUid', 'senderUid', 'type', 'title', 'read']) &&
+        hasOnlyAllowedFields([
+          'id', 'recipientUid', 'senderUid', 'senderName', 'senderRole',
+          'teamId', 'type', 'title', 'body', 'targetKind', 'targetId',
+          'secondaryId', 'timestampSec', 'read', 'readAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.recipientUid, 1, 128) &&
+        isValidString(data.senderUid, 1, 128) &&
+        isValidOptionalString(data, 'senderName', 0, 120) &&
+        (!('senderRole' in data) || data.senderRole in ['coach', 'player', 'admin']) &&
+        isValidOptionalNullableString(data, 'teamId', 0, 128) &&
+        data.type in ['play_shared', 'playbook_shared', 'film_shared', 'coach_message', 'player_question', 'voice_note', 'access_updated'] &&
+        isValidString(data.title, 1, 160) &&
+        isValidOptionalString(data, 'body', 0, 1000) &&
+        (!('targetKind' in data) || data.targetKind in ['', 'play', 'playbook', 'film', 'thread', 'team']) &&
+        isValidOptionalString(data, 'targetId', 0, 128) &&
+        isValidOptionalString(data, 'secondaryId', 0, 128) &&
+        (!('timestampSec' in data) || data.timestampSec == null ||
+          (data.timestampSec is number && data.timestampSec >= 0 && data.timestampSec <= 86400)) &&
+        data.read is bool &&
+        (!('readAt' in data) || data.readAt == null || isValidTimestampOrInt(data.readAt)) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidTeamThread(data) {
+      return hasRequiredFields(['teamId', 'coachUid', 'kind', 'title', 'participantUids', 'createdByUid']) &&
+        hasOnlyAllowedFields([
+          'id', 'teamId', 'coachUid', 'kind', 'title', 'participantUids',
+          'recipientLabels', 'createdByUid', 'createdByName', 'createdByRole',
+          'lastMessageText', 'lastMessageHasVoice', 'lastAttachmentTitle',
+          'lastAttachmentKind', 'lastSenderUid', 'lastSenderName',
+          'lastMessageAt', 'lastReadAtByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.teamId, 1, 128) &&
+        isValidString(data.coachUid, 1, 128) &&
+        data.kind in ['broadcast', 'group', 'direct'] &&
+        isValidString(data.title, 1, 160) &&
+        data.participantUids is list &&
+        data.participantUids.size() >= 1 &&
+        data.participantUids.size() <= 150 &&
+        isValidOptionalList(data, 'recipientLabels', 150) &&
+        isValidString(data.createdByUid, 1, 128) &&
+        isValidOptionalString(data, 'createdByName', 0, 120) &&
+        (!('createdByRole' in data) || data.createdByRole in ['coach', 'player', 'admin']) &&
+        isValidOptionalString(data, 'lastMessageText', 0, 1000) &&
+        (!('lastMessageHasVoice' in data) || data.lastMessageHasVoice is bool) &&
+        isValidOptionalString(data, 'lastAttachmentTitle', 0, 200) &&
+        (!('lastAttachmentKind' in data) || data.lastAttachmentKind in ['', 'play', 'film']) &&
+        isValidOptionalString(data, 'lastSenderUid', 0, 128) &&
+        isValidOptionalString(data, 'lastSenderName', 0, 120) &&
+        isValidOptionalTimestampOrInt(data, 'lastMessageAt') &&
+        isValidOptionalMap(data, 'lastReadAtByUid', 150) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
+    function isValidTeamMessage(data, threadId) {
+      return hasRequiredFields(['threadId', 'teamId', 'senderUid']) &&
+        hasOnlyAllowedFields([
+          'id', 'threadId', 'teamId', 'senderUid', 'senderName',
+          'senderRole', 'senderCapNum', 'text', 'attachment',
+          'voiceNoteId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        isValidString(data.threadId, 1, 128) &&
+        data.threadId == threadId &&
+        isValidString(data.teamId, 1, 128) &&
+        isValidString(data.senderUid, 1, 128) &&
+        isValidOptionalString(data, 'senderName', 0, 120) &&
+        (!('senderRole' in data) || data.senderRole in ['coach', 'player', 'admin']) &&
+        (!('senderCapNum' in data) ||
+          data.senderCapNum == null ||
+          (data.senderCapNum is string && data.senderCapNum.size() <= 12) ||
+          (data.senderCapNum is int && data.senderCapNum >= 0 && data.senderCapNum <= 99)) &&
+        isValidOptionalString(data, 'text', 0, 4000) &&
+        (!('attachment' in data) || data.attachment == null || isValidThreadAttachment(data.attachment)) &&
+        isValidOptionalNullableString(data, 'voiceNoteId', 0, 128) &&
+        isValidOptionalTimestampOrInt(data, 'createdAt') &&
+        isValidOptionalTimestampOrInt(data, 'updatedAt');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1359,8 +1633,8 @@ service cloud.firestore {
         ('coachUid' in resource.data && resource.data.coachUid == request.auth.uid) ||
         ('ownerUid' in resource.data && resource.data.ownerUid == request.auth.uid) ||
         ((!('visibility' in resource.data) || resource.data.visibility == 'team') &&
-         (('teamId' in resource.data && resource.data.teamId is string && resource.data.teamId != '' && isTeamMemberById(resource.data.teamId)) ||
-          ('assignedTeamIds' in resource.data && isMemberOfAnyTeam(resource.data.assignedTeamIds))))
+         (('teamId' in resource.data && resource.data.teamId is string && resource.data.teamId != '' && canReadTeamScopedById(resource.data.teamId, resource.data)) ||
+          ('assignedTeamIds' in resource.data && canReadTeamScopedByIds(resource.data.assignedTeamIds, resource.data))))
       );
 
       allow create: if isAuthenticated() &&
@@ -1456,7 +1730,7 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (
         isAdmin() ||
         ('coachUid' in resource.data && resource.data.coachUid == request.auth.uid) ||
-        ('assignedTeamIds' in resource.data && isMemberOfAnyTeam(resource.data.assignedTeamIds))
+        ('assignedTeamIds' in resource.data && canReadTeamScopedByIds(resource.data.assignedTeamIds, resource.data))
       );
       allow create: if isCoachOrAdmin() &&
         isValidPlaybookCollection(request.resource.data) &&
@@ -1596,6 +1870,69 @@ service cloud.firestore {
     match /leaderboards/{docId} {
       allow read: if isAuthenticated();
       allow create, update, delete: if false;
+    }
+
+    // 5b. Notifications & Team Messaging Threads
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data) && (
+        isAdmin() || (
+          request.resource.data.senderUid == request.auth.uid &&
+          (!('teamId' in request.resource.data) ||
+           request.resource.data.teamId == null ||
+           request.resource.data.teamId == '' ||
+           isTeamMemberById(request.resource.data.teamId))
+        )
+      );
+      allow update: if isAuthenticated() &&
+        isValidNotification(request.resource.data) &&
+        areImmutableFieldsUnchanged(['recipientUid', 'senderUid', 'type', 'targetKind', 'targetId', 'createdAt']) &&
+        (isAdmin() || resource.data.recipientUid == request.auth.uid);
+      allow delete: if isAuthenticated() &&
+        (resource.data.recipientUid == request.auth.uid || isAdmin());
+    }
+
+    match /teamThreads/{threadId} {
+      allow read: if isAuthenticated() && canAccessTeamThreadData(resource.data);
+      allow create: if isAuthenticated() &&
+        isValidTeamThread(request.resource.data) && (
+        isAdmin() || (
+          isTeamMemberById(request.resource.data.teamId) &&
+          request.resource.data.createdByUid == request.auth.uid &&
+          request.auth.uid in request.resource.data.participantUids &&
+          (request.resource.data.kind == 'direct' || isTeamCoachByIdFast(request.resource.data.teamId))
+        )
+      );
+      allow update: if isAuthenticated() &&
+        isValidTeamThread(request.resource.data) &&
+        areImmutableFieldsUnchanged(['teamId', 'coachUid', 'kind', 'createdByUid', 'createdAt']) &&
+        canAccessTeamThreadData(resource.data);
+      allow delete: if isAuthenticated() && (
+        isAdmin() ||
+        isTeamCoachByIdFast(resource.data.teamId) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && (isAdmin() || canAccessTeamThreadById(threadId));
+        allow create: if isAuthenticated() &&
+          isValidTeamMessage(request.resource.data, threadId) && (
+          isAdmin() || (
+            request.resource.data.senderUid == request.auth.uid &&
+            canCreateMessageInThread(threadId, request.resource.data.teamId)
+          )
+        );
+        allow update: if isAdmin() &&
+          isValidTeamMessage(request.resource.data, threadId) &&
+          areImmutableFieldsUnchanged(['threadId', 'teamId', 'senderUid', 'createdAt']);
+        allow delete: if isAuthenticated() && (
+          isAdmin() ||
+          resource.data.senderUid == request.auth.uid ||
+          isTeamCoachByIdFast(resource.data.teamId)
+        );
+      }
     }
 
     // 6. Admin Only

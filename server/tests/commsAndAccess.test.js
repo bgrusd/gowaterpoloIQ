@@ -1,0 +1,389 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import workerApp from "../../worker/index.js";
+import { invalidateCache } from "../services/workerDataService.js";
+
+function createMockKv(seed = {}) {
+  const backing = new Map();
+  for (const [k, v] of Object.entries(seed)) {
+    backing.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  }
+  return {
+    backing,
+    appStore: {
+      async get(key, type) {
+        const val = backing.get(key);
+        if (val === undefined) return null;
+        return type === "json" ? JSON.parse(val) : val;
+      },
+      async put(key, val) {
+        backing.set(key, typeof val === "string" ? val : JSON.stringify(val));
+      },
+      async delete(key) {
+        backing.delete(key);
+      },
+      async list({ prefix = "" } = {}) {
+        const keys = [];
+        for (const k of backing.keys()) {
+          if (!prefix || k.startsWith(prefix)) keys.push({ name: k });
+        }
+        return { keys };
+      }
+    }
+  };
+}
+
+function createMockR2() {
+  const objects = new Map();
+  return {
+    objects,
+    bucket: {
+      async put(key, value, opts = {}) {
+        const bytes =
+          value instanceof Uint8Array
+            ? new Uint8Array(value)
+            : value instanceof ArrayBuffer
+              ? new Uint8Array(value)
+              : new TextEncoder().encode(String(value || ""));
+        objects.set(key, { bytes, size: bytes.byteLength, httpMetadata: opts.httpMetadata || {} });
+        return { key, size: bytes.byteLength };
+      },
+      async head(key) {
+        const entry = objects.get(key);
+        return entry ? { key, size: entry.size, httpMetadata: entry.httpMetadata } : null;
+      },
+      async get(key, opts = {}) {
+        const entry = objects.get(key);
+        if (!entry) return null;
+        let slice = entry.bytes;
+        if (opts?.range && Number.isFinite(opts.range.offset) && Number.isFinite(opts.range.length)) {
+          slice = entry.bytes.subarray(opts.range.offset, opts.range.offset + opts.range.length);
+        }
+        return { key, size: entry.size, httpMetadata: entry.httpMetadata, body: new Uint8Array(slice) };
+      },
+      async delete(key) {
+        objects.delete(key);
+      }
+    }
+  };
+}
+
+async function signBearerToken({ email, uid, role = "player", secret }) {
+  const payload = { email, uid, role, exp: Date.now() + 3600_000 };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = Buffer.from(new Uint8Array(sigBuf))
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payloadB64}.${sigB64}`;
+}
+
+function buildTestEnv() {
+  const secret = "comms-access-test-secret";
+  const teams = [
+    {
+      id: "team-sharks",
+      name: "Sharks 16U Girls",
+      coachUid: "uid-coach-1",
+      coachName: "Coach Brandon",
+      assistantCoachUids: [],
+      memberUids: ["uid-coach-1", "uid-maya", "uid-noah"],
+      players: [
+        { id: "pl-maya", uid: "uid-maya", name: "Maya Reyes", firstName: "Maya", lastName: "Reyes", capNum: "4" },
+        { id: "pl-noah", uid: "uid-noah", name: "Noah Reyes", firstName: "Noah", lastName: "Reyes", capNum: "9" }
+      ],
+      createdAt: 1000
+    },
+    {
+      id: "team-other",
+      name: "Rivals 18U",
+      coachUid: "uid-coach-other",
+      coachName: "Coach Other",
+      assistantCoachUids: [],
+      memberUids: ["uid-coach-other", "uid-outsider"],
+      players: [{ id: "pl-out", uid: "uid-outsider", name: "Sam Outside", capNum: "2" }],
+      createdAt: 1200
+    }
+  ];
+  const { backing, appStore } = createMockKv({
+    teams,
+    playbookCollections: [],
+    playbookCustomPlays: [],
+    "user:uid-coach-1": { uid: "uid-coach-1", name: "Coach Brandon", role: "coach", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
+    "user:uid-maya": { uid: "uid-maya", name: "Maya Reyes", capNum: "4", role: "player", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
+    "user:uid-noah": { uid: "uid-noah", name: "Noah Reyes", capNum: "9", role: "player", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
+    "user:uid-outsider": { uid: "uid-outsider", name: "Sam Outside", capNum: "2", role: "player", activeTeamId: "team-other", teamIds: ["team-other"] }
+  });
+  const r2 = createMockR2();
+  const env = {
+    APP_STORE: appStore,
+    FILM_MEDIA: r2.bucket,
+    SESSION_SIGNING_SECRET: secret,
+    ADMIN_EMAILS: "coach@example.com",
+    ALLOWED_BETA_EMAILS: "coach@example.com,maya@example.com,noah@example.com,outsider@example.com"
+  };
+  return { env, backing, r2, secret };
+}
+
+test("Coach shares play & playbook (generating player notifications), restricts/revokes player access, and deletes play", async () => {
+  invalidateCache();
+  const { env, secret } = buildTestEnv();
+  const coachToken = await signBearerToken({ email: "coach@example.com", uid: "uid-coach-1", role: "coach", secret });
+  const mayaToken = await signBearerToken({ email: "maya@example.com", uid: "uid-maya", role: "player", secret });
+  const noahToken = await signBearerToken({ email: "noah@example.com", uid: "uid-noah", role: "player", secret });
+
+  // 1. Coach creates a team collection assigned to team-sharks -> notifies both Maya and Noah
+  const colRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/playbook/collections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        id: "col-u16-off",
+        name: "16U Girls Offense",
+        assignedTeamIds: ["team-sharks"],
+        playIds: []
+      })
+    }),
+    env
+  );
+  assert.equal(colRes.status, 201);
+
+  // 2. Coach saves a custom play assigned to team-sharks & col-u16-off
+  const playRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/playbook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        id: "pb-custom-skip",
+        teamCallName: "4-2 Weak Skip",
+        traditionalName: "4-2 Weak Skip",
+        category: "6-on-5 Powerplay",
+        visibility: "team",
+        assignedTeamIds: ["team-sharks"],
+        playbookIds: ["col-u16-off"],
+        overview: "Swing 1-4-5-6 then skip to weak post."
+      })
+    }),
+    env
+  );
+  assert.equal(playRes.status, 201);
+
+  // Both Maya and Noah should see the play & two notifications (playbook_shared + play_shared)
+  const mayaNotifs1 = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/notifications", {
+        headers: { Authorization: `Bearer ${mayaToken}` }
+      }),
+      env
+    )
+  ).json();
+  assert.equal(mayaNotifs1.unreadCount, 2);
+  assert.ok(mayaNotifs1.notifications.some((n) => n.type === "playbook_shared" && n.targetId === "col-u16-off"));
+  assert.ok(mayaNotifs1.notifications.some((n) => n.type === "play_shared" && n.targetId === "pb-custom-skip"));
+
+  // Mark Maya notifications read
+  const readRes = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+        body: JSON.stringify({ all: true })
+      }),
+      env
+    )
+  ).json();
+  assert.equal(readRes.unreadCount, 0);
+
+  // 3. Coach revokes Noah's access to pb-custom-skip while keeping Maya allowed
+  const revokeRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/playbook/pb-custom-skip/access", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        visibility: "team",
+        assignedTeamIds: ["team-sharks"],
+        playbookIds: ["col-u16-off"],
+        revokedPlayerUids: ["uid-noah"]
+      })
+    }),
+    env
+  );
+  assert.equal(revokeRes.status, 200);
+
+  const [mayaPb, noahPb, coachPb] = await Promise.all([
+    (await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/playbook", { headers: { Authorization: `Bearer ${mayaToken}` } }), env)).json(),
+    (await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/playbook", { headers: { Authorization: `Bearer ${noahToken}` } }), env)).json(),
+    (await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/playbook", { headers: { Authorization: `Bearer ${coachToken}` } }), env)).json()
+  ]);
+
+  assert.ok(mayaPb.plays.some((p) => p.id === "pb-custom-skip"), "Maya should still see play");
+  assert.ok(!noahPb.plays.some((p) => p.id === "pb-custom-skip"), "Revoked Noah must NOT see play");
+  assert.ok(coachPb.plays.some((p) => p.id === "pb-custom-skip"), "Coach still sees play");
+
+  // 4. Coach unshares play completely (visibility: private) -> removes from Maya too and removes from collection playIds
+  const unshareRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/playbook/pb-custom-skip/access", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        visibility: "private",
+        assignedTeamIds: [],
+        playbookIds: []
+      })
+    }),
+    env
+  );
+  assert.equal(unshareRes.status, 200);
+
+  const mayaPbAfterUnshare = await (
+    await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/playbook", { headers: { Authorization: `Bearer ${mayaToken}` } }), env)
+  ).json();
+  assert.ok(!mayaPbAfterUnshare.plays.some((p) => p.id === "pb-custom-skip"), "Unshared play hidden from Maya");
+
+  // 5. Coach permanently deletes custom play
+  const delRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/playbook/pb-custom-skip", {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${coachToken}` }
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+
+  const coachPbAfterDelete = await (
+    await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/playbook", { headers: { Authorization: `Bearer ${coachToken}` } }), env)
+  ).json();
+  assert.ok(!coachPbAfterDelete.plays.some((p) => p.id === "pb-custom-skip"));
+});
+
+test("Coach <-> Player messaging supports broadcasts, selected groups, direct questions with linked play/film, R2 voice notes, and ACLs", async () => {
+  invalidateCache();
+  const { env, secret } = buildTestEnv();
+  const coachToken = await signBearerToken({ email: "coach@example.com", uid: "uid-coach-1", role: "coach", secret });
+  const mayaToken = await signBearerToken({ email: "maya@example.com", uid: "uid-maya", role: "player", secret });
+  const noahToken = await signBearerToken({ email: "noah@example.com", uid: "uid-noah", role: "player", secret });
+  const outsiderToken = await signBearerToken({ email: "outsider@example.com", uid: "uid-outsider", role: "player", secret });
+
+  // 1. Player records a voice note (targetType: "message") to ask Coach about a Film Clip
+  const fakeAudio = Buffer.from("OggS-mock-player-question-voice-bytes").toString("base64");
+  const voiceUpRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/voice-notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+      body: JSON.stringify({
+        targetType: "message",
+        targetId: "draft-msg-maya-1",
+        mimeType: "audio/webm",
+        durationSec: 4.5,
+        audioBase64: fakeAudio
+      })
+    }),
+    env
+  );
+  assert.equal(voiceUpRes.status, 200);
+  const voiceUpJson = await voiceUpRes.json();
+  assert.equal(voiceUpJson.voiceNote.targetType, "message");
+  const voiceNoteId = voiceUpJson.voiceNote.id;
+
+  // 2. Player starts direct question to Coach linking Film video @ 42s + Voice Note
+  const playerAskRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "direct",
+        text: "Coach, should I drive inside on this clip?",
+        voiceNoteId,
+        attachment: {
+          kind: "film",
+          targetId: "u16-newport-vid",
+          title: "LJU U16 Girls vs Newport",
+          timestampSec: 42
+        }
+      })
+    }),
+    env
+  );
+  assert.equal(playerAskRes.status, 201);
+  const askData = await playerAskRes.json();
+  assert.equal(askData.thread.kind, "direct");
+  assert.equal(askData.message.attachment.kind, "film");
+  assert.equal(askData.message.attachment.timestampSec, 42);
+  assert.ok(askData.message.voiceNote.audioUrl.includes(`/api/voice-notes/${encodeURIComponent(voiceNoteId)}/audio`));
+
+  // Verify signed R2 audio streams cleanly
+  const audioFetchRes = await workerApp.fetch(
+    new Request(`https://iq.gowaterpolo.com${askData.message.voiceNote.audioUrl}`),
+    env
+  );
+  assert.equal(audioFetchRes.status, 200);
+
+  // Coach should receive player_question notification + unread thread
+  const [coachNotifs, coachInbox] = await Promise.all([
+    (await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/notifications", { headers: { Authorization: `Bearer ${coachToken}` } }), env)).json(),
+    (await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/messages/inbox", { headers: { Authorization: `Bearer ${coachToken}` } }), env)).json()
+  ]);
+  assert.equal(coachNotifs.unreadCount, 1);
+  assert.equal(coachNotifs.notifications[0].type, "player_question");
+  assert.equal(coachInbox.unreadThreads, 1);
+
+  // Outsider player & Noah cannot read Maya's 1-on-1 direct thread
+  const outsiderRead = await workerApp.fetch(
+    new Request(`https://iq.gowaterpolo.com/api/messages/threads/${encodeURIComponent(askData.thread.id)}`, {
+      headers: { Authorization: `Bearer ${outsiderToken}` }
+    }),
+    env
+  );
+  assert.equal(outsiderRead.status, 403);
+
+  const noahRead = await workerApp.fetch(
+    new Request(`https://iq.gowaterpolo.com/api/messages/threads/${encodeURIComponent(askData.thread.id)}`, {
+      headers: { Authorization: `Bearer ${noahToken}` }
+    }),
+    env
+  );
+  assert.equal(noahRead.status, 403);
+
+  // 3. Coach creates Broadcast to Entire Roster linking a Playbook Play
+  const broadcastRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "broadcast",
+        text: "Review 4-2 Weak Post Skip before Thursday scrimmage!",
+        attachment: {
+          kind: "play",
+          targetId: "pb-42-weak-post",
+          title: "4-2 Weak Post Skip",
+          subtitle: "6-on-5 Powerplay"
+        }
+      })
+    }),
+    env
+  );
+  assert.equal(broadcastRes.status, 201);
+
+  // Both Noah and Maya see the broadcast thread
+  const noahInbox = await (
+    await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/messages/inbox", { headers: { Authorization: `Bearer ${noahToken}` } }), env)
+  ).json();
+  assert.equal(noahInbox.threads.length, 1);
+  assert.equal(noahInbox.threads[0].kind, "broadcast");
+  assert.equal(noahInbox.threads[0].unread, true);
+});

@@ -23,7 +23,10 @@ import {
   deleteCoachDraftFromFirestore,
   deletePlaybookCollectionFromFirestore,
   deletePlaybookPlayFromFirestore,
+  deleteTeamMessageFromFirestore,
   deleteTeamSubdocFromFirestore,
+  deleteTeamThreadFromFirestore,
+  deleteNotificationFromFirestore,
   fetchFilmTraceFromFirestore,
   fetchTacticalTimelineFromFirestore,
   fsBatchSetDocs,
@@ -33,6 +36,7 @@ import {
   fsSetDoc,
   getAvatarFromFirestore,
   getSystemConfigFromFirestore,
+  getTeamThreadFromFirestore,
   getUserFromFirestore,
   listCoachDraftsFromFirestore,
   listCustomDrillsFromFirestore,
@@ -40,20 +44,27 @@ import {
   listPlaybookCollectionsFromFirestore,
   listPlaybookPlaysFromFirestore,
   listTacticalTimelinesFromFirestore,
+  listTeamMessagesFromFirestore,
   listTeamSubdocsFromFirestore,
+  listTeamThreadsFromFirestore,
   listTeamsFromFirestore,
   listUserAttemptsFromFirestore,
+  listUserNotificationsFromFirestore,
   listUserPlayNotesFromFirestore,
   saveAvatarToFirestore,
   saveCoachDraftToFirestore,
   saveCustomDrillToFirestore,
   saveFilmCatalogToFirestore,
   saveFilmTraceToFirestore,
+  saveNotificationToFirestore,
+  saveNotificationsBatchToFirestore,
   savePlaybookCollectionToFirestore,
   savePlaybookPlayToFirestore,
   saveSystemConfigToFirestore,
   saveTacticalTimelineToFirestore,
+  saveTeamMessageToFirestore,
   saveTeamSubdocToFirestore,
+  saveTeamThreadToFirestore,
   saveTeamToFirestore,
   saveUserAttemptToFirestore,
   saveUserPlayNoteToFirestore,
@@ -1758,6 +1769,8 @@ export function sanitizePlaybookCollection(raw = {}, actor = null, userProf = nu
   const coachName = String(raw?.coachName || userProf?.name || actor?.email || "Coach").trim().slice(0, 64);
   const assignedTeamIds = dedupeTrimmedIds(raw?.assignedTeamIds);
   const playIds = dedupeTrimmedIds(raw?.playIds);
+  const allowedPlayerUids = dedupeTrimmedIds(raw?.allowedPlayerUids);
+  const revokedPlayerUids = dedupeTrimmedIds(raw?.revokedPlayerUids);
   const createdAt = Number(raw?.createdAt) || now;
   return {
     id,
@@ -1771,6 +1784,8 @@ export function sanitizePlaybookCollection(raw = {}, actor = null, userProf = nu
     coachName,
     assignedTeamIds,
     playIds,
+    ...(allowedPlayerUids.length ? { allowedPlayerUids } : {}),
+    ...(revokedPlayerUids.length ? { revokedPlayerUids } : {}),
     createdAt,
     updatedAt: now
   };
@@ -1832,6 +1847,41 @@ export async function savePlaybookPlay(env, fbCfg, kv, play) {
   return play;
 }
 
+export async function deletePlaybookPlay(env, fbCfg, kv, id) {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) return { deleted: false };
+  const [currentPlays, currentCollections] = await Promise.all([
+    kv.kvGet(env, "playbookCustomPlays", () => []),
+    loadPlaybookCollections(env, fbCfg, kv)
+  ]);
+  const nextPlays = (Array.isArray(currentPlays) ? currentPlays : []).filter((p) => p && p.id !== cleanId);
+  const touchedCols = (Array.isArray(currentCollections) ? currentCollections : []).filter(
+    (c) => c && Array.isArray(c.playIds) && c.playIds.includes(cleanId)
+  );
+  await Promise.all([
+    kv.kvPut(env, "playbookCustomPlays", nextPlays),
+    deletePlaybookPlayFromFirestore(cleanId, fbCfg),
+    ...touchedCols.map((c) =>
+      savePlaybookCollection(env, fbCfg, kv, {
+        ...c,
+        playIds: c.playIds.filter((pid) => pid !== cleanId),
+        updatedAt: Date.now()
+      })
+    )
+  ]);
+  invalidateCache("playbook:");
+  return { deleted: true, id: cleanId };
+}
+
+export function isUidAllowedByAcl(resource, uid) {
+  if (!resource || !uid) return true;
+  const revoked = Array.isArray(resource.revokedPlayerUids) ? resource.revokedPlayerUids : [];
+  if (revoked.includes(uid)) return false;
+  const allowed = Array.isArray(resource.allowedPlayerUids) ? resource.allowedPlayerUids : [];
+  if (allowed.length > 0 && !allowed.includes(uid)) return false;
+  return true;
+}
+
 export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId, seedTeams, seedProfile) {
   const userDoc = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
   const teams = await loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams);
@@ -1864,11 +1914,19 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
     }
 
     const accessibleTeamIds = new Set(teams.map((t) => t.id));
+    const coachedTeamIds = new Set(
+      teams.filter((t) => isActorTeamCoach(t, actor)).map((t) => t.id)
+    );
+    const isCoachForTargetTeam = Boolean(targetTeamId && coachedTeamIds.has(targetTeamId));
+
     const visibleCollections = (Array.isArray(allCollections) ? allCollections : []).filter((c) => {
       if (!c || !c.id) return false;
       if (actor?.isAdmin) return true;
       if (c.coachUid === uid) return true;
-      return Array.isArray(c.assignedTeamIds) && c.assignedTeamIds.some((tid) => accessibleTeamIds.has(tid));
+      const colTeams = Array.isArray(c.assignedTeamIds) ? c.assignedTeamIds : [];
+      if (colTeams.some((tid) => coachedTeamIds.has(tid))) return true;
+      if (!colTeams.some((tid) => accessibleTeamIds.has(tid))) return false;
+      return isUidAllowedByAcl(c, uid);
     });
     const sharedPlayIdsFromCollections = new Set(
       visibleCollections.flatMap((c) => (Array.isArray(c.playIds) ? c.playIds : []))
@@ -1886,10 +1944,22 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
         if (vis === "system") return true;
         if (p.coachUid === uid || p.ownerUid === uid) return true;
         if (vis === "private") return false;
-        if (p.teamId && accessibleTeamIds.has(p.teamId)) return true;
-        if (Array.isArray(p.assignedTeamIds) && p.assignedTeamIds.some((tid) => accessibleTeamIds.has(tid))) return true;
-        if (sharedPlayIdsFromCollections.has(p.id)) return true;
-        return false;
+        const playTeams = Array.from(
+          new Set([p.teamId, ...(Array.isArray(p.assignedTeamIds) ? p.assignedTeamIds : [])].filter(Boolean))
+        );
+        if (playTeams.some((tid) => coachedTeamIds.has(tid))) return true;
+        const teamAccessOk =
+          (p.teamId && accessibleTeamIds.has(p.teamId)) ||
+          (Array.isArray(p.assignedTeamIds) && p.assignedTeamIds.some((tid) => accessibleTeamIds.has(tid)));
+        const colAccessOk = sharedPlayIdsFromCollections.has(p.id);
+        if (!teamAccessOk && !colAccessOk) return false;
+        if (!isUidAllowedByAcl(p, uid)) return false;
+        const ov = overrideMap.get(p.id);
+        if (ov && !isCoachForTargetTeam) {
+          if (ov.hiddenFromTeam) return false;
+          if (!isUidAllowedByAcl(ov, uid)) return false;
+        }
+        return true;
       })
       .map((p) => ({
         ...p,
@@ -1902,10 +1972,22 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
       const note = noteMap.get(sp.id);
       return {
         ...sp,
-        ...(ov ? { ...(ov.teamCallName ? { teamCallName: ov.teamCallName } : {}), ...(ov.filmLink ? { filmLink: ov.filmLink } : {}) } : {}),
+        ...(ov
+          ? {
+              ...(ov.teamCallName ? { teamCallName: ov.teamCallName } : {}),
+              ...(ov.filmLink ? { filmLink: ov.filmLink } : {}),
+              ...(ov.hiddenFromTeam !== undefined ? { hiddenFromTeam: Boolean(ov.hiddenFromTeam) } : {}),
+              ...(Array.isArray(ov.revokedPlayerUids) ? { revokedPlayerUids: ov.revokedPlayerUids } : {}),
+              ...(Array.isArray(ov.allowedPlayerUids) ? { allowedPlayerUids: ov.allowedPlayerUids } : {})
+            }
+          : {}),
         ...(note !== undefined ? { playerNotes: note } : {}),
         isStandard: true
       };
+    }).filter((sp) => {
+      if (actor?.isAdmin || isCoachForTargetTeam) return true;
+      if (sp.hiddenFromTeam) return false;
+      return isUidAllowedByAcl(sp, uid);
     });
 
     const kvGlossary = fsGlossary.length > 0 ? fsGlossary : await kv.kvGet(env, "playbookGlossary", () => INITIAL_GLOSSARY_TERMS.map((x) => ({ ...x })));
@@ -1966,11 +2048,14 @@ export function voiceNoteAudioKvKey(id) {
 
 export function sanitizeVoiceNoteForApi(note, audioUrl = "") {
   if (!note || typeof note !== "object") return null;
+  const targetType =
+    note.targetType === "clip" ? "clip" : note.targetType === "message" ? "message" : "play";
   return {
     id: String(note.id || ""),
-    targetType: note.targetType === "clip" ? "clip" : "play",
+    targetType,
     targetId: String(note.targetId || ""),
     ...(note.videoId ? { videoId: String(note.videoId) } : {}),
+    ...(note.threadId ? { threadId: String(note.threadId) } : {}),
     mimeType: String(note.mimeType || "audio/webm"),
     durationSec: Number.isFinite(Number(note.durationSec)) ? Number(note.durationSec) : 0,
     sizeBytes: Number.isFinite(Number(note.sizeBytes)) ? Number(note.sizeBytes) : 0,
@@ -1981,8 +2066,12 @@ export function sanitizeVoiceNoteForApi(note, audioUrl = "") {
   };
 }
 
+function normalizeVoiceTargetType(raw = "") {
+  return raw === "clip" ? "clip" : raw === "play" ? "play" : raw === "message" ? "message" : "";
+}
+
 export async function loadVoiceNoteByTarget(env, fbCfg, kv, targetType, targetId) {
-  const cleanType = targetType === "clip" ? "clip" : targetType === "play" ? "play" : "";
+  const cleanType = normalizeVoiceTargetType(targetType);
   const cleanId = String(targetId || "").trim();
   if (!cleanType || !cleanId) return null;
 
@@ -2001,7 +2090,7 @@ export async function loadVoiceNoteByTarget(env, fbCfg, kv, targetType, targetId
 
 export async function loadVoiceNotesMap(env, fbCfg, kv, targetType = "", targetIds = []) {
   const out = new Map();
-  const cleanType = targetType === "clip" ? "clip" : targetType === "play" ? "play" : "";
+  const cleanType = normalizeVoiceTargetType(targetType);
 
   const fsRows = await getCached("voiceNotes:all", 60_000, async () => {
     const rows = await fsListDocs("voiceNotes", { pageSize: 300 }, fbCfg);
@@ -2450,3 +2539,329 @@ export async function migrateKvToFirestore(env, fbCfg, kv, actor, seedTeams, see
     ...(errors.length ? { batchErrors: errors } : {})
   };
 }
+
+// =====================================================================
+// In-App Notifications (`notifications/{notificationId}`)
+// =====================================================================
+
+export function resolveTeamPlayerRecipientUids(team, excludeUid = "", resource = null) {
+  if (!team || typeof team !== "object") return [];
+  const coaches = new Set(
+    [team.coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : []), excludeUid]
+      .map((u) => String(u || "").trim())
+      .filter(Boolean)
+  );
+  const candidates = new Set();
+  for (const uid of Array.isArray(team.memberUids) ? team.memberUids : []) {
+    const clean = String(uid || "").trim();
+    if (clean && !coaches.has(clean)) candidates.add(clean);
+  }
+  for (const pl of Array.isArray(team.players) ? team.players : []) {
+    const clean = String(pl?.uid || "").trim();
+    if (clean && !coaches.has(clean)) candidates.add(clean);
+  }
+  return Array.from(candidates).filter((uid) => (resource ? isUidAllowedByAcl(resource, uid) : true));
+}
+
+export function resolveTeamCoachRecipientUids(team, excludeUid = "") {
+  if (!team || typeof team !== "object") return [];
+  const out = new Set();
+  for (const uid of [team.coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])]) {
+    const clean = String(uid || "").trim();
+    if (clean && clean !== excludeUid) out.add(clean);
+  }
+  return Array.from(out);
+}
+
+export async function loadUserNotifications(env, fbCfg, kv, uid) {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return [];
+  return getCached(`notifications:${cleanUid}`, 20_000, async () => {
+    const [fsRows, kvRows] = await Promise.all([
+      listUserNotificationsFromFirestore(cleanUid, fbCfg),
+      kv.kvGet(env, `notifications:${cleanUid}`, () => [])
+    ]);
+    const merged = new Map();
+    for (const row of Array.isArray(kvRows) ? kvRows : []) {
+      if (row?.id && !row.deleted) merged.set(row.id, row);
+    }
+    if (Array.isArray(fsRows)) {
+      for (const row of fsRows) {
+        if (row?.id && !row.deleted) merged.set(row.id, row);
+      }
+    }
+    return Array.from(merged.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  });
+}
+
+export async function emitNotificationsForUsers(env, fbCfg, kv, rawItems = []) {
+  const now = Date.now();
+  const byUser = new Map();
+  const batchDocs = [];
+
+  for (const raw of Array.isArray(rawItems) ? rawItems : []) {
+    const recipientUid = String(raw?.recipientUid || "").trim();
+    const senderUid = String(raw?.senderUid || "").trim();
+    const title = String(raw?.title || "").trim().slice(0, 160);
+    if (!recipientUid || !senderUid || !title || recipientUid === senderUid) continue;
+    const id =
+      String(raw?.id || "").trim() ||
+      `ntf-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    const doc = {
+      id,
+      recipientUid,
+      senderUid,
+      senderName: String(raw?.senderName || "").trim().slice(0, 120),
+      senderRole: raw?.senderRole === "coach" || raw?.senderRole === "admin" ? raw.senderRole : "player",
+      teamId: String(raw?.teamId || "").trim() || null,
+      type: String(raw?.type || "coach_message").trim(),
+      title,
+      body: String(raw?.body || "").trim().slice(0, 1000),
+      targetKind: String(raw?.targetKind || "").trim(),
+      targetId: String(raw?.targetId || "").trim(),
+      secondaryId: String(raw?.secondaryId || "").trim(),
+      ...(raw?.timestampSec !== undefined && Number.isFinite(Number(raw.timestampSec))
+        ? { timestampSec: Math.max(0, Number(raw.timestampSec)) }
+        : {}),
+      read: false,
+      createdAt: Number(raw?.createdAt) || now,
+      updatedAt: now
+    };
+    batchDocs.push(doc);
+    if (!byUser.has(recipientUid)) byUser.set(recipientUid, []);
+    byUser.get(recipientUid).push(doc);
+  }
+
+  if (batchDocs.length === 0) return [];
+
+  await Promise.all([
+    saveNotificationsBatchToFirestore(batchDocs, fbCfg),
+    ...Array.from(byUser.entries()).map(async ([recipientUid, added]) => {
+      const existing = await kv.kvGet(env, `notifications:${recipientUid}`, () => []);
+      const combined = new Map();
+      for (const item of [...added, ...(Array.isArray(existing) ? existing : [])]) {
+        if (item?.id && !item.deleted) combined.set(item.id, item);
+      }
+      const next = Array.from(combined.values())
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+        .slice(0, 100);
+      await kv.kvPut(env, `notifications:${recipientUid}`, next);
+      invalidateCache(`notifications:${recipientUid}`);
+    })
+  ]);
+
+  return batchDocs;
+}
+
+export async function markUserNotificationsRead(env, fbCfg, kv, uid, ids = []) {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return [];
+  const current = await loadUserNotifications(env, fbCfg, kv, cleanUid);
+  const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => String(x || "").trim())) : null;
+  const now = Date.now();
+  const changed = [];
+  const next = current.map((n) => {
+    if (!n || n.read) return n;
+    if (idSet && !idSet.has(n.id)) return n;
+    const updated = { ...n, read: true, readAt: now, updatedAt: now };
+    changed.push(updated);
+    return updated;
+  });
+  if (changed.length > 0) {
+    await Promise.all([
+      saveNotificationsBatchToFirestore(changed, fbCfg),
+      kv.kvPut(env, `notifications:${cleanUid}`, next)
+    ]);
+    invalidateCache(`notifications:${cleanUid}`);
+  }
+  return next;
+}
+
+export async function deleteUserNotification(env, fbCfg, kv, uid, notificationId) {
+  const cleanUid = String(uid || "").trim();
+  const cleanId = String(notificationId || "").trim();
+  if (!cleanUid || !cleanId) return { deleted: false };
+  const current = await loadUserNotifications(env, fbCfg, kv, cleanUid);
+  const next = current.filter((n) => n && n.id !== cleanId);
+  await Promise.all([
+    deleteNotificationFromFirestore(cleanId, fbCfg),
+    kv.kvPut(env, `notifications:${cleanUid}`, next)
+  ]);
+  invalidateCache(`notifications:${cleanUid}`);
+  return { deleted: true, id: cleanId };
+}
+
+// =====================================================================
+// Coach <-> Player Messaging (`teamThreads` + `messages`)
+// =====================================================================
+
+export function sanitizeMessageAttachment(raw) {
+  if (!raw || typeof raw !== "object") return undefined;
+  const kind = raw.kind === "film" ? "film" : raw.kind === "play" ? "play" : "";
+  const targetId = String(raw.targetId || raw.playId || raw.videoId || "").trim().slice(0, 128);
+  const title = String(raw.title || "").trim().slice(0, 180);
+  if (!kind || (!targetId && !title)) return undefined;
+  const subtitle = String(raw.subtitle || "").trim().slice(0, 160);
+  const timestampSec = Number(raw.timestampSec);
+  const youtubeUrl = String(raw.youtubeUrl || "").trim().slice(0, 400);
+  return {
+    kind,
+    targetId,
+    title: title || (kind === "play" ? "Team Play" : "Game Film"),
+    ...(subtitle ? { subtitle } : {}),
+    ...(Number.isFinite(timestampSec) && timestampSec >= 0 ? { timestampSec: Math.round(timestampSec * 10) / 10 } : {}),
+    ...(youtubeUrl ? { youtubeUrl } : {}),
+    ...(kind === "film" && targetId ? { videoId: targetId } : {}),
+    ...(kind === "play" && targetId ? { playId: targetId } : {})
+  };
+}
+
+export async function loadAllTeamThreads(env, fbCfg, kv) {
+  return getCached("teamThreads:all", 20_000, async () => {
+    const [fsRows, kvRows] = await Promise.all([
+      listTeamThreadsFromFirestore(fbCfg),
+      kv.kvGet(env, "teamThreads", () => [])
+    ]);
+    const source = Array.isArray(fsRows) && fsRows.length > 0 ? fsRows : Array.isArray(kvRows) ? kvRows : [];
+    return source
+      .filter((t) => t && t.id)
+      .sort((a, b) => Number(b.lastMessageAt || b.updatedAt || b.createdAt || 0) - Number(a.lastMessageAt || a.updatedAt || a.createdAt || 0));
+  });
+}
+
+export function canActorAccessTeamThread(thread, actor, teams = []) {
+  if (!thread || !actor) return false;
+  if (actor.isAdmin) return true;
+  const team = (Array.isArray(teams) ? teams : []).find((t) => t && t.id === thread.teamId);
+  if (team && isActorTeamCoach(team, actor)) return true;
+  if (team && isActorTeamMember(team, actor)) {
+    if (thread.kind === "broadcast") return true;
+    if (Array.isArray(thread.participantUids) && thread.participantUids.includes(actor.uid)) return true;
+  }
+  if (thread.coachUid === actor.uid || thread.createdByUid === actor.uid) return true;
+  if (Array.isArray(thread.participantUids) && thread.participantUids.includes(actor.uid) && !team) return true;
+  return false;
+}
+
+export async function loadTeamThreadsForActor(env, fbCfg, kv, actor, teams = []) {
+  const all = await loadAllTeamThreads(env, fbCfg, kv);
+  const uid = String(actor?.uid || "").trim();
+  return all
+    .filter((t) => canActorAccessTeamThread(t, actor, teams))
+    .map((t) => {
+      const lastReadAt = Number(t.lastReadAtByUid?.[uid] || 0);
+      const lastMessageAt = Number(t.lastMessageAt || 0);
+      const unread = Boolean(lastMessageAt > 0 && lastMessageAt > lastReadAt && t.lastSenderUid !== uid);
+      return {
+        ...t,
+        unread
+      };
+    });
+}
+
+export async function saveTeamThread(env, fbCfg, kv, thread) {
+  if (!thread?.id || !thread?.teamId) return null;
+  const existing = await kv.kvGet(env, "teamThreads", () => []);
+  const list = Array.isArray(existing) ? [...existing] : [];
+  const idx = list.findIndex((t) => t && t.id === thread.id);
+  if (idx >= 0) list[idx] = thread;
+  else list.unshift(thread);
+  await Promise.all([
+    kv.kvPut(env, "teamThreads", list),
+    saveTeamThreadToFirestore(thread, fbCfg)
+  ]);
+  invalidateCache("teamThreads:");
+  return thread;
+}
+
+export async function loadThreadMessagesRaw(env, fbCfg, kv, threadId) {
+  const cleanId = String(threadId || "").trim();
+  if (!cleanId) return [];
+  return getCached(`teamMessages:${cleanId}`, 15_000, async () => {
+    const [fsRows, kvRows] = await Promise.all([
+      listTeamMessagesFromFirestore(cleanId, fbCfg),
+      kv.kvGet(env, `teamMessages:${cleanId}`, () => [])
+    ]);
+    const merged = new Map();
+    for (const m of Array.isArray(kvRows) ? kvRows : []) {
+      if (m?.id && !m.deleted) merged.set(m.id, m);
+    }
+    if (Array.isArray(fsRows)) {
+      for (const m of fsRows) {
+        if (m?.id && !m.deleted) merged.set(m.id, m);
+      }
+    }
+    return Array.from(merged.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  });
+}
+
+export async function appendMessageToThread(env, fbCfg, kv, thread, message) {
+  if (!thread?.id || !message?.id) return { thread, message };
+  const cleanThreadId = thread.id;
+  const now = Number(message.createdAt) || Date.now();
+  const currentMsgs = await loadThreadMessagesRaw(env, fbCfg, kv, cleanThreadId);
+  const nextMsgs = [...currentMsgs.filter((m) => m.id !== message.id), message]
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+    .slice(-250);
+
+  const previewText =
+    String(message.text || "").trim().slice(0, 180) ||
+    (message.attachment?.title ? `Shared ${message.attachment.kind === "film" ? "film" : "play"}: ${message.attachment.title}` : "") ||
+    (message.voiceNoteId ? "Voice note" : "Message");
+
+  const nextThread = {
+    ...thread,
+    lastMessageText: previewText,
+    lastMessageHasVoice: Boolean(message.voiceNoteId || message.voiceNote),
+    lastAttachmentTitle: message.attachment?.title ? String(message.attachment.title).slice(0, 180) : "",
+    lastAttachmentKind: message.attachment?.kind || "",
+    lastSenderUid: message.senderUid,
+    lastSenderName: message.senderName || "",
+    lastMessageAt: now,
+    lastReadAtByUid: {
+      ...(thread.lastReadAtByUid || {}),
+      [message.senderUid]: now
+    },
+    updatedAt: now
+  };
+
+  await Promise.all([
+    kv.kvPut(env, `teamMessages:${cleanThreadId}`, nextMsgs),
+    saveTeamMessageToFirestore(cleanThreadId, message, fbCfg),
+    saveTeamThread(env, fbCfg, kv, nextThread)
+  ]);
+  invalidateCache(`teamMessages:${cleanThreadId}`);
+  return { thread: nextThread, message };
+}
+
+export async function markThreadReadForUser(env, fbCfg, kv, thread, uid) {
+  if (!thread?.id || !uid) return thread;
+  const now = Math.max(Date.now(), Number(thread.lastMessageAt || 0) + 1);
+  const nextThread = {
+    ...thread,
+    lastReadAtByUid: {
+      ...(thread.lastReadAtByUid || {}),
+      [uid]: now
+    },
+    updatedAt: Date.now()
+  };
+  await saveTeamThread(env, fbCfg, kv, nextThread);
+  return { ...nextThread, unread: false };
+}
+
+export async function deleteTeamThreadRecord(env, fbCfg, kv, threadId) {
+  const cleanId = String(threadId || "").trim();
+  if (!cleanId) return { deleted: false };
+  const existing = await kv.kvGet(env, "teamThreads", () => []);
+  const next = (Array.isArray(existing) ? existing : []).filter((t) => t && t.id !== cleanId);
+  await Promise.all([
+    kv.kvPut(env, "teamThreads", next),
+    typeof kv.kvDelete === "function" ? kv.kvDelete(env, `teamMessages:${cleanId}`) : Promise.resolve(),
+    deleteTeamThreadFromFirestore(cleanId, fbCfg)
+  ]);
+  invalidateCache("teamThreads:");
+  invalidateCache(`teamMessages:${cleanId}`);
+  return { deleted: true, id: cleanId };
+}
+
+export { getTeamThreadFromFirestore, saveNotificationToFirestore, deleteTeamMessageFromFirestore };
