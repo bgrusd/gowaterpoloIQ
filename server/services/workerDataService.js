@@ -2729,17 +2729,26 @@ export async function loadAllTeamThreads(env, fbCfg, kv) {
   });
 }
 
+export function buildParticipantKey(uids = []) {
+  return Array.from(
+    new Set((Array.isArray(uids) ? uids : []).map((u) => String(u || "").trim()).filter(Boolean))
+  )
+    .sort()
+    .join("|");
+}
+
 export function canActorAccessTeamThread(thread, actor, teams = []) {
   if (!thread || !actor) return false;
   if (actor.isAdmin) return true;
+  const uid = String(actor.uid || "").trim();
   const team = (Array.isArray(teams) ? teams : []).find((t) => t && t.id === thread.teamId);
-  if (team && isActorTeamCoach(team, actor)) return true;
   if (team && isActorTeamMember(team, actor)) {
     if (thread.kind === "broadcast") return true;
-    if (Array.isArray(thread.participantUids) && thread.participantUids.includes(actor.uid)) return true;
+    if (Array.isArray(thread.participantUids) && thread.participantUids.includes(uid)) return true;
   }
-  if (thread.coachUid === actor.uid || thread.createdByUid === actor.uid) return true;
-  if (Array.isArray(thread.participantUids) && thread.participantUids.includes(actor.uid) && !team) return true;
+  if (thread.createdByUid === uid) return true;
+  if (Array.isArray(thread.participantUids) && thread.participantUids.includes(uid)) return true;
+  if (!Array.isArray(thread.participantUids) && thread.coachUid === uid) return true;
   return false;
 }
 

@@ -51,6 +51,7 @@ import {
   attachSignedVoiceNotes,
   buildActorTraceResponse,
   buildFbCfg,
+  buildParticipantKey,
   canActorAccessTeamThread,
   createKvHelpers,
   deleteCoachDraftFromFirestore,
@@ -3511,6 +3512,112 @@ export default {
       return jsonRes({ ok: true, notifications, unreadCount });
     }
 
+    async function appendAndNotifyThreadMessage({
+      thread,
+      team,
+      userProf,
+      actorIsCoach,
+      cleanText,
+      attachment,
+      voiceNoteId,
+    }) {
+      const now = Date.now();
+      const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
+      const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
+      if (voiceRecord && !voiceRecord.threadId) {
+        await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId: thread.id });
+      }
+      const msg = {
+        id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        threadId: thread.id,
+        teamId: thread.teamId,
+        senderUid: actor.uid,
+        senderName,
+        senderRole: actorIsCoach ? "coach" : "player",
+        ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
+        text: cleanText,
+        ...(attachment ? { attachment } : {}),
+        ...(voiceNoteId ? { voiceNoteId } : {}),
+        createdAt: now,
+        updatedAt: now
+      };
+      const appended = await appendMessageToThread(env, fbCfg, kv, thread, msg);
+      let hydratedMessage = appended.message;
+      if (voiceRecord) {
+        const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
+        hydratedMessage = { ...hydratedMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
+      }
+
+      const coachUidSet = new Set(
+        team
+          ? [team.coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])].filter(Boolean)
+          : [thread.coachUid].filter(Boolean)
+      );
+      const notifySet = new Set(
+        thread.kind === "broadcast" && team
+          ? [...resolveTeamPlayerRecipientUids(team, actor.uid), ...resolveTeamCoachRecipientUids(team, actor.uid)]
+          : Array.isArray(thread.participantUids)
+            ? thread.participantUids
+            : resolveTeamCoachRecipientUids(team, actor.uid)
+      );
+      notifySet.delete(actor.uid);
+      const notifyUids = Array.from(notifySet);
+
+      await emitNotificationsForUsers(
+        env,
+        fbCfg,
+        kv,
+        notifyUids.map((recipientUid) => {
+          const toCoach = coachUidSet.has(recipientUid);
+          const notifType =
+            voiceNoteId && !cleanText
+              ? "voice_note"
+              : actorIsCoach
+                ? "coach_message"
+                : "player_question";
+          const notifTitle = actorIsCoach
+            ? thread.kind === "broadcast"
+              ? `${senderName} posted to ${team?.name || "team"}`
+              : `${senderName} replied in ${thread.title}`
+            : toCoach
+              ? `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`
+              : `${senderName}${attachment?.title ? ` shared "${attachment.title}"` : ` messaged ${thread.title}`}`;
+          return {
+            recipientUid,
+            senderUid: actor.uid,
+            senderName,
+            senderRole: actorIsCoach ? "coach" : "player",
+            teamId: thread.teamId,
+            type: notifType,
+            title: notifTitle,
+            body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
+            targetKind: "thread",
+            targetId: thread.id,
+            secondaryId: attachment?.targetId || ""
+          };
+        })
+      );
+
+      return { thread: appended.thread, message: hydratedMessage };
+    }
+
+    async function loadHydratedMessages(threadId) {
+      const [messagesRaw, voiceMap] = await Promise.all([
+        loadThreadMessagesRaw(env, fbCfg, kv, threadId),
+        loadVoiceNotesMap(env, fbCfg, kv, "message")
+      ]);
+      return Promise.all(
+        messagesRaw.map(async (m) => {
+          const rec = m.voiceNoteId
+            ? (await loadVoiceNoteById(env, fbCfg, kv, m.voiceNoteId)) || voiceMap.get(`message:${m.id}`)
+            : voiceMap.get(`message:${m.id}`);
+          if (!rec) return m;
+          const audioUrl = await buildSignedVoiceAudioUrl(rec.id, 21600, signingSecret);
+          return { ...m, voiceNote: sanitizeVoiceNoteForApi(rec, audioUrl) };
+        })
+      );
+    }
+
     if (p === "/api/messages/inbox" && request.method === "GET") {
       const [teams, notifications] = await Promise.all([
         loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
@@ -3543,42 +3650,72 @@ export default {
       const actorIsCoach = actor.isAdmin || isActorTeamCoach(team, actor);
       const rawKind = String(body.kind || body.audience || "").trim().toLowerCase();
       const kind =
-        rawKind === "broadcast" && actorIsCoach
+        rawKind === "broadcast"
           ? "broadcast"
-          : rawKind === "group" && actorIsCoach
+          : rawKind === "group"
             ? "group"
             : "direct";
 
-      if ((rawKind === "broadcast" || rawKind === "group") && !actorIsCoach) {
-        return jsonRes({ error: "Only coaches can message multiple players or the entire roster." }, 403);
+      if (kind === "broadcast" && !actorIsCoach) {
+        return jsonRes({ error: "Only coaches can post a whole-roster team broadcast." }, 403);
       }
 
       const coachUid = String(team.coachUid || actor.uid).trim();
       const allCoachUids = Array.from(
         new Set([coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])].filter(Boolean))
       );
+      const rosterPlayerUids = resolveTeamPlayerRecipientUids(team, "");
+      const allowedTeamUids = new Set([
+        ...allCoachUids,
+        ...rosterPlayerUids,
+        ...(Array.isArray(team.memberUids) ? team.memberUids.map((u) => String(u || "").trim()).filter(Boolean) : [])
+      ]);
 
+      const labelMap = new Map();
+      for (const pl of Array.isArray(team.players) ? team.players : []) {
+        if (pl?.uid) {
+          labelMap.set(pl.uid, `${pl.capNum ? `#${pl.capNum} ` : ""}${pl.name || "Player"}`.trim());
+        }
+      }
+      for (const cUid of allCoachUids) {
+        if (!labelMap.has(cUid)) {
+          labelMap.set(cUid, cUid === coachUid && team.coachName ? `Coach ${team.coachName}` : "Coach");
+        }
+      }
+
+      const explicitTitle = String(body.title || "").trim().slice(0, 140);
+      const createNewThread = body.createNewThread === true;
       let participantUids = [];
       let recipientLabels = [];
-      let threadTitle = String(body.title || "").trim().slice(0, 140);
+      let threadTitle = explicitTitle;
 
       if (kind === "broadcast") {
-        const rosterPlayerUids = resolveTeamPlayerRecipientUids(team, actor.uid);
         participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...rosterPlayerUids]));
         recipientLabels = [`Entire Roster (${team.name})`];
-        if (!threadTitle) threadTitle = `${team.name} · Team Updates`;
+        if (!threadTitle) threadTitle = `${team.name} · Team Channel`;
       } else if (kind === "group") {
-        const reqPlayerUids = cleanUidList(body.recipientUids || body.participantUids);
-        if (reqPlayerUids.length === 0) {
-          return jsonRes({ error: "Select at least one player." }, 400);
-        }
-        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...reqPlayerUids]));
-        const labelMap = new Map(
-          (Array.isArray(team.players) ? team.players : [])
-            .filter((pl) => pl?.uid)
-            .map((pl) => [pl.uid, `${pl.capNum ? `#${pl.capNum} ` : ""}${pl.name || "Player"}`.trim()])
+        const reqUids = cleanUidList(body.recipientUids || body.participantUids).filter(
+          (u) => u === actor.uid || actor.isAdmin || allowedTeamUids.has(u)
         );
-        recipientLabels = reqPlayerUids.map((u) => labelMap.get(u) || "Player");
+        const otherReqUids = reqUids.filter((u) => u !== actor.uid);
+        if (otherReqUids.length === 0) {
+          return jsonRes({ error: "Select at least one teammate or coach." }, 400);
+        }
+        const includeCoaches = actorIsCoach || body.includeCoach === true;
+        participantUids = Array.from(
+          new Set([
+            actor.uid,
+            ...(includeCoaches ? allCoachUids : []),
+            ...otherReqUids
+          ])
+        );
+        const labelTargets = Array.from(
+          new Set([
+            ...(includeCoaches && !actorIsCoach ? allCoachUids : []),
+            ...otherReqUids
+          ])
+        );
+        recipientLabels = labelTargets.map((u) => labelMap.get(u) || "Teammate");
         if (!threadTitle) {
           threadTitle =
             recipientLabels.length <= 2
@@ -3586,106 +3723,77 @@ export default {
               : `${recipientLabels[0]}, ${recipientLabels[1]} +${recipientLabels.length - 2}`;
         }
       } else {
-        // direct (1-on-1 Coach <-> Player)
-        const targetUid = actorIsCoach
-          ? String(body.targetPlayerUid || body.recipientUids?.[0] || "").trim()
-          : coachUid;
-        if (!targetUid) {
-          return jsonRes({ error: "Select a player or coach recipient." }, 400);
+        // direct (1-on-1 Coach <-> Player, Player <-> Coach, or Player <-> Teammate)
+        const rawTargetUid = String(body.targetPlayerUid || body.targetUid || body.recipientUids?.[0] || "").trim();
+        const targetUid = rawTargetUid || (!actorIsCoach ? coachUid : "");
+        if (!targetUid || targetUid === actor.uid) {
+          return jsonRes({ error: "Select a teammate or coach to message." }, 400);
         }
-        const playerUid = actorIsCoach ? targetUid : actor.uid;
-        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, playerUid]));
-        const targetRosterEntry = (Array.isArray(team.players) ? team.players : []).find((pl) => pl?.uid === playerUid);
-        const playerLabel = targetRosterEntry
-          ? `${targetRosterEntry.capNum ? `#${targetRosterEntry.capNum} ` : ""}${targetRosterEntry.name || "Player"}`.trim()
-          : String(userProf?.name || "Player").trim();
-        recipientLabels = [actorIsCoach ? playerLabel : team.coachName || "Coach"];
-        if (!threadTitle) {
-          threadTitle = actorIsCoach
-            ? `${playerLabel}`
-            : `${team.coachName || "Coach"} · ${team.name}`;
+        if (!actor.isAdmin && !allowedTeamUids.has(targetUid)) {
+          return jsonRes({ error: "Recipient must belong to this team squad." }, 403);
         }
-
-        // Reuse existing direct thread between this player & this team
-        const existingThreads = await loadAllTeamThreads(env, fbCfg, kv);
-        const existingDirect = existingThreads.find(
-          (t) =>
-            t &&
-            t.teamId === team.id &&
-            t.kind === "direct" &&
-            Array.isArray(t.participantUids) &&
-            t.participantUids.includes(playerUid) &&
-            (t.participantUids.includes(coachUid) || t.coachUid === coachUid)
+        const involvesCoach = actorIsCoach || allCoachUids.includes(targetUid);
+        participantUids = Array.from(
+          new Set([actor.uid, ...(involvesCoach ? allCoachUids : []), targetUid])
         );
-        if (existingDirect) {
-          // Optionally append initial message right away
-          const attachment = sanitizeMessageAttachment(body.attachment);
-          const cleanText = String(body.text || "").trim().slice(0, 4000);
-          const voiceNoteId = String(body.voiceNoteId || "").trim();
-          let finalThread = existingDirect;
-          let sentMessage = null;
-          if (cleanText || attachment || voiceNoteId) {
-            const now = Date.now();
-            const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
-            if (voiceRecord && !voiceRecord.threadId) {
-              await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId: existingDirect.id });
-            }
-            const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
-            const msg = {
-              id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
-              threadId: existingDirect.id,
-              teamId: team.id,
-              senderUid: actor.uid,
-              senderName,
-              senderRole: actorIsCoach ? "coach" : "player",
-              ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
-              text: cleanText,
-              ...(attachment ? { attachment } : {}),
-              ...(voiceNoteId ? { voiceNoteId } : {}),
-              createdAt: now,
-              updatedAt: now
-            };
-            const appended = await appendMessageToThread(env, fbCfg, kv, existingDirect, msg);
-            finalThread = appended.thread;
-            sentMessage = appended.message;
-            if (voiceRecord) {
-              const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
-              sentMessage = { ...sentMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
-            }
-            const notifyUids = actorIsCoach ? [playerUid].filter((u) => u !== actor.uid) : resolveTeamCoachRecipientUids(team, actor.uid);
-            await emitNotificationsForUsers(
-              env,
-              fbCfg,
-              kv,
-              notifyUids.map((recipientUid) => ({
-                recipientUid,
-                senderUid: actor.uid,
-                senderName,
-                senderRole: actorIsCoach ? "coach" : "player",
-                teamId: team.id,
-                type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
-                title: actorIsCoach
-                  ? `${senderName} sent a message`
-                  : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
-                body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
-                targetKind: "thread",
-                targetId: existingDirect.id,
-                secondaryId: attachment?.targetId || ""
-              }))
-            );
-          }
-          const messages = await loadThreadMessagesRaw(env, fbCfg, kv, existingDirect.id);
-          const voiceMap = await loadVoiceNotesMap(env, fbCfg, kv, "message");
-          const hydratedMsgs = await Promise.all(
-            messages.map(async (m) => {
-              const rec = m.voiceNoteId ? (await loadVoiceNoteById(env, fbCfg, kv, m.voiceNoteId)) || voiceMap.get(`message:${m.id}`) : voiceMap.get(`message:${m.id}`);
-              if (!rec) return m;
-              const audioUrl = await buildSignedVoiceAudioUrl(rec.id, 21600, signingSecret);
-              return { ...m, voiceNote: sanitizeVoiceNoteForApi(rec, audioUrl) };
-            })
-          );
-          return jsonRes({ ok: true, thread: finalThread, message: sentMessage, messages: hydratedMsgs, reused: true });
+        const targetLabel =
+          labelMap.get(targetUid) ||
+          (targetUid === coachUid ? `Coach ${team.coachName || ""}`.trim() : "Teammate");
+        recipientLabels = [targetLabel];
+        if (!threadTitle) {
+          threadTitle = involvesCoach && !actorIsCoach
+            ? `${targetLabel} · ${team.name}`
+            : targetLabel;
         }
+      }
+
+      const participantKey = buildParticipantKey(participantUids);
+      const attachment = sanitizeMessageAttachment(body.attachment);
+      const cleanText = String(body.text || "").trim().slice(0, 4000);
+      const voiceNoteId = String(body.voiceNoteId || "").trim();
+
+      const existingThreads = await loadAllTeamThreads(env, fbCfg, kv);
+      let reusableThread = null;
+      if (!createNewThread) {
+        if (kind === "broadcast") {
+          reusableThread = existingThreads.find(
+            (t) =>
+              t &&
+              t.teamId === team.id &&
+              t.kind === "broadcast" &&
+              (!explicitTitle || String(t.title || "").trim().toLowerCase() === explicitTitle.toLowerCase())
+          );
+        } else {
+          reusableThread = existingThreads.find((t) => {
+            if (!t || t.teamId !== team.id || t.kind !== kind) return false;
+            const tKey = t.participantKey || buildParticipantKey(t.participantUids);
+            if (tKey !== participantKey) return false;
+            if (kind === "group" && explicitTitle) {
+              return String(t.title || "").trim().toLowerCase() === explicitTitle.toLowerCase();
+            }
+            return true;
+          });
+        }
+      }
+
+      if (reusableThread) {
+        let finalThread = reusableThread;
+        let sentMessage = null;
+        if (cleanText || attachment || voiceNoteId) {
+          const sent = await appendAndNotifyThreadMessage({
+            thread: reusableThread,
+            team,
+            userProf,
+            actorIsCoach,
+            cleanText,
+            attachment,
+            voiceNoteId
+          });
+          finalThread = sent.thread;
+          sentMessage = sent.message;
+        }
+        const hydratedMsgs = await loadHydratedMessages(reusableThread.id);
+        return jsonRes({ ok: true, thread: finalThread, message: sentMessage, messages: hydratedMsgs, reused: true });
       }
 
       const now = Date.now();
@@ -3697,6 +3805,7 @@ export default {
         kind,
         title: threadTitle,
         participantUids,
+        participantKey,
         recipientLabels,
         createdByUid: actor.uid,
         createdByName: senderName,
@@ -3714,64 +3823,19 @@ export default {
       };
       await saveTeamThread(env, fbCfg, kv, thread);
 
-      const attachment = sanitizeMessageAttachment(body.attachment);
-      const cleanText = String(body.text || "").trim().slice(0, 4000);
-      const voiceNoteId = String(body.voiceNoteId || "").trim();
       let sentMessage = null;
-
       if (cleanText || attachment || voiceNoteId) {
-        const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
-        if (voiceRecord && !voiceRecord.threadId) {
-          await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId: thread.id });
-        }
-        const msg = {
-          id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
-          threadId: thread.id,
-          teamId: team.id,
-          senderUid: actor.uid,
-          senderName,
-          senderRole: actorIsCoach ? "coach" : "player",
-          ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
-          text: cleanText,
-          ...(attachment ? { attachment } : {}),
-          ...(voiceNoteId ? { voiceNoteId } : {}),
-          createdAt: now,
-          updatedAt: now
-        };
-        const appended = await appendMessageToThread(env, fbCfg, kv, thread, msg);
-        thread = appended.thread;
-        sentMessage = appended.message;
-        if (voiceRecord) {
-          const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
-          sentMessage = { ...sentMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
-        }
-        const notifyUids = actorIsCoach
-          ? (kind === "broadcast"
-              ? resolveTeamPlayerRecipientUids(team, actor.uid)
-              : participantUids.filter((u) => !allCoachUids.includes(u) && u !== actor.uid))
-          : resolveTeamCoachRecipientUids(team, actor.uid);
-        await emitNotificationsForUsers(
-          env,
-          fbCfg,
-          kv,
-          notifyUids.map((recipientUid) => ({
-            recipientUid,
-            senderUid: actor.uid,
-            senderName,
-            senderRole: actorIsCoach ? "coach" : "player",
-            teamId: team.id,
-            type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
-            title: actorIsCoach
-              ? kind === "broadcast"
-                ? `${senderName} posted to ${team.name}`
-                : `${senderName} sent a message`
-              : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
-            body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
-            targetKind: "thread",
-            targetId: thread.id,
-            secondaryId: attachment?.targetId || ""
-          }))
-        );
+        const sent = await appendAndNotifyThreadMessage({
+          thread,
+          team,
+          userProf,
+          actorIsCoach,
+          cleanText,
+          attachment,
+          voiceNoteId
+        });
+        thread = sent.thread;
+        sentMessage = sent.message;
       }
 
       return jsonRes({ ok: true, thread, message: sentMessage, messages: sentMessage ? [sentMessage] : [] }, 201);
@@ -3789,19 +3853,10 @@ export default {
       if (!canActorAccessTeamThread(thread, actor, teams)) {
         return jsonRes({ error: "Access denied for this conversation." }, 403);
       }
-      const [messagesRaw, readThread, voiceMap] = await Promise.all([
-        loadThreadMessagesRaw(env, fbCfg, kv, threadId),
-        markThreadReadForUser(env, fbCfg, kv, thread, actor.uid),
-        loadVoiceNotesMap(env, fbCfg, kv, "message")
+      const [messages, readThread] = await Promise.all([
+        loadHydratedMessages(threadId),
+        markThreadReadForUser(env, fbCfg, kv, thread, actor.uid)
       ]);
-      const messages = await Promise.all(
-        messagesRaw.map(async (m) => {
-          const rec = m.voiceNoteId ? (await loadVoiceNoteById(env, fbCfg, kv, m.voiceNoteId)) || voiceMap.get(`message:${m.id}`) : voiceMap.get(`message:${m.id}`);
-          if (!rec) return m;
-          const audioUrl = await buildSignedVoiceAudioUrl(rec.id, 21600, signingSecret);
-          return { ...m, voiceNote: sanitizeVoiceNoteForApi(rec, audioUrl) };
-        })
-      );
       return jsonRes({ thread: readThread, messages });
     }
 
@@ -3816,8 +3871,8 @@ export default {
       const team = allTeams.find((t) => t.id === thread.teamId);
       const canDelete =
         actor.isAdmin ||
-        (team && isActorTeamCoach(team, actor)) ||
-        thread.createdByUid === actor.uid;
+        thread.createdByUid === actor.uid ||
+        (team && isActorTeamCoach(team, actor) && (thread.kind === "broadcast" || (Array.isArray(thread.participantUids) && thread.participantUids.includes(actor.uid))));
       if (!canDelete) return jsonRes({ error: "Access denied." }, 403);
       await deleteTeamThreadRecord(env, fbCfg, kv, threadId);
       return jsonRes({ ok: true, deletedId: threadId });
@@ -3847,66 +3902,17 @@ export default {
 
       const team = allTeams.find((t) => t.id === thread.teamId);
       const actorIsCoach = actor.isAdmin || (team && isActorTeamCoach(team, actor));
-      const senderName = String(userProf?.name || actor.email || (actorIsCoach ? "Coach" : "Player")).trim();
-      const now = Date.now();
-      const voiceRecord = voiceNoteId ? await loadVoiceNoteById(env, fbCfg, kv, voiceNoteId) : null;
-      if (voiceRecord && !voiceRecord.threadId) {
-        await saveVoiceNoteRecord(env, fbCfg, kv, { ...voiceRecord, threadId });
-      }
-      const msg = {
-        id: `msg-${now}-${Math.random().toString(36).slice(2, 7)}`,
-        threadId,
-        teamId: thread.teamId,
-        senderUid: actor.uid,
-        senderName,
-        senderRole: actorIsCoach ? "coach" : "player",
-        ...(userProf?.capNum ? { senderCapNum: String(userProf.capNum) } : {}),
-        text: cleanText,
-        ...(attachment ? { attachment } : {}),
-        ...(voiceNoteId ? { voiceNoteId } : {}),
-        createdAt: now,
-        updatedAt: now
-      };
-      const appended = await appendMessageToThread(env, fbCfg, kv, thread, msg);
-      let hydratedMessage = appended.message;
-      if (voiceRecord) {
-        const audioUrl = await buildSignedVoiceAudioUrl(voiceRecord.id, 21600, signingSecret);
-        hydratedMessage = { ...hydratedMessage, voiceNote: sanitizeVoiceNoteForApi(voiceRecord, audioUrl) };
-      }
+      const sent = await appendAndNotifyThreadMessage({
+        thread,
+        team,
+        userProf,
+        actorIsCoach,
+        cleanText,
+        attachment,
+        voiceNoteId
+      });
 
-      const coachSet = new Set(
-        team ? [team.coachUid, ...(Array.isArray(team.assistantCoachUids) ? team.assistantCoachUids : [])] : [thread.coachUid]
-      );
-      const notifyUids = actorIsCoach
-        ? thread.kind === "broadcast" && team
-          ? resolveTeamPlayerRecipientUids(team, actor.uid)
-          : (Array.isArray(thread.participantUids) ? thread.participantUids : []).filter((u) => !coachSet.has(u) && u !== actor.uid)
-        : team
-          ? resolveTeamCoachRecipientUids(team, actor.uid)
-          : [thread.coachUid].filter((u) => u && u !== actor.uid);
-
-      await emitNotificationsForUsers(
-        env,
-        fbCfg,
-        kv,
-        notifyUids.map((recipientUid) => ({
-          recipientUid,
-          senderUid: actor.uid,
-          senderName,
-          senderRole: actorIsCoach ? "coach" : "player",
-          teamId: thread.teamId,
-          type: voiceNoteId && !cleanText ? "voice_note" : actorIsCoach ? "coach_message" : "player_question",
-          title: actorIsCoach
-            ? `${senderName} replied in ${thread.title}`
-            : `${senderName}${attachment?.title ? ` asked about "${attachment.title}"` : " sent a question"}`,
-          body: cleanText || (attachment?.title ? `Linked ${attachment.kind}: ${attachment.title}` : "Voice note"),
-          targetKind: "thread",
-          targetId: threadId,
-          secondaryId: attachment?.targetId || ""
-        }))
-      );
-
-      return jsonRes({ ok: true, thread: appended.thread, message: hydratedMessage }, 201);
+      return jsonRes({ ok: true, thread: sent.thread, message: sent.message }, 201);
     }
 
     const threadReadMatch = p.match(/^\/api\/messages\/threads\/([^/]+)\/read$/);

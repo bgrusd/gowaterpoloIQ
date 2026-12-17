@@ -99,8 +99,8 @@ function buildTestEnv() {
       name: "Sharks 16U Girls",
       coachUid: "uid-coach-1",
       coachName: "Coach Brandon",
-      assistantCoachUids: [],
-      memberUids: ["uid-coach-1", "uid-maya", "uid-noah"],
+      assistantCoachUids: ["uid-asst-coach"],
+      memberUids: ["uid-coach-1", "uid-asst-coach", "uid-maya", "uid-noah"],
       players: [
         { id: "pl-maya", uid: "uid-maya", name: "Maya Reyes", firstName: "Maya", lastName: "Reyes", capNum: "4" },
         { id: "pl-noah", uid: "uid-noah", name: "Noah Reyes", firstName: "Noah", lastName: "Reyes", capNum: "9" }
@@ -123,6 +123,7 @@ function buildTestEnv() {
     playbookCollections: [],
     playbookCustomPlays: [],
     "user:uid-coach-1": { uid: "uid-coach-1", name: "Coach Brandon", role: "coach", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
+    "user:uid-asst-coach": { uid: "uid-asst-coach", name: "Coach Riley", role: "coach", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
     "user:uid-maya": { uid: "uid-maya", name: "Maya Reyes", capNum: "4", role: "player", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
     "user:uid-noah": { uid: "uid-noah", name: "Noah Reyes", capNum: "9", role: "player", activeTeamId: "team-sharks", teamIds: ["team-sharks"] },
     "user:uid-outsider": { uid: "uid-outsider", name: "Sam Outside", capNum: "2", role: "player", activeTeamId: "team-other", teamIds: ["team-other"] }
@@ -133,7 +134,7 @@ function buildTestEnv() {
     FILM_MEDIA: r2.bucket,
     SESSION_SIGNING_SECRET: secret,
     ADMIN_EMAILS: "coach@example.com",
-    ALLOWED_BETA_EMAILS: "coach@example.com,maya@example.com,noah@example.com,outsider@example.com"
+    ALLOWED_BETA_EMAILS: "coach@example.com,assistant@example.com,maya@example.com,noah@example.com,outsider@example.com"
   };
   return { env, backing, r2, secret };
 }
@@ -142,6 +143,7 @@ test("Coach shares play & playbook (generating player notifications), restricts/
   invalidateCache();
   const { env, secret } = buildTestEnv();
   const coachToken = await signBearerToken({ email: "coach@example.com", uid: "uid-coach-1", role: "coach", secret });
+  const asstCoachToken = await signBearerToken({ email: "assistant@example.com", uid: "uid-asst-coach", role: "coach", secret });
   const mayaToken = await signBearerToken({ email: "maya@example.com", uid: "uid-maya", role: "player", secret });
   const noahToken = await signBearerToken({ email: "noah@example.com", uid: "uid-noah", role: "player", secret });
 
@@ -273,6 +275,7 @@ test("Coach <-> Player messaging supports broadcasts, selected groups, direct qu
   invalidateCache();
   const { env, secret } = buildTestEnv();
   const coachToken = await signBearerToken({ email: "coach@example.com", uid: "uid-coach-1", role: "coach", secret });
+  const asstCoachToken = await signBearerToken({ email: "assistant@example.com", uid: "uid-asst-coach", role: "coach", secret });
   const mayaToken = await signBearerToken({ email: "maya@example.com", uid: "uid-maya", role: "player", secret });
   const noahToken = await signBearerToken({ email: "noah@example.com", uid: "uid-noah", role: "player", secret });
   const outsiderToken = await signBearerToken({ email: "outsider@example.com", uid: "uid-outsider", role: "player", secret });
@@ -386,4 +389,135 @@ test("Coach <-> Player messaging supports broadcasts, selected groups, direct qu
   assert.equal(noahInbox.threads.length, 1);
   assert.equal(noahInbox.threads[0].kind, "broadcast");
   assert.equal(noahInbox.threads[0].unread, true);
+
+  // 4. Broadcast is continuous (second broadcast call reuses same team channel)
+  const broadcastData1 = await broadcastRes.json();
+  const broadcastRes2 = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "broadcast",
+        text: "Updated film timestamps attached too."
+      })
+    }),
+    env
+  );
+  assert.equal(broadcastRes2.status, 200);
+  const broadcastData2 = await broadcastRes2.json();
+  assert.equal(broadcastData2.reused, true);
+  assert.equal(broadcastData2.thread.id, broadcastData1.thread.id);
+
+  // 5. Players can DM teammates directly AND Coach does not see private player-to-player DMs
+  const mayaToNoahDmRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "direct",
+        targetPlayerUid: "uid-noah",
+        text: "Noah, watch my post screen at 2M?"
+      })
+    }),
+    env
+  );
+  assert.equal(mayaToNoahDmRes.status, 201);
+  const mayaNoahDm = await mayaToNoahDmRes.json();
+  assert.equal(mayaNoahDm.thread.kind, "direct");
+  assert.ok(!mayaNoahDm.thread.participantUids.includes("uid-coach-1"));
+
+  // Re-opening Maya <-> Noah DM reuses the same continuous thread
+  const mayaToNoahDmRes2 = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${noahToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "direct",
+        targetPlayerUid: "uid-maya",
+        text: "Got it, setting early!"
+      })
+    }),
+    env
+  );
+  assert.equal(mayaToNoahDmRes2.status, 200);
+  const mayaNoahDm2 = await mayaToNoahDmRes2.json();
+  assert.equal(mayaNoahDm2.reused, true);
+  assert.equal(mayaNoahDm2.thread.id, mayaNoahDm.thread.id);
+
+  // Non-admin team coach cannot read Maya<->Noah private DM (403) and it doesn't appear in their inbox
+  const asstReadPlayerDm = await workerApp.fetch(
+    new Request(`https://iq.gowaterpolo.com/api/messages/threads/${encodeURIComponent(mayaNoahDm.thread.id)}`, {
+      headers: { Authorization: `Bearer ${asstCoachToken}` }
+    }),
+    env
+  );
+  assert.equal(asstReadPlayerDm.status, 403);
+
+  // 6. Players can create continuous group threads (and separate named topics for the same group)
+  const playerGroupRes1 = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "group",
+        recipientUids: ["uid-noah"],
+        includeCoach: true,
+        text: "Coach + wing unit huddle!"
+      })
+    }),
+    env
+  );
+  assert.equal(playerGroupRes1.status, 201);
+  const groupData1 = await playerGroupRes1.json();
+  assert.equal(groupData1.thread.kind, "group");
+  assert.ok(groupData1.thread.participantUids.includes("uid-coach-1"));
+
+  // Same participants + no custom title => continuous thread reuse
+  const playerGroupRes2 = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${coachToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "group",
+        recipientUids: ["uid-maya", "uid-noah"],
+        text: "Checking back into this same unit thread."
+      })
+    }),
+    env
+  );
+  assert.equal(playerGroupRes2.status, 200);
+  const groupData2 = await playerGroupRes2.json();
+  assert.equal(groupData2.reused, true);
+  assert.equal(groupData2.thread.id, groupData1.thread.id);
+
+  // Custom topic title with same grouping => distinct topic thread
+  const topicGroupRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mayaToken}` },
+      body: JSON.stringify({
+        teamId: "team-sharks",
+        kind: "group",
+        title: "Newport Prep",
+        recipientUids: ["uid-noah"],
+        includeCoach: true,
+        text: "Separate topic for Saturday's game."
+      })
+    }),
+    env
+  );
+  assert.equal(topicGroupRes.status, 201);
+  const topicData = await topicGroupRes.json();
+  assert.notEqual(topicData.thread.id, groupData1.thread.id);
+
+  // Noah should receive notifications for Maya's DM & Coach broadcast
+  const noahNotifs = await (
+    await workerApp.fetch(new Request("https://iq.gowaterpolo.com/api/notifications", { headers: { Authorization: `Bearer ${noahToken}` } }), env)
+  ).json();
+  assert.ok(noahNotifs.notifications.length >= 2);
 });

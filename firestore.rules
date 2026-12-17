@@ -398,6 +398,8 @@ rules_version = '2';
 //
 // Collection: teamThreads
 // Document ID: {threadId}
+// Access: Any team member (player or coach) can create 'direct' or 'group' threads;
+//         only team coaches (or admin) can create 'broadcast' threads.
 // Fields:
 //   - id: string (optional, 1..128 chars)
 //   - teamId: string (required, 1..128 chars, immutable)
@@ -405,6 +407,7 @@ rules_version = '2';
 //   - kind: string (required, enum: 'broadcast' | 'group' | 'direct', immutable)
 //   - title: string (required, 1..160 chars)
 //   - participantUids: list<string> (required, 1..150 entries)
+//   - participantKey: string (optional, 0..1024 chars)
 //   - recipientLabels: list<string> (optional, <= 150 entries)
 //   - createdByUid: string (required, 1..128 chars, immutable)
 //   - createdByName: string (optional, 0..120 chars)
@@ -1426,7 +1429,7 @@ service cloud.firestore {
       return hasRequiredFields(['teamId', 'coachUid', 'kind', 'title', 'participantUids', 'createdByUid']) &&
         hasOnlyAllowedFields([
           'id', 'teamId', 'coachUid', 'kind', 'title', 'participantUids',
-          'recipientLabels', 'createdByUid', 'createdByName', 'createdByRole',
+          'participantKey', 'recipientLabels', 'createdByUid', 'createdByName', 'createdByRole',
           'lastMessageText', 'lastMessageHasVoice', 'lastAttachmentTitle',
           'lastAttachmentKind', 'lastSenderUid', 'lastSenderName',
           'lastMessageAt', 'lastReadAtByUid', 'createdAt', 'updatedAt'
@@ -1439,6 +1442,7 @@ service cloud.firestore {
         data.participantUids is list &&
         data.participantUids.size() >= 1 &&
         data.participantUids.size() <= 150 &&
+        isValidOptionalString(data, 'participantKey', 0, 1024) &&
         isValidOptionalList(data, 'recipientLabels', 150) &&
         isValidString(data.createdByUid, 1, 128) &&
         isValidOptionalString(data, 'createdByName', 0, 120) &&
@@ -1894,6 +1898,7 @@ service cloud.firestore {
         (resource.data.recipientUid == request.auth.uid || isAdmin());
     }
 
+    // Any team member can create 'direct' or 'group' threads; 'broadcast' is coach-only (or admin).
     match /teamThreads/{threadId} {
       allow read: if isAuthenticated() && canAccessTeamThreadData(resource.data);
       allow create: if isAuthenticated() &&
@@ -1902,7 +1907,7 @@ service cloud.firestore {
           isTeamMemberById(request.resource.data.teamId) &&
           request.resource.data.createdByUid == request.auth.uid &&
           request.auth.uid in request.resource.data.participantUids &&
-          (request.resource.data.kind == 'direct' || isTeamCoachByIdFast(request.resource.data.teamId))
+          (request.resource.data.kind in ['direct', 'group'] || isTeamCoachByIdFast(request.resource.data.teamId))
         )
       );
       allow update: if isAuthenticated() &&
