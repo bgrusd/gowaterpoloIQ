@@ -577,6 +577,37 @@ export async function deletePlaybookPlayFromFirestore(playId, cfgOverride = {}, 
   return fsDeleteDoc("playbookPlays", safeDocId(playId), cfgOverride, idToken);
 }
 
+export async function listPlaybookCollectionsFromFirestore(cfgOverride = {}, idToken = "") {
+  const rows = await fsListDocs("playbookCollections", { pageSize: 200 }, cfgOverride, idToken);
+  return Array.isArray(rows) ? rows : null;
+}
+
+export async function savePlaybookCollectionToFirestore(collection = {}, cfgOverride = {}, idToken = "") {
+  if (!collection?.id) return { synced: false };
+  const docId = safeDocId(collection.id);
+  const now = Date.now();
+  return fsSetDoc(
+    "playbookCollections",
+    docId,
+    {
+      ...collection,
+      id: docId,
+      coachUid: String(collection.coachUid || "admin-owner"),
+      assignedTeamIds: Array.isArray(collection.assignedTeamIds) ? collection.assignedTeamIds : [],
+      playIds: Array.isArray(collection.playIds) ? collection.playIds : [],
+      createdAt: Number(collection.createdAt) || now,
+      updatedAt: Number(collection.updatedAt) || now
+    },
+    cfgOverride,
+    idToken
+  );
+}
+
+export async function deletePlaybookCollectionFromFirestore(id, cfgOverride = {}, idToken = "") {
+  if (!id) return { synced: false };
+  return fsDeleteDoc("playbookCollections", safeDocId(id), cfgOverride, idToken);
+}
+
 /**
  * Persists a coach's private whiteboard/quickboard draft (`coachDrafts/{draftId}`).
  */

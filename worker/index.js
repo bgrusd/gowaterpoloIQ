@@ -52,6 +52,7 @@ import {
   buildFbCfg,
   createKvHelpers,
   deleteCoachDraftFromFirestore,
+  deletePlaybookCollection,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
   deleteVoiceNoteRecord,
@@ -69,6 +70,7 @@ import {
   loadAllTeams,
   loadAllTimelinesMap,
   loadFilmCatalogMap,
+  loadPlaybookCollections,
   loadPlaybookForActor,
   loadTimelineByVideo,
   loadTraceByVideo,
@@ -83,12 +85,16 @@ import {
   recordUserAttempt,
   resetUserProgress,
   resolveActor,
+  sanitizePlayFilmLink,
+  sanitizePlaybookCollection,
   sanitizeVoiceNoteForApi,
   sanitizeVoiceTargetId,
   saveAvatarToFirestore,
   saveCoachDraftToFirestore,
   saveCustomDrillToFirestore,
   saveFilmCatalogEntry,
+  savePlaybookCollection,
+  savePlaybookPlay,
   savePlaybookPlayToFirestore,
   saveSystemConfigToFirestore,
   saveTeamSubdocToFirestore,
@@ -2515,6 +2521,7 @@ export default {
       return jsonRes({
         teamId: pb.teamId,
         plays,
+        collections: pb.collections || [],
         techniques: WATER_POLO_TECHNIQUES,
         situations: TACTICAL_SITUATIONS,
         glossary: pb.glossary,
@@ -2526,16 +2533,44 @@ export default {
 
     if (p === "/api/playbook" && request.method === "POST") {
       const body = await readJson(request);
-      const [userProf, teams] = await Promise.all([
+      const [userProf, teams, allTeams] = await Promise.all([
         loadUserProfile(env, fbCfg, kv, actor, seedProfile),
-        loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams)
+        loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
+        loadAllTeams(env, fbCfg, kv, seedTeams)
       ]);
-      const targetTeamId = pickTargetTeamId(teams, userProf, body.teamId);
-      const targetTeam = teams.find(t => t.id === targetTeamId);
-      if (targetTeam && !isActorTeamCoach(targetTeam, actor) && body.visibility !== "private") {
-        return jsonRes({ error: "Coach access required to publish team plays." }, 403);
-      }
       const visibility = body.visibility === "private" ? "private" : "team";
+      const explicitTeamId = String(body.teamId || "").trim();
+      const targetTeamId = pickTargetTeamId(teams, userProf, explicitTeamId);
+      const targetTeam = teams.find(t => t.id === targetTeamId);
+      const assignedTeamIds = Array.isArray(body.assignedTeamIds)
+        ? Array.from(new Set(body.assignedTeamIds.map((x) => String(x || "").trim()).filter(Boolean)))
+        : [];
+      const playbookIds = Array.isArray(body.playbookIds)
+        ? Array.from(new Set(body.playbookIds.map((x) => String(x || "").trim()).filter(Boolean)))
+        : [];
+
+      if (visibility !== "private") {
+        if (targetTeam && !isActorTeamCoach(targetTeam, actor) && assignedTeamIds.length === 0) {
+          return jsonRes({ error: "Coach access required to publish team plays." }, 403);
+        }
+        if (assignedTeamIds.length > 0 && !actor.isAdmin) {
+          for (const tid of assignedTeamIds) {
+            const matchedTeam = allTeams.find((t) => t.id === tid);
+            if (matchedTeam && !isActorTeamCoach(matchedTeam, actor)) {
+              return jsonRes({ error: "Coach access required to publish team plays." }, 403);
+            }
+          }
+        }
+      }
+
+      const playTeamId = explicitTeamId
+        ? targetTeamId
+        : assignedTeamIds.length > 0
+          ? assignedTeamIds[0]
+          : (playbookIds.length > 0 && visibility !== "private")
+            ? ""
+            : targetTeamId;
+
       const courtMode =
         body.courtMode === "full" || body.tactical2D?.courtMode === "full"
           ? "full"
@@ -2548,8 +2583,11 @@ export default {
       const stepDescriptions = Array.isArray(body.stepDescriptions)
         ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
         : undefined;
+      const filmLink = sanitizePlayFilmLink(body.filmLink);
+      const authorRole = body.authorRole === "player" || visibility === "private" ? "player" : "coach";
+      const authorName = String(body.authorName || userProf?.name || "").trim();
       const newPlay = {
-        id: `pb-team-${Date.now()}`,
+        id: String(body.id || "").trim() || `pb-team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         teamCallName: String(body.teamCallName || "Team Call").trim(),
         traditionalName: String(body.traditionalName || "Coach Play").trim(),
         category: String(body.category || "6-on-6 Offense").trim(),
@@ -2559,21 +2597,109 @@ export default {
         isCoachCustom: true,
         visibility,
         coachUid: actor.uid,
-        teamId: targetTeamId,
+        ownerUid: actor.uid,
+        authorRole,
+        authorName,
+        teamId: playTeamId,
+        assignedTeamIds,
+        playbookIds,
         overallDescription: String(body.overallDescription || body.overview || "").trim(),
         overview: String(body.overview || body.overallDescription || "").trim(),
         whenToUse: String(body.whenToUse || "").trim(),
         bestAgainst: String(body.bestAgainst || "").trim(),
         steps: Array.isArray(body.steps) ? body.steps : [],
         ...(stepDescriptions?.length ? { stepDescriptions } : {}),
+        ...(filmLink ? { filmLink } : {}),
         tactical2D,
         positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
         createdAt: Date.now()
       };
-      await savePlaybookPlayToFirestore(newPlay, fbCfg);
+      await savePlaybookPlay(env, fbCfg, kv, newPlay);
+
+      const isCoachOrAdmin = Boolean(
+        actor.isAdmin ||
+        actor.role === "coach" ||
+        teams.some((t) => isActorTeamCoach(t, actor)) ||
+        allTeams.some((t) => isActorTeamCoach(t, actor))
+      );
+      if (playbookIds.length > 0 && isCoachOrAdmin) {
+        const existingCollections = await loadPlaybookCollections(env, fbCfg, kv);
+        for (const col of existingCollections) {
+          if (!col || !playbookIds.includes(col.id)) continue;
+          if (!actor.isAdmin && col.coachUid !== actor.uid) continue;
+          const prevIds = Array.isArray(col.playIds) ? col.playIds : [];
+          if (!prevIds.includes(newPlay.id)) {
+            await savePlaybookCollection(env, fbCfg, kv, {
+              ...col,
+              playIds: [...prevIds, newPlay.id],
+              updatedAt: Date.now()
+            });
+          }
+        }
+      }
+
       invalidateCache("playbook:");
       const play = await hydratePlayWithVoiceNote(env, fbCfg, kv, newPlay, signingSecret);
       return jsonRes({ ok: true, play }, 201);
+    }
+
+    if (p === "/api/playbook/collections" && request.method === "POST") {
+      const body = await readJson(request);
+      const name = String(body.name || "").trim();
+      if (!name) return jsonRes({ error: "Playbook name is required." }, 400);
+      const [userProf, allTeams, existingCollections] = await Promise.all([
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile),
+        loadAllTeams(env, fbCfg, kv, seedTeams),
+        loadPlaybookCollections(env, fbCfg, kv)
+      ]);
+      const reqId = String(body.id || "").trim();
+      const existing = reqId ? existingCollections.find((c) => c.id === reqId) : null;
+      if (existing && !actor.isAdmin && existing.coachUid && existing.coachUid !== actor.uid) {
+        return jsonRes({ error: "Only the playbook owner or an admin can update this playbook." }, 403);
+      }
+      const assignedTeamIds = Array.isArray(body.assignedTeamIds)
+        ? Array.from(new Set(body.assignedTeamIds.map((x) => String(x || "").trim()).filter(Boolean)))
+        : (Array.isArray(existing?.assignedTeamIds) ? existing.assignedTeamIds : []);
+      if (assignedTeamIds.length > 0 && !actor.isAdmin) {
+        for (const tid of assignedTeamIds) {
+          const matchedTeam = allTeams.find((t) => t.id === tid);
+          if (matchedTeam && !isActorTeamCoach(matchedTeam, actor)) {
+            return jsonRes({ error: "Coach access required to assign playbook to this team." }, 403);
+          }
+          if (!matchedTeam && actor.role !== "coach" && !allTeams.some((t) => isActorTeamCoach(t, actor))) {
+            return jsonRes({ error: "Coach access required to assign playbook to teams." }, 403);
+          }
+        }
+      }
+      const collection = sanitizePlaybookCollection(
+        {
+          ...(existing || {}),
+          ...body,
+          name,
+          assignedTeamIds,
+          ...(existing ? { id: existing.id, coachUid: existing.coachUid, createdAt: existing.createdAt } : {})
+        },
+        actor,
+        userProf
+      );
+      await savePlaybookCollection(env, fbCfg, kv, collection);
+      invalidateCache("playbook:");
+      const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
+      return jsonRes({ ok: true, collection, collections: pb.collections || [] }, existing ? 200 : 201);
+    }
+
+    if (request.method === "DELETE" && p.startsWith("/api/playbook/collections/")) {
+      const id = decodeURIComponent(p.slice("/api/playbook/collections/".length));
+      const existingCollections = await loadPlaybookCollections(env, fbCfg, kv);
+      const existing = existingCollections.find((c) => c.id === id);
+      if (!existing) return jsonRes({ error: "Playbook collection not found." }, 404);
+      if (!actor.isAdmin && existing.coachUid !== actor.uid) {
+        return jsonRes({ error: "Only the playbook owner or an admin can delete this playbook." }, 403);
+      }
+      await deletePlaybookCollection(env, fbCfg, kv, id);
+      invalidateCache("playbook:");
+      const pb = await loadPlaybookForActor(env, fbCfg, kv, actor, "", seedTeams, seedProfile);
+      return jsonRes({ ok: true, collections: pb.collections || [] });
     }
 
     if (p === "/api/playbook/strategies" && request.method === "POST") {

@@ -75,7 +75,9 @@ import {
 import {
   composeFullName,
   formatPrivacyDisplayName,
-  normalizeSplitNameFields
+  normalizeSplitNameFields,
+  sanitizePlayFilmLink,
+  sanitizePlaybookCollection
 } from "./services/workerDataService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1383,10 +1385,14 @@ export function createAppServer({ dbPath } = {}) {
       if (!Array.isArray(db.data.playbookStrategies)) {
         db.data.playbookStrategies = INITIAL_MATCHUP_STRATEGIES.map(x => ({ ...x }));
       }
+      if (!Array.isArray(db.data.playbookCollections)) {
+        db.data.playbookCollections = [];
+      }
 
       if (req.method === "GET" && p === "/api/playbook") {
         return sendJson(res, 200, {
           plays: db.data.playbookPlays || [],
+          collections: db.data.playbookCollections || [],
           techniques: db.data.techniques || [],
           situations: TACTICAL_SITUATIONS,
           glossary: db.data.playbookGlossary || [],
@@ -1394,6 +1400,39 @@ export function createAppServer({ dbPath } = {}) {
           studyLog: db.data.playbookStudyLog || {},
           strategies: db.data.playbookStrategies || []
         });
+      }
+
+      if (req.method === "POST" && p === "/api/playbook/collections") {
+        const body = await readJsonBody(req);
+        const name = String(body.name || "").trim();
+        if (!name) return sendJson(res, 400, { error: "Playbook name is required." });
+        const reqId = String(body.id || "").trim();
+        const existingIdx = reqId ? db.data.playbookCollections.findIndex((c) => c.id === reqId) : -1;
+        const existing = existingIdx >= 0 ? db.data.playbookCollections[existingIdx] : null;
+        const actorUid = String(body.coachUid || db.data.activeProfile?.uid || db.data.activeProfile?.id || "admin-owner").trim();
+        const collection = sanitizePlaybookCollection(
+          {
+            ...(existing || {}),
+            ...body,
+            name,
+            ...(existing ? { id: existing.id, coachUid: existing.coachUid, createdAt: existing.createdAt } : {})
+          },
+          { uid: actorUid, email: db.data.activeProfile?.email || "" },
+          db.data.activeProfile
+        );
+        if (existingIdx >= 0) db.data.playbookCollections[existingIdx] = collection;
+        else db.data.playbookCollections.unshift(collection);
+        db.save();
+        return sendJson(res, existing ? 200 : 201, { ok: true, collection, collections: db.data.playbookCollections });
+      }
+
+      if (req.method === "DELETE" && p.startsWith("/api/playbook/collections/")) {
+        const id = decodeURIComponent(p.slice("/api/playbook/collections/".length));
+        const existing = (db.data.playbookCollections || []).find((c) => c.id === id);
+        if (!existing) return sendJson(res, 404, { error: "Playbook collection not found." });
+        db.data.playbookCollections = (db.data.playbookCollections || []).filter((c) => c.id !== id);
+        db.save();
+        return sendJson(res, 200, { ok: true, collections: db.data.playbookCollections });
       }
 
       if (req.method === "POST" && p === "/api/playbook/strategies") {
@@ -1527,6 +1566,17 @@ export function createAppServer({ dbPath } = {}) {
       if (req.method === "POST" && p === "/api/playbook") {
         const body = await readJsonBody(req);
         if (!Array.isArray(db.data.playbookPlays)) db.data.playbookPlays = [];
+        const visibility = body.visibility === "private" ? "private" : "team";
+        const actorUid = String(body.ownerUid || body.coachUid || db.data.activeProfile?.uid || db.data.activeProfile?.id || "admin-owner").trim();
+        const authorRole = body.authorRole === "player" || visibility === "private" ? "player" : "coach";
+        const authorName = String(body.authorName || db.data.activeProfile?.name || "").trim();
+        const assignedTeamIds = Array.isArray(body.assignedTeamIds)
+          ? Array.from(new Set(body.assignedTeamIds.map((x) => String(x || "").trim()).filter(Boolean)))
+          : [];
+        const playbookIds = Array.isArray(body.playbookIds)
+          ? Array.from(new Set(body.playbookIds.map((x) => String(x || "").trim()).filter(Boolean)))
+          : [];
+        const filmLink = sanitizePlayFilmLink(body.filmLink);
         const courtMode =
           body.courtMode === "full" || body.tactical2D?.courtMode === "full"
             ? "full"
@@ -1540,18 +1590,27 @@ export function createAppServer({ dbPath } = {}) {
           ? body.stepDescriptions.map((s) => String(s || "").trim()).filter(Boolean)
           : undefined;
         const newPlay = {
-          id: body.id || `pb-coach-${Date.now()}`,
+          id: String(body.id || "").trim() || `pb-coach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           traditionalName: String(body.traditionalName || body.title || "Coach Play").trim(),
           teamCallName: String(body.teamCallName || "Team Call").trim(),
           category: String(body.category || "half-court"),
           side: body.side === "defense" ? "defense" : "offense",
           ...(courtMode ? { courtMode } : {}),
           formation: String(body.formation || "3-3"),
+          visibility,
+          coachUid: actorUid,
+          ownerUid: actorUid,
+          authorRole,
+          authorName,
+          ...(body.teamId ? { teamId: String(body.teamId).trim() } : {}),
+          assignedTeamIds,
+          playbookIds,
           overallDescription: String(body.overallDescription || body.overview || "Custom play created on the Coach Whiteboard.").trim(),
           whenToUse: String(body.whenToUse || "Use in game situations matching this formation and shot-clock window.").trim(),
           bestAgainst: String(body.bestAgainst || "Opposing defenses that over-commit or lose weak-side spacing.").trim(),
           steps: Array.isArray(body.steps) && body.steps.length ? body.steps : [],
           ...(stepDescriptions?.length ? { stepDescriptions } : {}),
+          ...(filmLink ? { filmLink } : {}),
           ...(tactical2D ? { tactical2D } : {}),
           positionBreakdown: body.positionBreakdown || { offense: [], defense: [] },
           isCoachCustom: true,
@@ -1559,8 +1618,18 @@ export function createAppServer({ dbPath } = {}) {
           createdAt: Date.now()
         };
         db.data.playbookPlays.unshift(newPlay);
+        if (playbookIds.length > 0 && authorRole !== "player") {
+          for (const col of db.data.playbookCollections) {
+            if (!col || !playbookIds.includes(col.id)) continue;
+            if (!Array.isArray(col.playIds)) col.playIds = [];
+            if (!col.playIds.includes(newPlay.id)) {
+              col.playIds.push(newPlay.id);
+              col.updatedAt = Date.now();
+            }
+          }
+        }
         db.save();
-        return sendJson(res, 201, { play: newPlay });
+        return sendJson(res, 201, { ok: true, play: newPlay });
       }
 
       // ---------- COACH AI: GENERATE STEP-BY-STEP REASONING & POSITION ROLES FOR ANY PLAY ----------

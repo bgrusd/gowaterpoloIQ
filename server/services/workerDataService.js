@@ -15,6 +15,7 @@ import { filterFilmTraceForActor, getFilmTraceEntry } from "./filmLibraryService
 import {
   clearUserAttemptsInFirestore,
   deleteCoachDraftFromFirestore,
+  deletePlaybookCollectionFromFirestore,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
   fetchFilmTraceFromFirestore,
@@ -30,6 +31,7 @@ import {
   listCoachDraftsFromFirestore,
   listCustomDrillsFromFirestore,
   listFilmCatalogFromFirestore,
+  listPlaybookCollectionsFromFirestore,
   listPlaybookPlaysFromFirestore,
   listTacticalTimelinesFromFirestore,
   listTeamSubdocsFromFirestore,
@@ -41,6 +43,7 @@ import {
   saveCustomDrillToFirestore,
   saveFilmCatalogToFirestore,
   saveFilmTraceToFirestore,
+  savePlaybookCollectionToFirestore,
   savePlaybookPlayToFirestore,
   saveSystemConfigToFirestore,
   saveTacticalTimelineToFirestore,
@@ -1689,8 +1692,120 @@ export function buildActorTraceResponse(entry, actor, videoId) {
 }
 
 // =====================================================================
-// Team-Scoped Playbook Hub
+// Team-Scoped Playbook Hub & Named Multi-Team Playbook Collections
 // =====================================================================
+
+function dedupeTrimmedIds(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const clean = String(item || "").trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function sanitizePlayFilmLink(raw) {
+  if (!raw || typeof raw !== "object") return undefined;
+  const videoId = String(raw.videoId || "").trim();
+  const youtubeUrl = String(raw.youtubeUrl || "").trim();
+  const title = String(raw.title || (videoId || youtubeUrl ? "Game Film Clip" : "")).trim();
+  const timestampSec = Math.max(0, Number(raw.timestampSec) || 0);
+  if (!videoId && !youtubeUrl && !title) return undefined;
+  return {
+    videoId,
+    youtubeUrl,
+    title: title || "Game Film Clip",
+    timestampSec
+  };
+}
+
+export function sanitizePlaybookCollection(raw = {}, actor = null, userProf = null) {
+  const now = Date.now();
+  const rawId = String(raw?.id || "").trim();
+  const id = rawId || `pbc-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  const name = String(raw?.name || "").trim().slice(0, 64);
+  const ageGroup = String(raw?.ageGroup || "").trim().slice(0, 24);
+  const description = String(raw?.description || "").trim().slice(0, 240);
+  const color = String(raw?.color || "").trim().slice(0, 32) || "#0284c7";
+  const coachUid = String(raw?.coachUid || actor?.uid || DEFAULT_ADMIN_UID).trim();
+  const coachName = String(raw?.coachName || userProf?.name || actor?.email || "Coach").trim().slice(0, 64);
+  const assignedTeamIds = dedupeTrimmedIds(raw?.assignedTeamIds);
+  const playIds = dedupeTrimmedIds(raw?.playIds);
+  const createdAt = Number(raw?.createdAt) || now;
+  return {
+    id,
+    name,
+    ageGroup,
+    description,
+    color,
+    coachUid,
+    coachName,
+    assignedTeamIds,
+    playIds,
+    createdAt,
+    updatedAt: now
+  };
+}
+
+export async function loadPlaybookCollections(env, fbCfg, kv) {
+  const [fsRows, kvRows] = await Promise.all([
+    listPlaybookCollectionsFromFirestore(fbCfg),
+    kv.kvGet(env, "playbookCollections", () => [])
+  ]);
+  const source = Array.isArray(fsRows) && fsRows.length > 0
+    ? fsRows
+    : (Array.isArray(kvRows) ? kvRows : []);
+  return source
+    .filter((c) => c && c.id)
+    .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+}
+
+export async function savePlaybookCollection(env, fbCfg, kv, collection) {
+  if (!collection?.id) return null;
+  const current = await kv.kvGet(env, "playbookCollections", () => []);
+  const list = Array.isArray(current) ? [...current] : [];
+  const idx = list.findIndex((c) => c && c.id === collection.id);
+  if (idx >= 0) list[idx] = collection;
+  else list.unshift(collection);
+  await Promise.all([
+    kv.kvPut(env, "playbookCollections", list),
+    savePlaybookCollectionToFirestore(collection, fbCfg)
+  ]);
+  invalidateCache("playbook:");
+  return collection;
+}
+
+export async function deletePlaybookCollection(env, fbCfg, kv, id) {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) return { deleted: false };
+  const current = await kv.kvGet(env, "playbookCollections", () => []);
+  const nextList = (Array.isArray(current) ? current : []).filter((c) => c && c.id !== cleanId);
+  await Promise.all([
+    kv.kvPut(env, "playbookCollections", nextList),
+    deletePlaybookCollectionFromFirestore(cleanId, fbCfg)
+  ]);
+  invalidateCache("playbook:");
+  return { deleted: true, id: cleanId };
+}
+
+export async function savePlaybookPlay(env, fbCfg, kv, play) {
+  if (!play?.id) return null;
+  const current = await kv.kvGet(env, "playbookCustomPlays", () => []);
+  const list = Array.isArray(current) ? [...current] : [];
+  const idx = list.findIndex((p) => p && p.id === play.id);
+  if (idx >= 0) list[idx] = play;
+  else list.unshift(play);
+  await Promise.all([
+    kv.kvPut(env, "playbookCustomPlays", list),
+    savePlaybookPlayToFirestore(play, fbCfg)
+  ]);
+  invalidateCache("playbook:");
+  return play;
+}
 
 export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId, seedTeams, seedProfile) {
   const userDoc = await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
@@ -1698,9 +1813,10 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
   const targetTeamId = pickTargetTeamId(teams, userDoc, explicitTeamId);
   const uid = actor?.uid || DEFAULT_ADMIN_UID;
   return getCached(`playbook:${targetTeamId}:${uid}`, 60_000, async () => {
-    const [fsPlays, kvPlays, fsOverrides, fsStrategies, fsGamePlans, fsGlossary, fsStudyLogs, playNotes] = await Promise.all([
+    const [fsPlays, kvPlays, allCollections, fsOverrides, fsStrategies, fsGamePlans, fsGlossary, fsStudyLogs, playNotes] = await Promise.all([
       listPlaybookPlaysFromFirestore(fbCfg),
       kv.kvGet(env, "playbookCustomPlays", () => []),
+      loadPlaybookCollections(env, fbCfg, kv),
       listTeamSubdocsFromFirestore(targetTeamId, "playOverrides", fbCfg),
       listTeamSubdocsFromFirestore(targetTeamId, "matchupStrategies", fbCfg),
       listTeamSubdocsFromFirestore(targetTeamId, "gamePlans", fbCfg),
@@ -1714,7 +1830,7 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
       const pid = ov.playId || ov.id || ov._docId;
       if (pid) overrideMap.set(pid, ov);
     }
-    const kvStdOverrides = new Map((kvPlays || []).filter((x) => !x.isCoachCustom).map((x) => [x.id, x]));
+    const kvStdOverrides = new Map((kvPlays || []).filter((x) => x && !x.isCoachCustom && x.isStandard !== false).map((x) => [x.id, x]));
 
     const noteMap = new Map();
     for (const n of playNotes) {
@@ -1723,7 +1839,19 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
     }
 
     const accessibleTeamIds = new Set(teams.map((t) => t.id));
-    const customSource = Array.isArray(fsPlays) && fsPlays.length ? fsPlays : (kvPlays || []).filter((x) => x.isCoachCustom);
+    const visibleCollections = (Array.isArray(allCollections) ? allCollections : []).filter((c) => {
+      if (!c || !c.id) return false;
+      if (actor?.isAdmin) return true;
+      if (c.coachUid === uid) return true;
+      return Array.isArray(c.assignedTeamIds) && c.assignedTeamIds.some((tid) => accessibleTeamIds.has(tid));
+    });
+    const sharedPlayIdsFromCollections = new Set(
+      visibleCollections.flatMap((c) => (Array.isArray(c.playIds) ? c.playIds : []))
+    );
+
+    const customSource = Array.isArray(fsPlays) && fsPlays.length
+      ? fsPlays
+      : (kvPlays || []).filter((x) => x && (x.isCoachCustom || x.isStandard === false));
 
     const visibleCustomPlays = customSource
       .filter((p) => {
@@ -1731,9 +1859,11 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
         if (actor?.isAdmin) return true;
         const vis = p.visibility || "team";
         if (vis === "system") return true;
-        if (vis === "private") return p.coachUid === uid;
-        if (p.coachUid === uid) return true;
+        if (p.coachUid === uid || p.ownerUid === uid) return true;
+        if (vis === "private") return false;
         if (p.teamId && accessibleTeamIds.has(p.teamId)) return true;
+        if (Array.isArray(p.assignedTeamIds) && p.assignedTeamIds.some((tid) => accessibleTeamIds.has(tid))) return true;
+        if (sharedPlayIdsFromCollections.has(p.id)) return true;
         return false;
       })
       .map((p) => ({
@@ -1770,6 +1900,7 @@ export async function loadPlaybookForActor(env, fbCfg, kv, actor, explicitTeamId
     return {
       teamId: targetTeamId,
       plays: [...visibleCustomPlays, ...mergedStandard],
+      collections: visibleCollections,
       glossary: fsGlossary.length > 0 ? fsGlossary : kvGlossary,
       gamePlans: fsGamePlans.length > 0 ? fsGamePlans : kvGamePlans,
       strategies: fsStrategies.length > 0 ? fsStrategies : kvStrategies,
@@ -1964,6 +2095,7 @@ export async function attachSignedVoiceNotes(items = [], targetType, notesMap, s
 export {
   DEFAULT_ADMIN_UID,
   deleteCoachDraftFromFirestore,
+  deletePlaybookCollectionFromFirestore,
   deletePlaybookPlayFromFirestore,
   deleteTeamSubdocFromFirestore,
   fsDeleteDoc,
@@ -1973,9 +2105,11 @@ export {
   getSystemConfigFromFirestore,
   listCoachDraftsFromFirestore,
   listCustomDrillsFromFirestore,
+  listPlaybookCollectionsFromFirestore,
   saveAvatarToFirestore,
   saveCoachDraftToFirestore,
   saveCustomDrillToFirestore,
+  savePlaybookCollectionToFirestore,
   savePlaybookPlayToFirestore,
   saveSystemConfigToFirestore,
   saveTeamSubdocToFirestore,
