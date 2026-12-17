@@ -3263,6 +3263,11 @@ function normalizeCoachPlayForAI(raw = {}) {
           const ty = toId === "GOAL" ? 6.5 : toCap ? toCap.y : clampCoordY(a.toY, sy);
           points = [{ x: sx, y: sy }, { x: tx, y: ty }];
         }
+        const isShotAct = kind === "shot" || toId === "GOAL";
+        const isFullCourtNorm = String(src.courtMode || t2d?.courtMode || "") === "full";
+        const shotPlace = isShotAct
+          ? classifyShotPlacementForAI(points, isFullCourtNorm)
+          : null;
         return {
           id: String(a.id || `act-${idx + 1}`),
           beat,
@@ -3271,6 +3276,7 @@ function normalizeCoachPlayForAI(raw = {}) {
           actorId,
           toId,
           passType: a.passType ? String(a.passType) : kind === "shot" ? "shot" : kind === "pass" ? "dry" : null,
+          ...(shotPlace ? shotPlace : {}),
           points,
           note: a.note ? String(a.note) : undefined
         };
@@ -4593,9 +4599,16 @@ export async function convertSketchImageToPlay({
       initialBallHolder: firstBall,
       formation: outFormation
     });
+    const resolvedFallbackTitle = resolveTacticalPlayTitle(title, {
+      offense: baseOffense,
+      defense: baseDefense,
+      actions: shiftedActions,
+      formation: outFormation,
+      side: /5-on-6|5v6|def/i.test(outFormation) ? "defense" : "offense"
+    });
     return {
       aiMode: "stroke-geometry",
-      title: sanitizeCoachingText(title || `Timeout Play (${formation})`),
+      title: resolvedFallbackTitle,
       side: /5-on-6|5v6|def/i.test(formation) ? "defense" : "offense",
       category: /6-on-5|6v5|4-2|3-3/.test(formation) ? "6-on-5" : /counter/.test(formation.toLowerCase()) ? "transition" : "half-court",
       formation: outFormation,
@@ -4650,7 +4663,8 @@ export async function convertSketchImageToPlay({
     const sampleStep = Math.max(1, Math.floor((st.pts.length - 1) / 4));
     const sampled = st.pts.filter((_, i) => i === 0 || i === st.pts.length - 1 || i % sampleStep === 0).slice(0, 6);
     const tickNote = st.arrowheadTicks?.length ? `, arrowheadBarbs=${st.arrowheadTicks.length}` : "";
-    return `Seq ${st.seq} [${tStr}${pauseStr}${beatTag}, shape=${st.shapeHint}, color=${st.color}, likely=${describeStrokeIntent(st.color)}${tickNote}]: start (${startPt.x}, ${startPt.y})${st.computedStartCapId ? ` near ${st.computedStartCapId}` : ""} -> end (${endPt.x}, ${endPt.y})${st.computedEndGoal ? " AT GOAL" : st.computedEndCapId ? ` near ${st.computedEndCapId}` : ""}; waypoints=${JSON.stringify(sampled)}`;
+    const goalShotMeta = st.computedEndGoal ? classifyShotPlacementForAI([startPt, endPt], false) : null;
+    return `Seq ${st.seq} [${tStr}${pauseStr}${beatTag}, shape=${st.shapeHint}, color=${st.color}, likely=${describeStrokeIntent(st.color)}${tickNote}]: start (${startPt.x}, ${startPt.y})${st.computedStartCapId ? ` near ${st.computedStartCapId}` : ""} -> end (${endPt.x}, ${endPt.y})${st.computedEndGoal ? ` AT GOAL (aim=${goalShotMeta.shotPlacement}: ${goalShotMeta.shotPlacementLabel})` : st.computedEndCapId ? ` near ${st.computedEndCapId}` : ""}; waypoints=${JSON.stringify(sampled)}`;
   });
 
   const prompt = `
@@ -4669,6 +4683,7 @@ Color, pen-lift timing & stroke rules:
 - White/dark strokes = infer move, pass, or shot from nearest starting cap and ending target/goal.
 - Honor the chronological pen-lift BEAT grouping above: pauses >= 650ms or sequential chains advance to a NEW beat, while rapid strokes (< 650ms) from a different actor stay simultaneous in the SAME beat.
 - Preserve curved-motion paths with smooth intermediate waypoints (do not flatten curved drives/lobs into 2 points).
+- Preserve exact shot target corners inside the goal mouth (x=38.5..46 near-side/left post, x=50 center, x=54..61.5 far/right post — do NOT recenter all shots to x=50) and note whether the finish is near-side, cross-goal, or center goal in coachingNote.
 - Ignore absorbed arrowhead-tick strokes (they only mark arrow direction).
 - If a shape=ball marker is listed, set initialBallHolder to that nearby offensive cap.
 ${isBlankMode ? "- BLANK CANVAS MODE: Honor the hand-drawn O (circle-o/dot) offense markers and X (x-mark / crossing slash pair) defense markers extracted above as the exact starting caps; do NOT invent extra preset formation caps." : `- Keep existing cap IDs (O1..O${maxField}, X1..X${maxField}, GK) consistent between offense/defense and actions.`}
@@ -4682,7 +4697,7 @@ AUTOMATIC DEFENSIVE SHIFT & GOALIE TRACKING:
 
 Return STRICT JSON (no markdown fences):
 {
-  "title": "Concise tactical play name",
+  "title": "Concise 2-5 word tactical water polo play name (never generic like 'Play 1', 'Blank', or 'Timeout Play')",
   "side": "offense" | "defense",
   "category": "6-on-5" | "5-on-6" | "half-court" | "transition",
   "formation": "${formation}",
@@ -4777,7 +4792,13 @@ Return STRICT JSON (no markdown fences):
 
     return {
       aiMode: "live-gemini",
-      title: sanitizeCoachingText(parsed?.title || title) || "Timeout Play",
+      title: resolveTacticalPlayTitle(isGenericPlayTitle(parsed?.title) ? title : parsed?.title, {
+        offense: outOff,
+        defense: outDef,
+        actions: shiftedActions,
+        formation: outFormation,
+        side: parsed?.side === "defense" ? "defense" : "offense"
+      }),
       side: parsed?.side === "defense" ? "defense" : "offense",
       category: String(parsed?.category || "half-court"),
       formation: outFormation,
@@ -4822,6 +4843,7 @@ export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId,
       actorId: a.actorId,
       toId: a.toId || null,
       passType: a.passType || null,
+      ...(a.shotPlacement ? { shotPlacement: a.shotPlacement, shotPlacementLabel: a.shotPlacementLabel } : {}),
       from: a.points?.[0] || null,
       to: a.points?.[a.points.length - 1] || null
     }))
@@ -4976,7 +4998,7 @@ export async function explainPlayWithGemini({ apiKey, model, projectId, play, ta
   const fallbackSteps = stepNums.map((b, idx) => {
     const acts = norm.actions.filter(a => a.beat === b);
     const summary = acts.map(a => {
-      if (a.kind === "shot" || a.toId === "GOAL") return `${a.actorId} elevates and shoots at the goal`;
+      if (a.kind === "shot" || a.toId === "GOAL") return `${a.actorId} elevates and shoots ${a.shotPlacementLabel || "at the goal"}`;
       if (a.kind === "pass") return `${a.actorId} snaps a ${a.passType || "dry"} pass to ${a.toId || "open water"}`;
       return `${a.actorId} drives into inside water`;
     }).join("; ") || "Establish initial spacing and threaten the defense.";
@@ -5053,7 +5075,7 @@ Play:
 - Initial Ball Holder: ${norm.initialBallHolder}
 - Offense: ${JSON.stringify(norm.offense)}
 - Defense: ${JSON.stringify(norm.defense)}
-- Actions by step: ${JSON.stringify(norm.actions.map(a => ({ step: a.beat, kind: a.isOption ? "optionB" : a.kind, actorId: a.actorId, toId: a.toId, passType: a.passType, from: a.points?.[0], to: a.points?.[a.points.length - 1] })))}
+- Actions by step: ${JSON.stringify(norm.actions.map(a => ({ step: a.beat, kind: a.isOption ? "optionB" : a.kind, actorId: a.actorId, toId: a.toId, passType: a.passType, ...(a.shotPlacement ? { shotPlacement: a.shotPlacement, shotPlacementLabel: a.shotPlacementLabel } : {}), from: a.points?.[0], to: a.points?.[a.points.length - 1] })))}
 
 Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" — write "goal"):
 {
@@ -5125,6 +5147,193 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
   }
 }
 
+function isGenericPlayTitle(rawTitle) {
+  const s = String(rawTitle || "").trim();
+  if (!s) return true;
+  return /^(play\s+\d+(\s*·\s*.*)?|untitled(\s+play)?|timeout(\s+sketch)?\s+play|blank(\s+sketch)?)$/i.test(s);
+}
+
+function inferDeterministicPlayTitle({ offense = [], defense = [], actions = [], formation = "", side = "offense", courtMode = "" } = {}) {
+  const acts = Array.isArray(actions) ? actions : [];
+  const passes = acts.filter(a => a.kind === "pass");
+  const shots = acts.filter(a => a.kind === "shot" || a.toId === "GOAL");
+  const moves = acts.filter(a => a.kind === "move" && !String(a.actorId || "").match(/^(X|D|GK)/i));
+  const isFullCourt = courtMode === "full" || /counter|full|transition/i.test(formation) || [...offense, ...moves.flatMap(m => m.points || [])].some(p => Number(p?.y) > 70);
+
+  if (isFullCourt) {
+    return shots.length ? "Full-Court Counter Finish" : passes.length ? "Counter Attack Push" : "Transition Break";
+  }
+
+  const fmtClean = String(formation || "").trim();
+  const isBlankFmt = !fmtClean || /^blank$/i.test(fmtClean);
+  const sideLabel = side === "defense" ? "Defense" : "";
+
+  if (shots.length > 0) {
+    const shotPlace = classifyShotPlacementForAI(shots[0]?.points, isFullCourt);
+    if (passes.length >= 2) {
+      if (shotPlace.shotPlacement === "cross-cage") return isBlankFmt ? "Swing & Cross-Cage Finish" : `${fmtClean} Cross-Cage`;
+      if (shotPlace.shotPlacement === "near-side") return isBlankFmt ? "Swing & Near-Side Strike" : `${fmtClean} Near-Side`;
+      return isBlankFmt ? "Swing & Quick Finish" : `${fmtClean} Finish`;
+    }
+    if (shotPlace.shotPlacement === "near-side") return "Near-Side Strike";
+    if (shotPlace.shotPlacement === "cross-cage") return "Cross-Cage Finish";
+    if (shotPlace.shotPlacement === "center-cage") return "Center Goal Finish";
+    const shotPts = shots[0]?.points?.[0];
+    if (shotPts && (Number(shotPts.x) < 28 || Number(shotPts.x) > 72)) return "Wing Strike Finish";
+    return passes.length ? "Catch & Shoot Finish" : "Quick Strike Finish";
+  }
+  if (passes.length >= 2) {
+    const lastPass = passes[passes.length - 1];
+    const startX = Number(lastPass?.points?.[0]?.x ?? 50);
+    const endX = Number(lastPass?.points?.[lastPass.points.length - 1]?.x ?? 50);
+    const endY = Number(lastPass?.points?.[lastPass.points.length - 1]?.y ?? 30);
+    if (Math.abs(endX - startX) >= 34 && endY < 24) return "Skip to Weak Post";
+    return isBlankFmt ? "Ball Reversal & Read" : `${fmtClean} Swing`;
+  }
+  if (passes.length === 1 && moves.length >= 1) {
+    return "Drive & Feed Set";
+  }
+  if (moves.length >= 1) {
+    return "Drive & Clear Out";
+  }
+  if (!isBlankFmt) {
+    return `${fmtClean}${sideLabel ? ` ${sideLabel}` : " Set"}`;
+  }
+  if (offense.length > 0 && defense.length > 0) {
+    return `${offense.length}v${defense.length} Tactical Set`;
+  }
+  if (offense.length > 0) {
+    return `${offense.length}-Cap Attack`;
+  }
+  return "Custom Pool Play";
+}
+
+function classifyShotPlacementForAI(points, isFullCourt = false) {
+  const pts = Array.isArray(points) ? points : [];
+  const shooter = pts[0] || { x: 50, y: 34 };
+  const target = pts[pts.length - 1] || {
+    x: isFullCourt ? (shooter.x < 50 ? 4.5 : 95.5) : 50,
+    y: isFullCourt ? 34 : 6.5
+  };
+
+  if (isFullCourt || Number(target.x) < 16 || Number(target.x) > 84) {
+    const dyTarget = Number(target.y) - 34;
+    if (Math.abs(dyTarget) <= 2.5) {
+      return { shotPlacement: "center-cage", shotPlacementLabel: "center goal" };
+    }
+    const dyShooter = Number(shooter.y) - 34;
+    if (Math.abs(dyShooter) > 6) {
+      const sameSide = (dyShooter < 0 && dyTarget < 0) || (dyShooter > 0 && dyTarget > 0);
+      return sameSide
+        ? { shotPlacement: "near-side", shotPlacementLabel: "near-side post" }
+        : { shotPlacement: "cross-cage", shotPlacementLabel: "cross-cage far post" };
+    }
+    return dyTarget < 0
+      ? { shotPlacement: "left-corner", shotPlacementLabel: "upper post corner" }
+      : { shotPlacement: "right-corner", shotPlacementLabel: "lower post corner" };
+  }
+
+  const dxTarget = Number(target.x) - 50;
+  if (Math.abs(dxTarget) <= 3.0) {
+    return { shotPlacement: "center-cage", shotPlacementLabel: "center goal" };
+  }
+  const aimLeft = dxTarget < 0;
+  if (Number(shooter.x) < 44) {
+    return aimLeft
+      ? { shotPlacement: "near-side", shotPlacementLabel: "near-side left post" }
+      : { shotPlacement: "cross-cage", shotPlacementLabel: "cross-cage far right post" };
+  }
+  if (Number(shooter.x) > 56) {
+    return !aimLeft
+      ? { shotPlacement: "near-side", shotPlacementLabel: "near-side right post" }
+      : { shotPlacement: "cross-cage", shotPlacementLabel: "cross-cage far left post" };
+  }
+  return aimLeft
+    ? { shotPlacement: "left-corner", shotPlacementLabel: "left post" }
+    : { shotPlacement: "right-corner", shotPlacementLabel: "right post" };
+}
+
+function resolveTacticalPlayTitle(candidate, playSummary) {
+  const cleaned = sanitizeCoachingText(String(candidate || "").replace(/^["'`]+|["'`.,:;!?]+$/g, "").trim());
+  if (cleaned && !isGenericPlayTitle(cleaned)) {
+    return cleaned.slice(0, 44);
+  }
+  return inferDeterministicPlayTitle(playSummary);
+}
+
+/**
+ * Generates a concise 2-5 word tactical play name using Gemini (with fast deterministic fallback).
+ */
+export async function namePlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
+  const key = resolveGeminiApiKey(apiKey);
+  const targetModel = model || DEFAULT_GEMINI_MODEL;
+  const norm = normalizeCoachPlayForAI(play);
+  const fallbackTitle = inferDeterministicPlayTitle({
+    offense: norm.offense,
+    defense: norm.defense,
+    actions: norm.actions,
+    formation: norm.formation,
+    side: norm.side,
+    courtMode: play?.courtMode || ""
+  });
+
+  if (!key) {
+    return { aiMode: "heuristic-fallback", title: fallbackTitle };
+  }
+
+  const tacticalBlock = formatBlockPrefix(tacticalContext, play);
+  const actionSummary = norm.actions.map(a => ({
+    beat: a.beat,
+    kind: a.kind,
+    actorId: a.actorId,
+    toId: a.toId || null,
+    passType: a.passType || null,
+    ...(a.shotPlacement ? { shotPlacement: a.shotPlacement, shotPlacementLabel: a.shotPlacementLabel } : {}),
+    from: a.points?.[0] || null,
+    to: a.points?.[a.points.length - 1] || null
+  }));
+
+  const prompt = `
+${tacticalBlock}You are an Olympic & NCAA water polo coach naming a play on a tactical board.
+Write ONE crisp, authentic 2-5 word tactical play name describing this play's alignment and key action.
+Examples: "4-2 Weak Post Skip", "3-3 Strong Wing Drive", "Counter 3v2 Wing Finish", "6v5 Donut Inside Feed", "Press Trap & Drop".
+Never return generic names like "Play 1", "Blank", "Untitled", or "Timeout Play".
+
+Formation: ${norm.formation} (${norm.side}, ${norm.category})
+Offense caps: ${JSON.stringify(norm.offense.map(p => ({ id: p.id, num: p.num, x: Math.round(p.x), y: Math.round(p.y) })))}
+Defense caps: ${JSON.stringify(norm.defense.map(p => ({ id: p.id, num: p.num, x: Math.round(p.x), y: Math.round(p.y) })))}
+Actions: ${JSON.stringify(actionSummary)}
+
+Return STRICT JSON: {"title": "Concise 2-5 Word Play Name"}
+`.trim();
+
+  try {
+    const { data, provider } = await callGeminiGenerateContent({
+      apiKey: key,
+      model: targetModel,
+      tier: "FAST_TACTICAL",
+      projectId,
+      timeoutMs: 9000,
+      payload: {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.35, maxOutputTokens: 120 }
+      }
+    });
+    const parsed = safeParseJson(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+    const title = resolveTacticalPlayTitle(parsed?.title, {
+      offense: norm.offense,
+      defense: norm.defense,
+      actions: norm.actions,
+      formation: norm.formation,
+      side: norm.side,
+      courtMode: play?.courtMode || ""
+    });
+    return { aiMode: "live-gemini", provider, title };
+  } catch {
+    return { aiMode: "heuristic-fallback", title: fallbackTitle };
+  }
+}
+
 /**
  * Generates per-step Spotlight instructions ({ index, job, why }) for a single cap in a play.
  */
@@ -5158,8 +5367,8 @@ export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, p
 
       if (acting) {
         if (acting.kind === "shot" || acting.toId === "GOAL") {
-          job = `Elevate on strong eggbeater and shoot cleanly toward the open corner.`;
-          why = `The prior rotation has pulled the help defender and goalie off your shooting angle.`;
+          job = `Elevate on strong eggbeater and finish ${acting.shotPlacementLabel || "at the open corner"}.`;
+          why = `The prior rotation has pulled the help defender and goalie off your ${acting.shotPlacement === "near-side" ? "near-side post" : acting.shotPlacement === "cross-cage" ? "cross-goal far post" : "shooting"} angle.`;
         } else if (acting.kind === "pass") {
           job = `Deliver a crisp ${acting.passType || "dry"} pass to ${acting.toId || "your open outlet"}.`;
           why = `Moving the ball quickly beats the defensive slide before the lane closes.`;
@@ -5212,7 +5421,7 @@ Play:
 - Target Cap: ${resolvedId} (starts at x=${foundCap.x}, y=${foundCap.y})
 - Offense: ${JSON.stringify(norm.offense)}
 - Defense: ${JSON.stringify(norm.defense)}
-- Actions: ${JSON.stringify(norm.actions.map(a => ({ step: a.beat, kind: a.isOption ? "optionB" : a.kind, actorId: a.actorId, toId: a.toId, passType: a.passType })))}
+- Actions: ${JSON.stringify(norm.actions.map(a => ({ step: a.beat, kind: a.isOption ? "optionB" : a.kind, actorId: a.actorId, toId: a.toId, passType: a.passType, ...(a.shotPlacement ? { shotPlacement: a.shotPlacement, shotPlacementLabel: a.shotPlacementLabel } : {}) })))}
 - Total Steps: ${stepNums.length}
 
 Return STRICT JSON (no markdown fences, no emojis, never write "cage" — use "goal"):

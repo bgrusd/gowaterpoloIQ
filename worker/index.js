@@ -117,6 +117,7 @@ import {
   reviewWhiteboardPlayWithGemini,
   convertSketchImageToPlay,
   explainPlayWithGemini,
+  namePlayWithGemini,
   spotlightCapInPlayWithGemini,
   sliceCoachPlayToDrillsWithGemini,
   detectFramePlayersAndCourt,
@@ -3148,7 +3149,7 @@ export default {
           imageBase64: body.imageBase64 || "",
           strokes: Array.isArray(body.strokes) ? body.strokes : [],
           formation: String(body.formation || "6-on-5 (4-2)"),
-          title: String(body.title || "Timeout Sketch Play"),
+          title: typeof body.title === "string" ? body.title : "",
           players: Array.isArray(body.players) ? body.players : [],
           offense: Array.isArray(body.offense) ? body.offense : [],
           defense: Array.isArray(body.defense) ? body.defense : [],
@@ -3175,6 +3176,23 @@ export default {
         return jsonRes(explained);
       } catch (err) {
         return jsonRes({ error: err.message || "Could not generate step reasoning." }, 400);
+      }
+    }
+
+    if (p === "/api/coach/name-play" && request.method === "POST") {
+      const body = await readJson(request);
+      try {
+        const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
+        const named = await namePlayWithGemini({
+          apiKey: env.GEMINI_API_KEY || "",
+          projectId: fbCfg.projectId,
+          model: activeModel,
+          play: body,
+          tacticalContext
+        });
+        return jsonRes(named);
+      } catch (err) {
+        return jsonRes({ error: err.message || "Could not name play." }, 400);
       }
     }
 
