@@ -521,3 +521,134 @@ test("Coach <-> Player messaging supports broadcasts, selected groups, direct qu
   ).json();
   assert.ok(noahNotifs.notifications.length >= 2);
 });
+
+test("Beta testers auto-sync into team-beta-testers so every beta tester (including Web cookie + X-GWP-App-Key sessions) can chat 1-on-1, in groups, and broadcast", async () => {
+  invalidateCache();
+  const secret = "beta-chat-sync-secret";
+  const { appStore } = createMockKv({
+    teams: [],
+    "user:uid-brandon": {
+      uid: "uid-brandon",
+      email: "bgrusd@gmail.com",
+      name: "Brandon Grusd",
+      firstName: "Brandon",
+      lastName: "Grusd",
+      role: "admin",
+      capNum: "1"
+    },
+    "user:uid-auren": {
+      uid: "uid-auren",
+      email: "auren@grusd.com",
+      name: "Auren Grusd",
+      firstName: "Auren",
+      lastName: "Grusd",
+      role: "player",
+      capNum: "5"
+    },
+    "user:uid-asher": {
+      uid: "uid-asher",
+      email: "asher@grusd.com",
+      name: "Asher Grusd",
+      firstName: "Asher",
+      lastName: "Grusd",
+      role: "tester",
+      capNum: "7"
+    }
+  });
+  const r2 = createMockR2();
+  const env = {
+    APP_STORE: appStore,
+    FILM_MEDIA: r2.bucket,
+    APP_ACCESS_KEY: "compiled-web-app-key",
+    SESSION_SIGNING_SECRET: secret,
+    ADMIN_EMAILS: "bgrusd@gmail.com",
+    ALLOWED_BETA_EMAILS: "bgrusd@gmail.com,auren@grusd.com,jegrusd@gmail.com,asher@grusd.com"
+  };
+
+  const aurenSession = await signBearerToken({ email: "auren@grusd.com", uid: "uid-auren", role: "tester", secret });
+  const asherToken = await signBearerToken({ email: "asher@grusd.com", uid: "uid-asher", role: "tester", secret });
+
+  // 1) Web cookie MUST take priority over compiled X-GWP-App-Key fallback!
+  const authMeRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/auth/me", {
+      headers: {
+        "X-GWP-App-Key": "compiled-web-app-key",
+        Cookie: `gwp_session=${aurenSession}`
+      }
+    }),
+    env
+  );
+  assert.equal(authMeRes.status, 200);
+  const authMe = await authMeRes.json();
+  assert.equal(authMe.uid, "uid-auren");
+  assert.equal(authMe.email, "auren@grusd.com");
+
+  // 2) Inbox automatically includes team-beta-testers with all signed-in beta testers + pendingBetaEmails
+  const aurenInboxRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/inbox", {
+      headers: {
+        "X-GWP-App-Key": "compiled-web-app-key",
+        Cookie: `gwp_session=${aurenSession}`
+      }
+    }),
+    env
+  );
+  assert.equal(aurenInboxRes.status, 200);
+  const aurenInbox = await aurenInboxRes.json();
+  const betaTeam = aurenInbox.teams.find((t) => t.id === "team-beta-testers");
+  assert.ok(betaTeam, "team-beta-testers should be present for every beta tester");
+  assert.equal(betaTeam.isBetaTestTeam, true);
+  assert.ok(betaTeam.memberUids.includes("uid-brandon"));
+  assert.ok(betaTeam.memberUids.includes("uid-auren"));
+  assert.ok(betaTeam.memberUids.includes("uid-asher"));
+  assert.deepEqual(betaTeam.pendingBetaEmails, ["jegrusd@gmail.com"]);
+
+  // 3) Auren (non-coach tester via Web cookie) can DM Asher, create a Group, and post in the Beta Team Channel
+  const dmRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GWP-App-Key": "compiled-web-app-key",
+        Cookie: `gwp_session=${aurenSession}`
+      },
+      body: JSON.stringify({
+        teamId: "team-beta-testers",
+        kind: "direct",
+        targetPlayerUid: "uid-asher",
+        text: "Hey Asher, testing 1-on-1 chat!"
+      })
+    }),
+    env
+  );
+  assert.equal(dmRes.status, 201);
+  const dmData = await dmRes.json();
+  assert.deepEqual([...dmData.thread.participantUids].sort(), ["uid-asher", "uid-auren"]);
+
+  const channelRes = await workerApp.fetch(
+    new Request("https://iq.gowaterpolo.com/api/messages/threads", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${asherToken}`
+      },
+      body: JSON.stringify({
+        teamId: "team-beta-testers",
+        kind: "broadcast",
+        text: "Beta group test from Asher!"
+      })
+    }),
+    env
+  );
+  assert.equal(channelRes.status, 201);
+
+  const asherInbox = await (
+    await workerApp.fetch(
+      new Request("https://iq.gowaterpolo.com/api/messages/inbox", {
+        headers: { Authorization: `Bearer ${asherToken}` }
+      }),
+      env
+    )
+  ).json();
+  assert.equal(asherInbox.threads.length, 2);
+});

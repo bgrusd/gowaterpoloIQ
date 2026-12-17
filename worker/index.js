@@ -46,6 +46,7 @@ import {
   upsertFilmMetaOnAnalyze
 } from "../server/services/filmLibraryService.js";
 import {
+  BETA_TESTERS_TEAM_ID,
   DEFAULT_ADMIN_UID,
   appendMessageToThread,
   attachSignedVoiceNotes,
@@ -54,6 +55,7 @@ import {
   buildParticipantKey,
   canActorAccessTeamThread,
   createKvHelpers,
+  decorateTeamsForApi,
   deleteCoachDraftFromFirestore,
   deletePlaybookCollection,
   deletePlaybookPlay,
@@ -63,6 +65,7 @@ import {
   deleteUserNotification,
   deleteVoiceNoteRecord,
   emitNotificationsForUsers,
+  ensureBetaTestersTeamSynced,
   fsGetDoc,
   getAvatarFromFirestore,
   getCached,
@@ -1418,6 +1421,9 @@ export default {
           "",
           existing ? { mergeFields: ["email", "role", "updatedAt"] } : {}
         );
+        invalidateCache("betaTeam:");
+        invalidateCache("teams:all");
+        await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, { uid, email, role, isAdmin }, { force: true }).catch(() => null);
       }
       const now = Date.now();
       const token = await signSessionToken(
@@ -1761,17 +1767,16 @@ export default {
       }
     }
 
-    // Verify signed session cookie (if no native X-GWP-App-Key header)
+    // Always verify signed session cookie when present so Web users resolve to their own
+    // Firebase account even when Web assets include EXPO_PUBLIC_GWP_APP_KEY (App-Key fallback).
     let session = null;
-    if (!hasAppKey) {
-      const rawCookie = parseCookie(request, SESSION_COOKIE_NAME);
-      if (rawCookie && signingSecret) {
-        const verified = await verifySessionToken(rawCookie, signingSecret);
-        if (verified?.email) {
-          const allowlist = await getEffectiveAllowlist(env, fbCfg);
-          if (allowlist.has(verified.email.toLowerCase())) {
-            session = verified;
-          }
+    const rawCookie = parseCookie(request, SESSION_COOKIE_NAME);
+    if (rawCookie && signingSecret) {
+      const verified = await verifySessionToken(rawCookie, signingSecret);
+      if (verified?.email) {
+        const allowlist = await getEffectiveAllowlist(env, fbCfg);
+        if (allowlist.has(verified.email.toLowerCase())) {
+          session = verified;
         }
       }
     }
@@ -1947,7 +1952,9 @@ export default {
 
         await saveSystemConfigToFirestore("betaAllowlist", { extra, revoked }, fbCfg);
         invalidateCache("betaAllowlist");
+        invalidateCache("betaTeam:");
         const allowed = await getEffectiveAllowlist(env, fbCfg);
+        await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowed, seedTeams, actor, { force: true }).catch(() => null);
         return jsonRes({ ok: true, action, email, allowed: Array.from(allowed) });
       }
     }
@@ -2091,6 +2098,9 @@ export default {
           await kvPut(env, `user:${actor.uid}`, { ...curUser, ...coachUpdates, uid: actor.uid });
         }
         invalidateCache(`user:${actor.uid}`);
+        invalidateCache("betaTeam:");
+        const allowlist = await getEffectiveAllowlist(env, fbCfg);
+        await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, { ...actor, role: coachUpdates.role }, { force: true }).catch(() => null);
         return jsonRes({
           ok: true,
           role: "coach",
@@ -2155,6 +2165,9 @@ export default {
           await kvPut(env, `user:${actor.uid}`, { ...curUser, ...playerUpdates, uid: actor.uid });
         }
         invalidateCache(`user:${actor.uid}`);
+        invalidateCache("betaTeam:");
+        const allowlist = await getEffectiveAllowlist(env, fbCfg);
+        await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, { ...actor, role: playerUpdates.role }, { force: true }).catch(() => null);
         return jsonRes({
           ok: true,
           role: "player",
@@ -2166,9 +2179,13 @@ export default {
 
     // ---------- COACH TEAMS & ROSTERS ----------
     if (p === "/api/coach/teams" && request.method === "GET") {
-      await loadUserProfile(env, fbCfg, kv, actor, seedProfile);
+      const [, allowlist] = await Promise.all([
+        loadUserProfile(env, fbCfg, kv, actor, seedProfile),
+        getEffectiveAllowlist(env, fbCfg)
+      ]);
+      await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, actor).catch(() => null);
       const teams = await loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams);
-      return jsonRes({ teams });
+      return jsonRes({ teams: decorateTeamsForApi(teams, allowlist) });
     }
 
     if (p === "/api/coach/teams" && request.method === "POST") {
@@ -3619,6 +3636,8 @@ export default {
     }
 
     if (p === "/api/messages/inbox" && request.method === "GET") {
+      const allowlist = await getEffectiveAllowlist(env, fbCfg);
+      await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, actor).catch(() => null);
       const [teams, notifications] = await Promise.all([
         loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams),
         loadUserNotifications(env, fbCfg, kv, actor.uid)
@@ -3630,12 +3649,14 @@ export default {
         threads,
         unreadThreads,
         unreadNotifications,
-        teams
+        teams: decorateTeamsForApi(teams, allowlist)
       });
     }
 
     if (p === "/api/messages/threads" && request.method === "POST") {
       const body = await readJson(request);
+      const allowlist = await getEffectiveAllowlist(env, fbCfg);
+      await ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlist, seedTeams, actor).catch(() => null);
       const [userProf, allTeams] = await Promise.all([
         loadUserProfile(env, fbCfg, kv, actor, seedProfile),
         loadAllTeams(env, fbCfg, kv, seedTeams)
@@ -3647,6 +3668,7 @@ export default {
         return jsonRes({ error: "Join or create a team squad first before messaging." }, 404);
       }
 
+      const isBetaTeam = team.id === BETA_TESTERS_TEAM_ID || Boolean(team.isBetaTestTeam);
       const actorIsCoach = actor.isAdmin || isActorTeamCoach(team, actor);
       const rawKind = String(body.kind || body.audience || "").trim().toLowerCase();
       const kind =
@@ -3656,7 +3678,7 @@ export default {
             ? "group"
             : "direct";
 
-      if (kind === "broadcast" && !actorIsCoach) {
+      if (kind === "broadcast" && !actorIsCoach && !isBetaTeam) {
         return jsonRes({ error: "Only coaches can post a whole-roster team broadcast." }, 403);
       }
 
@@ -3690,7 +3712,7 @@ export default {
       let threadTitle = explicitTitle;
 
       if (kind === "broadcast") {
-        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...rosterPlayerUids]));
+        participantUids = Array.from(new Set([actor.uid, ...allCoachUids, ...rosterPlayerUids, ...allowedTeamUids]));
         recipientLabels = [`Entire Roster (${team.name})`];
         if (!threadTitle) threadTitle = `${team.name} · Team Channel`;
       } else if (kind === "group") {
@@ -3701,7 +3723,7 @@ export default {
         if (otherReqUids.length === 0) {
           return jsonRes({ error: "Select at least one teammate or coach." }, 400);
         }
-        const includeCoaches = actorIsCoach || body.includeCoach === true;
+        const includeCoaches = isBetaTeam ? body.includeCoach === true : (actorIsCoach || body.includeCoach === true);
         participantUids = Array.from(
           new Set([
             actor.uid,
@@ -3723,7 +3745,7 @@ export default {
               : `${recipientLabels[0]}, ${recipientLabels[1]} +${recipientLabels.length - 2}`;
         }
       } else {
-        // direct (1-on-1 Coach <-> Player, Player <-> Coach, or Player <-> Teammate)
+        // direct (1-on-1 Coach <-> Player, Player <-> Coach, or Beta Tester <-> Beta Tester)
         const rawTargetUid = String(body.targetPlayerUid || body.targetUid || body.recipientUids?.[0] || "").trim();
         const targetUid = rawTargetUid || (!actorIsCoach ? coachUid : "");
         if (!targetUid || targetUid === actor.uid) {
@@ -3732,7 +3754,7 @@ export default {
         if (!actor.isAdmin && !allowedTeamUids.has(targetUid)) {
           return jsonRes({ error: "Recipient must belong to this team squad." }, 403);
         }
-        const involvesCoach = actorIsCoach || allCoachUids.includes(targetUid);
+        const involvesCoach = !isBetaTeam && (actorIsCoach || allCoachUids.includes(targetUid));
         participantUids = Array.from(
           new Set([actor.uid, ...(involvesCoach ? allCoachUids : []), targetUid])
         );

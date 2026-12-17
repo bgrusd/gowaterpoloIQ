@@ -411,6 +411,11 @@ export async function getUserFromFirestore(uid, cfgOverride = {}, idToken = "") 
   return fsGetDoc("users", safeDocId(uid), cfgOverride, idToken);
 }
 
+export async function listUsersFromFirestore(cfgOverride = {}, idToken = "") {
+  const rows = await fsListDocs("users", { pageSize: 250 }, cfgOverride, idToken);
+  return Array.isArray(rows) ? rows : [];
+}
+
 export async function upsertUserInFirestore(uid, userData = {}, cfgOverride = {}, idToken = "", opts = {}) {
   if (!uid) return { synced: false };
   const docId = safeDocId(uid);

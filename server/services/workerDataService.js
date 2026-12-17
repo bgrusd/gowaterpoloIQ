@@ -48,6 +48,7 @@ import {
   listTeamSubdocsFromFirestore,
   listTeamThreadsFromFirestore,
   listTeamsFromFirestore,
+  listUsersFromFirestore,
   listUserAttemptsFromFirestore,
   listUserNotificationsFromFirestore,
   listUserPlayNotesFromFirestore,
@@ -72,6 +73,7 @@ import {
 } from "./firebaseService.js";
 
 const DEFAULT_ADMIN_UID = "admin-owner";
+export const BETA_TESTERS_TEAM_ID = "team-beta-testers";
 const ISOLATE_CACHE = new Map();
 const GLOBAL_LB_TTL_MS = 60_000;
 const MAX_GLOBAL_LB_ENTRIES = 200;
@@ -698,8 +700,183 @@ export async function loadAllTeams(env, fbCfg, kv, seedTeams) {
       return fsTeams.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
     }
     const kvTeams = await kv.kvGet(env, "teams", seedTeams);
-    return Array.isArray(kvTeams) ? kvTeams : [];
+    return Array.isArray(kvTeams)
+      ? [...kvTeams].sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      : [];
   });
+}
+
+function buildBetaTesterRosterPlayer(u = {}, idx = 0) {
+  const uid = String(u.uid || u._docId || "").trim();
+  const email = String(u.email || "").trim().toLowerCase();
+  const isDeviceHost = uid === DEFAULT_ADMIN_UID && (!email || email === "app-device");
+  const emailHandle = email && email.includes("@") ? email.split("@")[0] : "";
+  const fallbackName = isDeviceHost ? "Host Device" : (emailHandle || "Beta Tester");
+  const { firstName, lastName, name } = normalizeSplitNameFields({}, u, fallbackName);
+  const capNum = String(u.capNum || u.cap || idx + 1).trim();
+  const position = isDeviceHost
+    ? (u.position || "Host Device")
+    : String(u.position || (u.role === "coach" || u.role === "admin" ? "Coach / Tester" : "Beta Tester")).trim();
+  return {
+    id: `beta-${uid.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+    uid,
+    ...(email ? { email } : {}),
+    name,
+    firstName,
+    lastName,
+    cap: capNum,
+    capNum,
+    position,
+    handedness: u.handedness === "left" ? "left" : "right",
+    ...(u.avatarUrl ? { avatarUrl: String(u.avatarUrl) } : {}),
+    iqRating: Number.isFinite(Number(u.iqRating)) ? Number(u.iqRating) : 1240,
+    accuracy: Number.isFinite(Number(u.accuracy)) ? Number(u.accuracy) : 80,
+    avgRtMs: Number.isFinite(Number(u.avgRtMs)) ? Number(u.avgRtMs) : 1650,
+    totalAttempts: Number.isFinite(Number(u.totalAttempts)) ? Number(u.totalAttempts) : 0
+  };
+}
+
+export function decorateTeamsForApi(teams = [], allowlistSet = null) {
+  const list = Array.isArray(teams) ? teams : [];
+  const allowed = allowlistSet instanceof Set ? allowlistSet : new Set();
+  return list.map((t) => {
+    if (!t || t.id !== BETA_TESTERS_TEAM_ID) return t;
+    const joinedEmails = new Set(
+      (Array.isArray(t.players) ? t.players : [])
+        .map((p) => String(p?.email || "").trim().toLowerCase())
+        .filter((e) => e && e !== "app-device")
+    );
+    const pendingBetaEmails = Array.from(allowed).filter((e) => !joinedEmails.has(e)).sort();
+    return {
+      ...t,
+      isBetaTestTeam: true,
+      pendingBetaEmails
+    };
+  });
+}
+
+/**
+ * Ensures the shared Beta Testers Open Chat squad exists and contains every
+ * active allowlisted account (+ the host device fallback if present) so any
+ * beta tester can discover and message every other tester immediately.
+ */
+export async function ensureBetaTestersTeamSynced(env, fbCfg, kv, allowlistSet, seedTeams, extraActor = null, opts = {}) {
+  const allowed = allowlistSet instanceof Set
+    ? new Set(Array.from(allowlistSet).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean))
+    : new Set();
+  if (allowed.size === 0) return null;
+
+  const actorUid = String(extraActor?.uid || "").trim();
+  const teamsBefore = await loadAllTeams(env, fbCfg, kv, seedTeams);
+  const existingBeta = teamsBefore.find((t) => t && t.id === BETA_TESTERS_TEAM_ID);
+  const actorMissing = Boolean(
+    actorUid &&
+    (allowed.has(String(extraActor?.email || "").trim().toLowerCase()) || extraActor?.isAdmin) &&
+    (!existingBeta || !Array.isArray(existingBeta.memberUids) || !existingBeta.memberUids.includes(actorUid))
+  );
+
+  if (!opts.force && !actorMissing && existingBeta) {
+    const cachedEntry = ISOLATE_CACHE.get("betaTeam:synced");
+    if (cachedEntry && cachedEntry.expiresAt > Date.now() && cachedEntry.value?.team) {
+      return cachedEntry.value.team;
+    }
+  }
+
+  const userByUid = new Map();
+  const fsUsers = await listUsersFromFirestore(fbCfg);
+  for (const u of Array.isArray(fsUsers) ? fsUsers : []) {
+    const uid = String(u?.uid || u?._docId || "").trim();
+    if (!uid) continue;
+    userByUid.set(uid, { ...u, uid });
+  }
+
+  if (env?.APP_STORE && typeof env.APP_STORE.list === "function" && kv?.kvGetOptional) {
+    try {
+      const listed = await env.APP_STORE.list({ prefix: "user:" });
+      const keys = Array.isArray(listed?.keys) ? listed.keys : [];
+      const kvUsers = await Promise.all(keys.slice(0, 100).map((k) => kv.kvGetOptional(env, k.name)));
+      for (const u of kvUsers) {
+        const uid = String(u?.uid || "").trim();
+        if (!uid) continue;
+        const prev = userByUid.get(uid) || {};
+        userByUid.set(uid, { ...u, ...prev, uid, email: prev.email || u.email });
+      }
+    } catch {
+      // Ignore KV list failures
+    }
+  }
+
+  if (actorUid) {
+    const prev = userByUid.get(actorUid) || {};
+    const mergedEmail = String(extraActor?.email || prev.email || "").trim().toLowerCase();
+    userByUid.set(actorUid, {
+      ...prev,
+      uid: actorUid,
+      ...(mergedEmail ? { email: mergedEmail } : {}),
+      role: prev.role || extraActor?.role || "tester",
+      name: prev.name || (mergedEmail && mergedEmail.includes("@") ? mergedEmail.split("@")[0] : "Beta Tester")
+    });
+  }
+
+  // Keep every account whose email is in the beta allowlist, plus the native host device fallback
+  const eligibleUsers = [];
+  for (const u of userByUid.values()) {
+    const email = String(u.email || "").trim().toLowerCase();
+    if ((email && allowed.has(email)) || u.uid === DEFAULT_ADMIN_UID) {
+      eligibleUsers.push(u);
+    }
+  }
+  if (eligibleUsers.length === 0) return existingBeta || null;
+
+  eligibleUsers.sort((a, b) => {
+    const aIsCoach = a.role === "admin" || a.role === "coach" ? 0 : 1;
+    const bIsCoach = b.role === "admin" || b.role === "coach" ? 0 : 1;
+    if (aIsCoach !== bIsCoach) return aIsCoach - bIsCoach;
+    return String(a.email || a.name || a.uid).localeCompare(String(b.email || b.name || b.uid));
+  });
+
+  const primaryHost =
+    eligibleUsers.find((u) => u.role === "admin" && u.uid !== DEFAULT_ADMIN_UID) ||
+    eligibleUsers.find((u) => u.uid === DEFAULT_ADMIN_UID) ||
+    eligibleUsers[0];
+  const players = eligibleUsers.map((u, i) => buildBetaTesterRosterPlayer(u, i));
+  const memberUids = Array.from(new Set([primaryHost.uid, ...players.map((p) => p.uid)]));
+  const nextTeam = {
+    id: BETA_TESTERS_TEAM_ID,
+    name: "Beta Testers",
+    club: "goWaterPolo Beta",
+    ageGroup: "Open",
+    division: "Co-Ed",
+    level: "Beta Testers Open Chat",
+    playersPerSide: 7,
+    joinCode: "BETA-IQ",
+    coachUid: primaryHost.uid,
+    coachName: buildBetaTesterRosterPlayer(primaryHost, 0).name || "Coach Brandon",
+    assistantCoachUids: [],
+    memberUids,
+    players,
+    createdAt: Number(existingBeta?.createdAt || 1),
+    updatedAt: Date.now()
+  };
+
+  const signature = (t) =>
+    t
+      ? JSON.stringify({
+          coachUid: t.coachUid,
+          memberUids: [...(t.memberUids || [])].sort(),
+          players: (t.players || []).map((p) => [p.uid, p.email || "", p.name, p.capNum || ""]).sort()
+        })
+      : "";
+
+  if (!existingBeta || signature(existingBeta) !== signature(nextTeam)) {
+    const updatedTeams = [
+      ...teamsBefore.filter((t) => t && t.id !== BETA_TESTERS_TEAM_ID),
+      nextTeam
+    ];
+    await persistTeamUpdate(env, fbCfg, kv, nextTeam, updatedTeams);
+  }
+  ISOLATE_CACHE.set("betaTeam:synced", { value: { team: nextTeam }, expiresAt: Date.now() + 30_000 });
+  return nextTeam;
 }
 
 export async function loadAccessibleTeams(env, fbCfg, kv, actor, seedTeams) {
@@ -1040,6 +1217,7 @@ export async function saveUserProfile(env, fbCfg, kv, actor, body = {}, seedTeam
     await kv.kvPut(env, `user:${uid}`, { ...cur, ...next, uid });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("betaTeam:");
 
   // Sync summary fields onto any team roster entry linked to this uid or previous name
   const teams = await loadAllTeams(env, fbCfg, kv, seedTeams);
@@ -1285,6 +1463,7 @@ export async function recordUserAttempt(env, fbCfg, kv, actor, body = {}, seedTe
     await kv.kvPut(env, `user:${uid}`, { ...cur, ...userUpdates, uid, updatedAt: now });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("betaTeam:");
 
   // Sync aggregate stats onto the user's team roster card if linked
   let teams = [];
@@ -1421,6 +1600,7 @@ export async function resetUserProgress(env, fbCfg, kv, actor, seedTeams = () =>
     await kv.kvPut(env, `user:${uid}`, { ...(existing || {}), uid, ...resetFields, updatedAt: Date.now() });
   }
   invalidateCache(`user:${uid}`);
+  invalidateCache("betaTeam:");
   await syncUserToGlobalLeaderboard(env, fbCfg, kv, { ...cur, ...resetFields }, [], { remove: true });
   return { ok: true };
 }
