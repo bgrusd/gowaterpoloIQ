@@ -727,29 +727,100 @@ export async function saveVideoAnalysisToFirestore(entry, idToken = "", cfgOverr
   );
 }
 
+function hydrateTimelineDocFromFirestore(doc, fallbackVideoId = "") {
+  const videoId = String(doc?.videoId || fallbackVideoId || "").trim();
+  const keyframes =
+    typeof doc?.keyframesJson === "string" ? JSON.parse(doc.keyframesJson) : doc?.keyframes;
+  let extractionMeta;
+  if (typeof doc?.extractionMetaJson === "string" && doc.extractionMetaJson.trim()) {
+    try {
+      const parsed = JSON.parse(doc.extractionMetaJson);
+      if (parsed && typeof parsed === "object") extractionMeta = parsed;
+    } catch {
+      extractionMeta = undefined;
+    }
+  } else if (doc?.extractionMeta && typeof doc.extractionMeta === "object") {
+    extractionMeta = doc.extractionMeta;
+  }
+  const safeKfs = Array.isArray(keyframes) ? keyframes : [];
+  const hdCount = safeKfs.filter((k) => k?.hdVerified).length;
+  const hdUpgradedCount = Number.isFinite(Number(doc?.hdUpgradedCount))
+    ? Number(doc.hdUpgradedCount)
+    : hdCount;
+  const durationSec =
+    doc?.durationSec !== undefined &&
+    doc?.durationSec !== null &&
+    Number.isFinite(Number(doc.durationSec))
+      ? Number(doc.durationSec)
+      : null;
+
+  return {
+    videoId,
+    youtubeUrl: doc?.youtubeUrl || `https://www.youtube.com/watch?v=${videoId}`,
+    sourceType: String(doc?.sourceType || "youtube"),
+    title: doc?.title || "",
+    publishedAt: String(doc?.publishedAt || ""),
+    durationSec,
+    depth: String(doc?.depth || "full"),
+    aiMode: doc?.aiMode || "live-gemini",
+    ...(doc?.aiProvider ? { aiProvider: String(doc.aiProvider) } : {}),
+    modelUsed: doc?.modelUsed || "gemini-3.8-flash",
+    ...(doc?.thumbnail ? { thumbnail: String(doc.thumbnail) } : {}),
+    ...(extractionMeta ? { extractionMeta } : {}),
+    analyzedAt: Number(doc?.analyzedAt || Date.now()),
+    hdUpgradedCount,
+    keyframes: safeKfs
+  };
+}
+
 export async function fetchTacticalTimelineFromFirestore(videoId, idToken = "", cfgOverride = {}) {
   const cfg = getFirebaseConfig(cfgOverride);
   if (!cfg.enabled || !videoId) return { found: false };
   const doc = await fsGetDoc("tacticalTimelines", safeDocId(videoId), cfg, idToken);
   if (!doc) return { found: false };
   try {
-    const keyframes = typeof doc.keyframesJson === "string" ? JSON.parse(doc.keyframesJson) : doc.keyframes;
-    if (!Array.isArray(keyframes) || !keyframes.length) return { found: false };
+    const timeline = hydrateTimelineDocFromFirestore(doc, videoId);
+    if (!Array.isArray(timeline.keyframes) || !timeline.keyframes.length) return { found: false };
     return {
       found: true,
-      timeline: {
-        videoId: doc.videoId || videoId,
-        youtubeUrl: doc.youtubeUrl || `https://www.youtube.com/watch?v=${videoId}`,
-        title: doc.title || "",
-        aiMode: doc.aiMode || "live-gemini",
-        modelUsed: doc.modelUsed || "gemini-3.8-flash",
-        analyzedAt: Number(doc.analyzedAt || Date.now()),
-        keyframes
-      }
+      timeline
     };
   } catch (err) {
     return { found: false, error: err.message };
   }
+}
+
+export function buildFirestoreTimelineFields(timeline) {
+  const kfs = Array.isArray(timeline?.keyframes) ? timeline.keyframes : [];
+  const hdUpgradedCount = Number.isFinite(Number(timeline?.hdUpgradedCount))
+    ? Number(timeline.hdUpgradedCount)
+    : kfs.filter((k) => k?.hdVerified).length;
+  const durationSec =
+    timeline?.durationSec !== undefined &&
+    timeline?.durationSec !== null &&
+    Number.isFinite(Number(timeline.durationSec))
+      ? Number(timeline.durationSec)
+      : null;
+
+  return {
+    videoId: String(timeline.videoId),
+    youtubeUrl: String(timeline.youtubeUrl || `https://www.youtube.com/watch?v=${timeline.videoId}`),
+    sourceType: String(timeline.sourceType || "youtube"),
+    title: String(timeline.title || ""),
+    publishedAt: String(timeline.publishedAt || ""),
+    durationSec,
+    depth: String(timeline.depth || "full"),
+    aiMode: String(timeline.aiMode || "live-gemini"),
+    aiProvider: String(timeline.aiProvider || ""),
+    modelUsed: String(timeline.modelUsed || "gemini-3.8-flash"),
+    thumbnail: String(timeline.thumbnail || ""),
+    extractionMetaJson: timeline.extractionMeta ? JSON.stringify(timeline.extractionMeta) : "",
+    keyframeCount: Number(kfs.length),
+    hdUpgradedCount,
+    analyzedAt: Number(timeline.analyzedAt || Date.now()),
+    keyframesJson: JSON.stringify(kfs),
+    updatedAt: { __fsTimestamp: new Date().toISOString() }
+  };
 }
 
 export async function saveTacticalTimelineToFirestore(timeline, idToken = "", cfgOverride = {}) {
@@ -758,17 +829,7 @@ export async function saveTacticalTimelineToFirestore(timeline, idToken = "", cf
   return fsSetDoc(
     "tacticalTimelines",
     safeDocId(timeline.videoId),
-    {
-      videoId: String(timeline.videoId),
-      youtubeUrl: String(timeline.youtubeUrl || `https://www.youtube.com/watch?v=${timeline.videoId}`),
-      title: String(timeline.title || ""),
-      aiMode: String(timeline.aiMode || "live-gemini"),
-      modelUsed: String(timeline.modelUsed || "gemini-3.8-flash"),
-      keyframeCount: Number((timeline.keyframes || []).length),
-      analyzedAt: Number(timeline.analyzedAt || Date.now()),
-      keyframesJson: JSON.stringify(timeline.keyframes || []),
-      updatedAt: { __fsTimestamp: new Date().toISOString() }
-    },
+    buildFirestoreTimelineFields(timeline),
     cfg,
     idToken
   );
@@ -781,21 +842,20 @@ export async function listTacticalTimelinesFromFirestore(cfgOverride = {}, idTok
   for (const doc of rows) {
     const vid = doc.videoId || doc._docId;
     if (!vid) continue;
-    let keyframes = [];
     try {
-      keyframes = typeof doc.keyframesJson === "string" ? JSON.parse(doc.keyframesJson) : [];
+      map[vid] = hydrateTimelineDocFromFirestore(doc, vid);
     } catch {
-      keyframes = [];
+      map[vid] = {
+        videoId: vid,
+        youtubeUrl: doc.youtubeUrl || `https://www.youtube.com/watch?v=${vid}`,
+        title: doc.title || "",
+        aiMode: doc.aiMode || "live-gemini",
+        modelUsed: doc.modelUsed || "gemini-3.8-flash",
+        analyzedAt: Number(doc.analyzedAt || Date.now()),
+        hdUpgradedCount: 0,
+        keyframes: []
+      };
     }
-    map[vid] = {
-      videoId: vid,
-      youtubeUrl: doc.youtubeUrl || `https://www.youtube.com/watch?v=${vid}`,
-      title: doc.title || "",
-      aiMode: doc.aiMode || "live-gemini",
-      modelUsed: doc.modelUsed || "gemini-3.8-flash",
-      analyzedAt: Number(doc.analyzedAt || Date.now()),
-      keyframes: Array.isArray(keyframes) ? keyframes : []
-    };
   }
   return map;
 }

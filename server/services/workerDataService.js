@@ -19,6 +19,7 @@ import {
 } from "../playbooks/playbookExtras.js";
 import { filterFilmTraceForActor, getFilmTraceEntry } from "./filmLibraryService.js";
 import {
+  buildFirestoreTimelineFields,
   clearUserAttemptsInFirestore,
   deleteCoachDraftFromFirestore,
   deletePlaybookCollectionFromFirestore,
@@ -1874,34 +1875,57 @@ export async function getLeaderboardData(env, fbCfg, kv, actor, opts = {}, seedT
 // Per-Video Timeline & AI Trace (Per-Video KV Cache + Firestore)
 // =====================================================================
 
+const FILM_ISOLATE_TTL_MS = 120_000;
+
 export async function loadTimelineByVideo(env, fbCfg, kv, videoId) {
   const cleanId = String(videoId || "").trim();
   if (!cleanId) return null;
-  const perVideo = await kv.kvGetOptional(env, `timeline:${cleanId}`);
-  if (perVideo && Array.isArray(perVideo.keyframes) && perVideo.keyframes.length > 0) {
-    return perVideo;
-  }
-  const fsHit = await fetchTacticalTimelineFromFirestore(cleanId, "", fbCfg);
-  if (fsHit.found && fsHit.timeline) {
-    await kv.kvPut(env, `timeline:${cleanId}`, fsHit.timeline);
-    return fsHit.timeline;
-  }
-  const legacyAll = await kv.kvGetOptional(env, "tacticalTimelines");
-  if (legacyAll?.[cleanId]) {
-    await kv.kvPut(env, `timeline:${cleanId}`, legacyAll[cleanId]);
-    return legacyAll[cleanId];
-  }
-  return perVideo || null;
+  return getCached(`film:timeline:${cleanId}`, FILM_ISOLATE_TTL_MS, async () => {
+    if (isFirestoreLive(fbCfg)) {
+      const fsHit = await fetchTacticalTimelineFromFirestore(cleanId, "", fbCfg);
+      if (fsHit.found && fsHit.timeline) {
+        return fsHit.timeline;
+      }
+      // One-time fallback from legacy KV to Firestore without writing back to KV
+      const perVideo = await kv.kvGetOptional(env, `timeline:${cleanId}`);
+      if (perVideo && Array.isArray(perVideo.keyframes) && perVideo.keyframes.length > 0) {
+        await saveTacticalTimelineToFirestore({ ...perVideo, videoId: cleanId }, "", fbCfg).catch(
+          () => null
+        );
+        return { ...perVideo, videoId: cleanId };
+      }
+      const legacyAll = await kv.kvGetOptional(env, "tacticalTimelines");
+      if (legacyAll?.[cleanId]) {
+        const migrated = { ...legacyAll[cleanId], videoId: cleanId };
+        await saveTacticalTimelineToFirestore(migrated, "", fbCfg).catch(() => null);
+        return migrated;
+      }
+      return null;
+    }
+
+    const perVideo = await kv.kvGetOptional(env, `timeline:${cleanId}`);
+    if (perVideo && Array.isArray(perVideo.keyframes) && perVideo.keyframes.length > 0) {
+      return perVideo;
+    }
+    const legacyAll = await kv.kvGetOptional(env, "tacticalTimelines");
+    if (legacyAll?.[cleanId]) {
+      return legacyAll[cleanId];
+    }
+    return perVideo || null;
+  });
 }
 
 export async function saveTimelineByVideo(env, fbCfg, kv, timeline) {
   const vid = String(timeline?.videoId || "").trim();
   if (!vid) return;
+  const entry = { ...timeline, videoId: vid };
   invalidateCache("film:timelines");
-  await Promise.all([
-    kv.kvPut(env, `timeline:${vid}`, timeline),
-    saveTacticalTimelineToFirestore(timeline, "", fbCfg)
-  ]);
+  invalidateCache(`film:timeline:${vid}`);
+  if (isFirestoreLive(fbCfg)) {
+    await saveTacticalTimelineToFirestore(entry, "", fbCfg);
+    return;
+  }
+  await kv.kvPut(env, `timeline:${vid}`, entry);
 }
 
 export async function loadAllTimelinesMap(env, fbCfg, kv) {
@@ -1931,28 +1955,50 @@ export async function saveFilmCatalogEntry(env, fbCfg, kv, meta) {
 export async function loadTraceByVideo(env, fbCfg, kv, videoId) {
   const cleanId = String(videoId || "").trim();
   if (!cleanId) return null;
-  const perVideo = await kv.kvGetOptional(env, `filmTrace:${cleanId}`);
-  if (perVideo && typeof perVideo === "object") {
-    return perVideo;
-  }
-  const fsEntry = await fetchFilmTraceFromFirestore(cleanId, "", fbCfg);
-  if (fsEntry) {
-    await kv.kvPut(env, `filmTrace:${cleanId}`, fsEntry);
-    return fsEntry;
-  }
-  const legacyStore = await kv.kvGetOptional(env, "filmTraceStore");
-  if (legacyStore?.[cleanId]) {
-    await kv.kvPut(env, `filmTrace:${cleanId}`, legacyStore[cleanId]);
-    return legacyStore[cleanId];
-  }
-  return null;
+  return getCached(`film:trace:${cleanId}`, FILM_ISOLATE_TTL_MS, async () => {
+    if (isFirestoreLive(fbCfg)) {
+      const fsEntry = await fetchFilmTraceFromFirestore(cleanId, "", fbCfg);
+      if (fsEntry && typeof fsEntry === "object") {
+        return fsEntry;
+      }
+      // One-time fallback from legacy KV to Firestore without writing back to KV
+      const perVideo = await kv.kvGetOptional(env, `filmTrace:${cleanId}`);
+      if (perVideo && typeof perVideo === "object") {
+        const entry = { ...perVideo, videoId: cleanId };
+        await saveFilmTraceToFirestore(entry, "", fbCfg).catch(() => null);
+        return entry;
+      }
+      const legacyStore = await kv.kvGetOptional(env, "filmTraceStore");
+      if (legacyStore?.[cleanId] && typeof legacyStore[cleanId] === "object") {
+        const entry = { ...legacyStore[cleanId], videoId: cleanId };
+        await saveFilmTraceToFirestore(entry, "", fbCfg).catch(() => null);
+        return entry;
+      }
+      return null;
+    }
+
+    const perVideo = await kv.kvGetOptional(env, `filmTrace:${cleanId}`);
+    if (perVideo && typeof perVideo === "object") {
+      return perVideo;
+    }
+    const legacyStore = await kv.kvGetOptional(env, "filmTraceStore");
+    if (legacyStore?.[cleanId]) {
+      return legacyStore[cleanId];
+    }
+    return null;
+  });
 }
 
 export async function saveTraceByVideo(env, fbCfg, kv, entry) {
   const cleanId = String(entry?.videoId || "").trim();
   if (!cleanId) return;
-  await kv.kvPut(env, `filmTrace:${cleanId}`, entry);
-  await saveFilmTraceToFirestore(entry, "", fbCfg);
+  const record = { ...entry, videoId: cleanId };
+  invalidateCache(`film:trace:${cleanId}`);
+  if (isFirestoreLive(fbCfg)) {
+    await saveFilmTraceToFirestore(record, "", fbCfg);
+    return;
+  }
+  await kv.kvPut(env, `filmTrace:${cleanId}`, record);
 }
 
 export function buildActorTraceResponse(entry, actor, videoId) {
@@ -2705,22 +2751,18 @@ export async function migrateKvToFirestore(env, fbCfg, kv, actor, seedTeams, see
     });
   }
 
-  // 6. Tactical Timelines, Film Catalog & AI Trace Store (+ per-video KV keys)
-  for (const [videoId, tl] of Object.entries(kvTimelines || {})) {
-    if (!tl || !videoId) continue;
+  // 6. Tactical Timelines, Film Catalog & AI Trace Store (prefer per-video KV keys over monolithic fallback; do not write back to KV)
+  const timelineIds = new Set([
+    ...Object.keys(kvTimelines || {}),
+    ...Object.keys(kvFilmMeta || {})
+  ]);
+  for (const videoId of timelineIds) {
+    if (!videoId) continue;
+    const perVideo = await kv.kvGetOptional(env, `timeline:${videoId}`);
+    const tl = perVideo || kvTimelines?.[videoId];
+    if (!tl || !Array.isArray(tl.keyframes) || tl.keyframes.length === 0) continue;
     const entry = { ...tl, videoId };
-    await kv.kvPut(env, `timeline:${videoId}`, entry);
-    stage("tacticalTimelines", "tacticalTimelines", videoId, {
-      videoId,
-      youtubeUrl: String(entry.youtubeUrl || `https://www.youtube.com/watch?v=${videoId}`),
-      title: String(entry.title || ""),
-      aiMode: String(entry.aiMode || "live-gemini"),
-      modelUsed: String(entry.modelUsed || "gemini-3.8-flash"),
-      keyframeCount: Number((entry.keyframes || []).length),
-      analyzedAt: Number(entry.analyzedAt || now),
-      keyframesJson: JSON.stringify(entry.keyframes || []),
-      updatedAt: { __fsTimestamp: new Date().toISOString() }
-    });
+    stage("tacticalTimelines", "tacticalTimelines", videoId, buildFirestoreTimelineFields(entry));
   }
 
   for (const [videoId, meta] of Object.entries(kvFilmMeta || {})) {
@@ -2732,10 +2774,16 @@ export async function migrateKvToFirestore(env, fbCfg, kv, actor, seedTeams, see
     });
   }
 
-  for (const [videoId, traceEntry] of Object.entries(kvTraceStore || {})) {
-    if (!traceEntry || !videoId) continue;
+  const traceIds = new Set([
+    ...Object.keys(kvTraceStore || {}),
+    ...timelineIds
+  ]);
+  for (const videoId of traceIds) {
+    if (!videoId) continue;
+    const perVideo = await kv.kvGetOptional(env, `filmTrace:${videoId}`);
+    const traceEntry = perVideo || kvTraceStore?.[videoId];
+    if (!traceEntry || typeof traceEntry !== "object") continue;
     const entry = { ...traceEntry, videoId };
-    await kv.kvPut(env, `filmTrace:${videoId}`, entry);
     stage("filmTraceStore", "filmTraceStore", videoId, {
       videoId,
       viewCount: Number((entry.views || []).length),
