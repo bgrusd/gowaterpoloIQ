@@ -942,8 +942,9 @@ function resolveWorkerGeminiApiKeys(env) {
     env?.GEMINI_FREE_API_KEY,
     env?.GEMINI_RAW_API_KEY,
     env?.GOOGLE_AI_KEY,
-    env?.GEMINI_FALLBACK_API_KEY,
-    env?.GEMINI_API_KEY
+    env?.GEMINI_API_KEY,
+    env?.GEMINI_PAID_API_KEY,
+    env?.GEMINI_FALLBACK_API_KEY
   ]);
 }
 

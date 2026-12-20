@@ -15,6 +15,7 @@ async function withSavedGeminiEnv(fn) {
     "GOOGLE_AI_KEY",
     "GEMINI_RAW_API_KEY",
     "GEMINI_FREE_API_KEY",
+    "GEMINI_PAID_API_KEY",
     "GEMINI_FALLBACK_API_KEY"
   ];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -77,32 +78,47 @@ async function signBearerToken({ email, uid, role = "coach", secret }) {
 
 test("resolveGeminiApiKeyCandidates prioritizes free/primary keys over paid fallback and deduplicates", async () => {
   await withSavedGeminiEnv(async () => {
-    process.env.GEMINI_FREE_API_KEY = "free-key-1";
-    process.env.GOOGLE_AI_KEY = "google-key-2";
-    process.env.GEMINI_API_KEY = "paid-key-3";
+    process.env.GEMINI_API_KEY = "free-default-key";
+    process.env.GEMINI_PAID_API_KEY = "paid-key-1";
+    process.env.GEMINI_FALLBACK_API_KEY = "paid-key-2";
 
+    // Default setup: existing GEMINI_API_KEY (free) -> GEMINI_PAID_API_KEY -> GEMINI_FALLBACK_API_KEY
     assert.deepEqual(resolveGeminiApiKeyCandidates(), [
-      "free-key-1",
-      "google-key-2",
-      "paid-key-3"
+      "free-default-key",
+      "paid-key-1",
+      "paid-key-2"
     ]);
-    assert.equal(resolveGeminiApiKey(), "free-key-1");
+    assert.equal(resolveGeminiApiKey(), "free-default-key");
+
+    // Optional GEMINI_FREE_API_KEY / GOOGLE_AI_KEY still supersede GEMINI_API_KEY if present
+    process.env.GEMINI_FREE_API_KEY = "free-override-1";
+    process.env.GOOGLE_AI_KEY = "google-key-2";
+    assert.deepEqual(resolveGeminiApiKeyCandidates(), [
+      "free-override-1",
+      "google-key-2",
+      "free-default-key",
+      "paid-key-1",
+      "paid-key-2"
+    ]);
+    assert.equal(resolveGeminiApiKey(), "free-override-1");
 
     // Duplicate values are removed while keeping first occurrence
     assert.deepEqual(
-      resolveGeminiApiKeyCandidates(["free-key-1", "google-key-2", "free-key-1", "", "paid-key-3"]),
-      ["free-key-1", "google-key-2", "paid-key-3"]
+      resolveGeminiApiKeyCandidates(["free-override-1", "google-key-2", "free-override-1", "", "paid-key-1"]),
+      ["free-override-1", "google-key-2", "paid-key-1"]
     );
 
     // Array input isolates Worker env without leaking process.env
     assert.deepEqual(resolveGeminiApiKeyCandidates(["worker-only-key"]), ["worker-only-key"]);
 
-    // Explicit single string retains process.env fallback chain
+    // Explicit single string retains process.env priority + paid fallback chain
     assert.deepEqual(resolveGeminiApiKeyCandidates("settings-key"), [
       "settings-key",
-      "free-key-1",
+      "free-override-1",
       "google-key-2",
-      "paid-key-3"
+      "free-default-key",
+      "paid-key-1",
+      "paid-key-2"
     ]);
   });
 });
@@ -442,6 +458,76 @@ test("Cloudflare Worker reports fallback health and seamlessly falls back for ta
       assert.equal(voiceJson.ok, true);
       assert.ok(voiceJson.audioUrl, "TTS fallback should return synthesized audio URL");
       assert.deepEqual(seenTtsKeys, [env.GEMINI_FREE_API_KEY, env.GEMINI_API_KEY]);
+
+      // Also verify existing GEMINI_API_KEY (free) -> GEMINI_PAID_API_KEY (paid) setup on Worker
+      const seenPaidOrderKeys = [];
+      const paidEnv = {
+        APP_ACCESS_KEY: secret,
+        SESSION_SIGNING_SECRET: secret,
+        GEMINI_API_KEY: "AIzaExistingFreeKey0000000000",
+        GEMINI_PAID_API_KEY: "AIzaPaidFallbackKey0000000000",
+        APP_STORE: appStore
+      };
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        const k = init?.headers?.["x-goog-api-key"] || "";
+        if (u.includes("generativelanguage.googleapis.com")) {
+          seenPaidOrderKeys.push(k);
+          if (k === paidEnv.GEMINI_API_KEY) {
+            return new Response("Quota exhausted", { status: 429 });
+          }
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          title: "Paid Fallback Wing Entry",
+                          side: "offense",
+                          category: "6-on-5",
+                          formation: "6-on-5",
+                          initialBallHolder: "O1",
+                          offense: [{ id: "O1", num: "1", x: 16, y: 20 }],
+                          defense: [{ id: "X1", num: "X1", x: 24, y: 20 }],
+                          actions: []
+                        })
+                      }
+                    ]
+                  }
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        throw new Error(`Unexpected fetch: ${u}`);
+      };
+
+      const paidHealthRes = await workerApp.fetch(
+        new Request("https://iq.gowaterpolo.com/api/health", {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        paidEnv
+      );
+      const paidHealthJson = await paidHealthRes.json();
+      assert.equal(paidHealthJson.geminiConfigured, true);
+      assert.equal(paidHealthJson.geminiFallbackConfigured, true);
+
+      const paidCoachRes = await workerApp.fetch(
+        new Request("https://iq.gowaterpolo.com/api/coach/text-to-play", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ description: "O1 passes to O5 weak post" })
+        }),
+        paidEnv
+      );
+      assert.equal(paidCoachRes.status, 200);
+      const paidCoachJson = await paidCoachRes.json();
+      assert.equal(paidCoachJson.title, "Paid Fallback Wing Entry");
+      assert.ok(seenPaidOrderKeys[0] === paidEnv.GEMINI_API_KEY, "Existing GEMINI_API_KEY tried first");
+      assert.ok(seenPaidOrderKeys.includes(paidEnv.GEMINI_PAID_API_KEY), "Falls back to GEMINI_PAID_API_KEY");
     } finally {
       globalThis.fetch = origFetch;
     }

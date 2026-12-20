@@ -364,8 +364,9 @@ function flattenApiKeyInputs(input) {
 
 /**
  * Resolves deduplicated Gemini API key candidates in strict priority order:
- * free/primary keys first (`explicitKey`, `GEMINI_FREE_API_KEY`, `GEMINI_RAW_API_KEY`, `GOOGLE_AI_KEY`)
- * followed by paid/fallback keys (`fallbackKeys`, `GEMINI_FALLBACK_API_KEY`, `GEMINI_API_KEY`).
+ * free/primary keys first (`explicitKey`, `GEMINI_FREE_API_KEY`, `GEMINI_RAW_API_KEY`, `GOOGLE_AI_KEY`,
+ * `GEMINI_API_KEY`) followed by paid fallback keys (`fallbackKeys`, `GEMINI_PAID_API_KEY`,
+ * `GEMINI_FALLBACK_API_KEY`).
  * When `explicitKey` is passed as an array (e.g. from Cloudflare Worker `env`), only
  * `explicitKey` + `fallbackKeys` are used without pulling `process.env`.
  */
@@ -380,9 +381,10 @@ export function resolveGeminiApiKeyCandidates(explicitKey = "", fallbackKeys = [
           process.env.GEMINI_FREE_API_KEY,
           process.env.GEMINI_RAW_API_KEY,
           process.env.GOOGLE_AI_KEY,
+          process.env.GEMINI_API_KEY,
           ...explicitFallbackList,
-          process.env.GEMINI_FALLBACK_API_KEY,
-          process.env.GEMINI_API_KEY
+          process.env.GEMINI_PAID_API_KEY,
+          process.env.GEMINI_FALLBACK_API_KEY
         ];
 
   const seen = new Set();
