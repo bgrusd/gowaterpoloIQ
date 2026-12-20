@@ -1549,11 +1549,106 @@ Return STRICT COMPACT JSON (no markdown fences):
   }
 }
 
+const METRIC_HALF_LINES = {
+  leftX: 3.8,
+  rightX: 96.2,
+  goalLeftX: 43.07,
+  goalRightX: 56.93,
+  goalY: 6.5,
+  line2mY: 17.67,
+  line5mY: 34.42,
+  line6mY: 40.0
+};
+
+const BOARD_HALF_LINES = {
+  leftX: 3.8,
+  rightX: 96.2,
+  goalLeftX: 37.0,
+  goalRightX: 63.0,
+  goalY: 6.5,
+  line2mY: 15.5,
+  line5mY: 34.0,
+  line6mY: 40.0
+};
+
+const METRIC_X_ANCHORS = [
+  METRIC_HALF_LINES.leftX,
+  METRIC_HALF_LINES.goalLeftX,
+  METRIC_HALF_LINES.goalRightX,
+  METRIC_HALF_LINES.rightX
+];
+const BOARD_X_ANCHORS = [
+  BOARD_HALF_LINES.leftX,
+  BOARD_HALF_LINES.goalLeftX,
+  BOARD_HALF_LINES.goalRightX,
+  BOARD_HALF_LINES.rightX
+];
+const METRIC_Y_ANCHORS = [
+  METRIC_HALF_LINES.goalY,
+  METRIC_HALF_LINES.line2mY,
+  METRIC_HALF_LINES.line5mY,
+  METRIC_HALF_LINES.line6mY,
+  68.0
+];
+const BOARD_Y_ANCHORS = [
+  BOARD_HALF_LINES.goalY,
+  BOARD_HALF_LINES.line2mY,
+  BOARD_HALF_LINES.line5mY,
+  BOARD_HALF_LINES.line6mY,
+  68.0
+];
+
+function mapPiecewiseLinear(value, src, dst) {
+  if (!Number.isFinite(value)) return value;
+  if (value <= src[0]) {
+    return dst[0] + (value - src[0]);
+  }
+  for (let i = 0; i < src.length - 1; i += 1) {
+    if (value <= src[i + 1] || i === src.length - 2) {
+      const span = src[i + 1] - src[i];
+      const t = span !== 0 ? (value - src[i]) / span : 0;
+      return dst[i] + t * (dst[i + 1] - dst[i]);
+    }
+  }
+  return value;
+}
+
+/**
+ * Maps real metric half-pool X (20m tank with 3m cage at 43.07..56.93) onto the
+ * schematic PoolBoard.tsx half-court X (with visual cage posts at 37..63),
+ * keeping goal-post and far-side player horizontal spacing proportional.
+ */
+export function metricXToBoardX(mx) {
+  return mapPiecewiseLinear(mx, METRIC_X_ANCHORS, BOARD_X_ANCHORS);
+}
+
+/**
+ * Inverse of metricXToBoardX (PoolBoard X -> metric pool X).
+ */
+export function boardXToMetricX(bx) {
+  return mapPiecewiseLinear(bx, BOARD_X_ANCHORS, METRIC_X_ANCHORS);
+}
+
+/**
+ * Maps real metric half-pool Y (2m at 17.67, 5m at 34.42, 6m at 40.0) onto the
+ * schematic PoolBoard.tsx half-court Y (2m at 15.5, 5m at 34.0, 6m at 40.0).
+ */
+export function metricYToBoardY(my) {
+  return mapPiecewiseLinear(my, METRIC_Y_ANCHORS, BOARD_Y_ANCHORS);
+}
+
+/**
+ * Inverse of metricYToBoardY (PoolBoard Y -> metric pool Y).
+ */
+export function boardYToMetricY(by) {
+  return mapPiecewiseLinear(by, BOARD_Y_ANCHORS, METRIC_Y_ANCHORS);
+}
+
 const CANONICAL_HALF_POOL_DST = [
-  { x: 0, y: 0 },
-  { x: 100, y: 0 },
-  { x: 100, y: 48 },
-  { x: 0, y: 48 }
+  { x: METRIC_HALF_LINES.leftX, y: METRIC_HALF_LINES.goalY },
+  { x: METRIC_HALF_LINES.rightX, y: METRIC_HALF_LINES.goalY },
+  { x: METRIC_HALF_LINES.rightX, y: METRIC_HALF_LINES.line6mY },
+  { x: METRIC_HALF_LINES.leftX, y: METRIC_HALF_LINES.line6mY }
 ];
 
 const CANONICAL_FULL_POOL_DST = [
@@ -1704,7 +1799,7 @@ export function isValidCourtQuad(cal) {
   if (!gl || !gr || !sr || !sl) return false;
 
   const pts = [gl, gr, sr, sl];
-  if (pts.some((p) => p.u < 0 || p.u > 1 || p.v < 0 || p.v > 1)) return false;
+  if (pts.some((p) => p.u < -0.85 || p.u > 1.85 || p.v < -0.85 || p.v > 1.85)) return false;
 
   // Strictly convex polygon [goalSideLeft, goalSideRight, sixRight, sixLeft]
   let sign = 0;
@@ -1985,6 +2080,19 @@ export function projectKeyBeatDetectionsToPool(
     courtMode === "full"
       ? Math.round(Math.max(4, Math.min(64, v)) * 10) / 10
       : Math.round(Math.max(4, Math.min(78, v)) * 10) / 10;
+  const clampGoalieCoord = (x, y) => {
+    if (courtMode === "full") {
+      const targetCageX = attackDirection === "left-cage" ? [5, 11] : [89, 95];
+      const cx = x < targetCageX[0] || x > targetCageX[1]
+        ? Math.max(targetCageX[0], Math.min(targetCageX[1], x))
+        : x;
+      const cy = y < 24 || y > 44 ? Math.max(26, Math.min(42, y)) : y;
+      return { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
+    }
+    const cx = x < 30 || x > 70 ? Math.max(39, Math.min(61, x)) : x;
+    const cy = y < 4 || y > 20 ? Math.max(5.5, Math.min(12.5, y)) : y;
+    return { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
+  };
   const isGoalMouth = (x, y) =>
     courtMode === "full"
       ? (x <= 10 || x >= 90) && y >= 24 && y <= 44
@@ -2006,12 +2114,23 @@ export function projectKeyBeatDetectionsToPool(
       if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
       const mapped = applyHomography(H, { x: u, y: v });
       if (!mapped) continue;
+      const boardX = courtMode === "full" ? mapped.x : metricXToBoardX(mapped.x);
+      const boardY = courtMode === "full" ? mapped.y : metricYToBoardY(mapped.y);
+      let poolX = clampPoolX(boardX);
+      let poolY = clampPoolY(boardY);
+      const rawTeam = String(d?.team || "").toLowerCase();
+      const rawId = String(d?.id || d?.label || "").toUpperCase().trim();
+      if (rawTeam === "gk" || rawId === "GK") {
+        const clampedGk = clampGoalieCoord(poolX, poolY);
+        poolX = clampedGk.x;
+        poolY = clampedGk.y;
+      }
       projectedRaw.push({
         ...d,
         u: Math.round(u * 1000) / 1000,
         v: Math.round(v * 1000) / 1000,
-        poolX: clampPoolX(mapped.x),
-        poolY: clampPoolY(mapped.y)
+        poolX,
+        poolY
       });
     }
 
@@ -2354,8 +2473,8 @@ function sanitizeCourtCalibration(cIn, attackDirRaw, courtModeRaw) {
   const clampUV = (n, fallback) => {
     let v = Number(n);
     if (!Number.isFinite(v)) return fallback;
-    if (v > 1.5 && v <= 1000) v = v / 1000;
-    return Math.round(Math.max(0.02, Math.min(0.98, v)) * 1000) / 1000;
+    if (v > 2.0 && v <= 1000) v = v / 1000;
+    return Math.round(Math.max(-0.85, Math.min(1.85, v)) * 1000) / 1000;
   };
   const attackDirection = attackDirRaw === "right-cage" ? "right-cage" : "left-cage";
   const courtMode = normalizeCourtMode(cIn?.courtMode ?? courtModeRaw);
@@ -2560,8 +2679,10 @@ VISUAL EXTRACTION REQUIREMENTS (watch ALL frames carefully, do NOT guess):
      * "goalSideRight": goal line x offense's RIGHT sideline
      * "sixLeft": 6m line x offense's LEFT sideline
      * "sixRight": 6m line x offense's RIGHT sideline
+   - IMPORTANT PERSPECTIVE RULE: When a broadcast camera is zoomed in on the attacking half and the near sideline or 6m corner extends beyond the frame edge, EXTRAPOLATE those near corners cleanly outside [0..1] (within [-0.85..1.85], e.g. v: 1.08 or u: -0.15) instead of pulling the near boundary inward into the middle of the water, so far-side and near-side player spacing stays true.
 2. DENSE CHRONOLOGICAL KEY-BEAT PLAYER TRACKING ("keyBeatDetections"):
    - Extract 4 to 6 chronological snapshots across the possession.
+   - CRITICAL: In EACH snapshot, detect EVERY visible cap in the pool water (typically 6 to 13 detections per beat: all visible offense caps "O1".."O${maxField}", all visible defense caps "X1".."X${maxField}", goalie "GK" inside the cage mouth, and the yellow "BALL") — NEVER emit only the ball carrier!
    - For EACH snapshot, provide:
      * "timestampSec": exact second inside [${startSec}, ${endSec}]
      * "beatLabel": crisp, short broadcast-style tactical label (2-4 words max, e.g., "Setup", "GK Outlet Pass", "Lead Counter Pass", "Weak-Side Drive", "Cross-Cage Finish")
@@ -2610,8 +2731,13 @@ Return STRICT JSON (no markdown fences):
       "beatLabel": "Setup",
       "ballCarrierId": "O3",
       "detections": [
+        { "id": "O1", "team": "offense", "u": 0.40, "v": 0.34, "confidence": 0.90 },
         { "id": "O3", "team": "offense", "u": 0.54, "v": 0.48, "bbox": [0.45, 0.52, 0.51, 0.56], "confidence": 0.92 },
-        { "id": "BALL", "team": "ball", "u": 0.55, "v": 0.47, "confidence": 0.9 }
+        { "id": "O5", "team": "offense", "u": 0.62, "v": 0.64, "confidence": 0.89 },
+        { "id": "X1", "team": "defense", "u": 0.34, "v": 0.37, "confidence": 0.86 },
+        { "id": "X3", "team": "defense", "u": 0.46, "v": 0.47, "confidence": 0.88 },
+        { "id": "GK", "team": "gk", "u": 0.22, "v": 0.41, "confidence": 0.91 },
+        { "id": "BALL", "team": "ball", "u": 0.55, "v": 0.47, "confidence": 0.90 }
       ]
     }
   ]

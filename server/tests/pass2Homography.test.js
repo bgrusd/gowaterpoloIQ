@@ -4,16 +4,20 @@ import {
   solveHomographyDLT,
   applyHomography,
   isValidCourtQuad,
+  metricXToBoardX,
+  boardXToMetricX,
+  metricYToBoardY,
+  boardYToMetricY,
   projectKeyBeatDetectionsToPool,
   resolveSavedCourtCalibration,
   deepAnalyzePlayClip
 } from "../services/geminiVideoService.js";
 
 const CANONICAL_DST = [
-  { x: 0, y: 0 },
-  { x: 100, y: 0 },
-  { x: 100, y: 48 },
-  { x: 0, y: 48 }
+  { x: 3.8, y: 6.5 },
+  { x: 96.2, y: 6.5 },
+  { x: 96.2, y: 40.0 },
+  { x: 3.8, y: 40.0 }
 ];
 
 const LEFT_CAGE_CAL = {
@@ -37,7 +41,10 @@ function buildPoolToUvMapper(cal) {
   const Hinv = solveHomographyDLT(CANONICAL_DST, srcQuad);
   assert.ok(Hinv, "inverse homography should solve cleanly for valid test quad");
   return (poolX, poolY) => {
-    const uv = applyHomography(Hinv, { x: poolX, y: poolY });
+    const uv = applyHomography(Hinv, {
+      x: boardXToMetricX(poolX),
+      y: boardYToMetricY(poolY)
+    });
     assert.ok(uv, "inverse projection should succeed");
     return { u: uv.x, v: uv.y };
   };
@@ -69,16 +76,17 @@ test("solveHomographyDLT & applyHomography accurately map angled left-cage and r
     // Verify interior points (goal center, 2m center, 5m point, left wing, right wing) project accurately
     const poolToUv = buildPoolToUvMapper(cal);
     const interiorSamples = [
-      { name: "goal center", x: 50, y: 0 },
-      { name: "2m center", x: 50, y: 16 },
-      { name: "5m point", x: 50, y: 40 },
+      { name: "goal center", x: 50, y: 6.5 },
+      { name: "2m center", x: 50, y: 15.5 },
+      { name: "5m point", x: 50, y: 34.0 },
       { name: "left wing", x: 16, y: 18 },
       { name: "right wing", x: 84, y: 18 }
     ];
     for (const s of interiorSamples) {
       const uv = poolToUv(s.x, s.y);
-      const back = applyHomography(H, uv);
-      assert.ok(back, `${label}: interior ${s.name} must project`);
+      const backRaw = applyHomography(H, uv);
+      assert.ok(backRaw, `${label}: interior ${s.name} must project`);
+      const back = { x: metricXToBoardX(backRaw.x), y: metricYToBoardY(backRaw.y) };
       assert.ok(
         Math.abs(back.x - s.x) < 0.1 && Math.abs(back.y - s.y) < 0.1,
         `${label}: ${s.name} expected (${s.x}, ${s.y}), got (${back.x}, ${back.y})`
@@ -128,11 +136,20 @@ test("isValidCourtQuad validates convex normalized quads and rejects degenerate/
     false
   );
 
-  // Out-of-bounds UV coordinate
+  // Moderately off-screen extrapolated near corners are valid for zoomed cameras
   assert.equal(
     isValidCourtQuad({
       ...LEFT_CAGE_CAL,
-      sixRight: { u: 1.25, v: 0.3 }
+      sixLeft: { u: -0.18, v: 1.22 }
+    }),
+    true
+  );
+
+  // Far out-of-bounds UV coordinate (> 1.85) must still reject
+  assert.equal(
+    isValidCourtQuad({
+      ...LEFT_CAGE_CAL,
+      sixRight: { u: 2.2, v: 0.3 }
     }),
     false
   );
@@ -532,4 +549,53 @@ test("deepAnalyzePlayClip falls back cleanly to template-fallback on degenerate 
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("metricXToBoardX spreads metric goal posts proportionally and GK outside goal mouth is clamped", () => {
+  assert.ok(Math.abs(metricXToBoardX(43.07) - 37) < 0.05);
+  assert.ok(Math.abs(metricXToBoardX(56.93) - 63) < 0.05);
+  assert.ok(Math.abs(metricXToBoardX(50) - 50) < 0.05);
+
+  const offscreenLeftCal = {
+    attackDirection: "left-cage",
+    goalSideLeft: { u: 0.04, v: 0.56 },
+    goalSideRight: { u: 0.32, v: 0.24 },
+    sixLeft: { u: -0.12, v: 1.18 },
+    sixRight: { u: 0.80, v: 0.28 }
+  };
+  assert.equal(isValidCourtQuad(offscreenLeftCal), true);
+
+  const poolToUv = buildPoolToUvMapper(offscreenLeftCal);
+  const pLeft = poolToUv(37, 15.5);
+  const pRight = poolToUv(63, 15.5);
+  const pCenterO6 = poolToUv(50, 17);
+  const strayGkUv = poolToUv(12, 54);
+  const result = projectKeyBeatDetectionsToPool(
+    [
+      {
+        timestampSec: 50,
+        beatLabel: "Setup",
+        detections: [
+          { id: "O2", team: "offense", u: pLeft.u, v: pLeft.v, confidence: 0.9 },
+          { id: "O4", team: "offense", u: pRight.u, v: pRight.v, confidence: 0.9 },
+          { id: "O6", team: "offense", u: pCenterO6.u, v: pCenterO6.v, confidence: 0.9 },
+          { id: "GK", team: "gk", u: strayGkUv.u, v: strayGkUv.v, confidence: 0.88 }
+        ]
+      }
+    ],
+    offscreenLeftCal,
+    { formation: "6-on-6 Half-Court", defenseScheme: "Half-Court Defense" }
+  );
+
+  assert.equal(result.usedHomography, true);
+  const o2 = result.offense.find((p) => p.id === "O2");
+  const o4 = result.offense.find((p) => p.id === "O4");
+  assert.ok(o2 && Math.abs(o2.x - 37) < 0.8, `expected O2 near 37, got ${o2?.x}`);
+  assert.ok(o4 && Math.abs(o4.x - 63) < 0.8, `expected O4 near 63, got ${o4?.x}`);
+
+  const gkDet = result.enrichedBeats[0].detections.find((d) => d.team === "gk");
+  assert.ok(
+    gkDet && gkDet.poolX >= 39 && gkDet.poolX <= 61 && gkDet.poolY >= 5.5 && gkDet.poolY <= 12.5,
+    `expected GK clamped into goal mouth, got (${gkDet?.poolX}, ${gkDet?.poolY})`
+  );
 });
