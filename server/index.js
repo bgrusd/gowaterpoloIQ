@@ -44,6 +44,8 @@ import {
   SUPPORTED_GEMINI_MODELS,
   DEFAULT_GEMINI_MODEL,
   resolveGeminiApiKey,
+  resolveGeminiApiKeyCandidates,
+  synthesizeGeminiTtsAudio,
   analyzeYouTubeVideoToDrills,
   extractTacticalGameTimeline,
   deepAnalyzePlayClip,
@@ -456,8 +458,15 @@ export function createAppServer({ dbPath } = {}) {
     });
   }
 
+  function getActiveGeminiKeys(overrideKey = "") {
+    const first = String(overrideKey || "").trim();
+    const setting = String(db.data.settings.geminiApiKey || "").trim();
+    const extraFallback = first && setting && first !== setting ? [setting] : [];
+    return resolveGeminiApiKeyCandidates(first || setting, extraFallback);
+  }
+
   function getActiveGeminiKey(overrideKey = "") {
-    return resolveGeminiApiKey(overrideKey || db.data.settings.geminiApiKey);
+    return getActiveGeminiKeys(overrideKey)[0] || "";
   }
 
   function requireAuth(req, res) {
@@ -565,7 +574,7 @@ export function createAppServer({ dbPath } = {}) {
           };
         } else {
           res = await analyzeYouTubeVideoToDrills(vid, {
-            apiKey: getActiveGeminiKey(),
+            apiKey: getActiveGeminiKeys(),
             projectId: getActiveFirebaseCfg().projectId,
             model: opts.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
             maxDrills: opts.maxDrillsPerVideo || 3,
@@ -641,7 +650,8 @@ export function createAppServer({ dbPath } = {}) {
           firebaseEnabled: fbCfg.enabled,
           firebaseProjectId: fbCfg.projectId,
           youtubeApiConfigured: Boolean(db.data.settings.youtubeApiKey || process.env.YOUTUBE_API_KEY),
-          geminiApiConfigured: Boolean(getActiveGeminiKey())
+          geminiApiConfigured: Boolean(getActiveGeminiKey()),
+          geminiFallbackConfigured: getActiveGeminiKeys().length > 1
         });
       }
 
@@ -1637,7 +1647,7 @@ export function createAppServer({ dbPath } = {}) {
         const body = await readJsonBody(req);
         try {
           const explained = await explainPlayWithGemini({
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
             play: body
@@ -1653,7 +1663,7 @@ export function createAppServer({ dbPath } = {}) {
         const body = await readJsonBody(req);
         try {
           const spotlight = await spotlightCapInPlayWithGemini({
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
             play: body.play || body,
@@ -1685,7 +1695,7 @@ export function createAppServer({ dbPath } = {}) {
         const body = await readJsonBody(req);
         try {
           const converted = await convertSketchImageToPlay({
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
             imageBase64: body.imageBase64 || "",
@@ -1717,7 +1727,7 @@ export function createAppServer({ dbPath } = {}) {
         const body = await readJsonBody(req);
         try {
           const generated = await buildWhiteboardPlayFromText({
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
             description: body.description || "",
@@ -1734,7 +1744,7 @@ export function createAppServer({ dbPath } = {}) {
         const body = await readJsonBody(req);
         try {
           const review = await reviewWhiteboardPlayWithGemini({
-            apiKey: getActiveGeminiKey(),
+            apiKey: getActiveGeminiKeys(),
             projectId: getActiveFirebaseCfg().projectId,
             model: db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
             play: body
@@ -1759,7 +1769,7 @@ export function createAppServer({ dbPath } = {}) {
         if (!frames.length || body.tactical2D || Array.isArray(body.actions)) {
           try {
             const sliced = await sliceCoachPlayToDrillsWithGemini({
-              apiKey: getActiveGeminiKey(body.apiKey),
+              apiKey: getActiveGeminiKeys(body.apiKey),
               projectId: getActiveFirebaseCfg().projectId,
               model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL),
               play: body
@@ -1948,7 +1958,7 @@ export function createAppServer({ dbPath } = {}) {
         if (!drill) return sendJson(res, 404, { error: "Drill not found" });
 
         const live = await gradeRationaleWithGemini({
-          apiKey: getActiveGeminiKey(),
+          apiKey: getActiveGeminiKeys(),
           projectId: getActiveFirebaseCfg().projectId,
           model: db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL,
           drill,
@@ -2009,7 +2019,7 @@ export function createAppServer({ dbPath } = {}) {
         const side = body.side === "offense" || body.side === "defense" ? body.side : "both";
         const model = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
         const maxDrills = Math.max(1, Math.min(25, Number(body.maxDrills) || 10));
-        const apiKey = getActiveGeminiKey(body.apiKey);
+        const apiKey = getActiveGeminiKeys(body.apiKey);
 
         const matchesSide = d => {
           const s = d.side === "defense" ? "defense" : "offense";
@@ -2280,11 +2290,11 @@ export function createAppServer({ dbPath } = {}) {
                 k => k && (k.origin === "user" || (Array.isArray(k.revisions) && k.revisions.length > 0) || k.coachVerified === true)
               )
             : [];
-          const activeKey = getActiveGeminiKey(body.apiKey);
+          const activeKeys = getActiveGeminiKeys(body.apiKey);
           const activeModel = String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL);
           const activeProjectId = getActiveFirebaseCfg().projectId;
           const timeline = await extractTacticalGameTimeline(video, {
-            apiKey: activeKey,
+            apiKey: activeKeys,
             projectId: activeProjectId,
             model: activeModel,
             depth,
@@ -2308,7 +2318,7 @@ export function createAppServer({ dbPath } = {}) {
             saveTacticalTimelineToFirestore(toSave, "", getActiveFirebaseCfg()).catch(() => {});
 
             // Hybrid Auto-HD Pass 2: upgrade top high-value plays in gentle batches of 3 in the background
-            if (body.autoHd !== false && activeKey && !activeAutoHdJobs.has(video.videoId)) {
+            if (body.autoHd !== false && activeKeys.length > 0 && !activeAutoHdJobs.has(video.videoId)) {
               activeAutoHdJobs.add(video.videoId);
               const priorityRank = (kf) => {
                 const o = String(kf.outcome || "").toLowerCase();
@@ -2353,7 +2363,7 @@ export function createAppServer({ dbPath } = {}) {
                           outcomeSec: item.kf.outcomeSec,
                           playStartSec: item.kf.playStartSec,
                           savedCourtCalibration,
-                          apiKey: activeKey,
+                          apiKey: activeKeys,
                           projectId: activeProjectId,
                           model: activeModel
                         }).then(upgraded => ({ idx: item.idx, upgraded }))
@@ -2449,7 +2459,7 @@ export function createAppServer({ dbPath } = {}) {
             timestampSec: ts,
             imageBase64,
             offenseCapColor: body.offenseCapColor === "dark" ? "dark" : "white",
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: fbCfg.projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });
@@ -2504,45 +2514,23 @@ export function createAppServer({ dbPath } = {}) {
           });
         }
 
-        const geminiKey = getActiveGeminiKey(body.apiKey);
-        if (!geminiKey) {
+        const geminiKeys = getActiveGeminiKeys(body.apiKey);
+        if (!geminiKeys.length) {
           return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
         }
 
         try {
-          const ttsRes = await fetch(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "x-goog-api-key": geminiKey
-              },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: script }] }],
-                generationConfig: {
-                  responseModalities: ["AUDIO"],
-                  speechConfig: {
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: "Charon" }
-                    }
-                  }
-                }
-              })
-            }
-          );
-
-          if (!ttsRes.ok) {
-            return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
-          }
-          const ttsJson = await ttsRes.json();
-          const part = ttsJson?.candidates?.[0]?.content?.parts?.find((pt) => pt?.inlineData?.data);
-          const rawB64 = part?.inlineData?.data;
-          if (!rawB64) {
+          const ttsResult = await synthesizeGeminiTtsAudio({
+            apiKey: geminiKeys,
+            script,
+            voiceName: "Charon"
+          });
+          if (!ttsResult?.rawB64) {
             return sendJson(res, 200, { ok: true, fallback: "web-speech", script });
           }
 
-          const rawMime = String(part?.inlineData?.mimeType || "audio/L16;codec=pcm;rate=24000");
+          const rawB64 = ttsResult.rawB64;
+          const rawMime = ttsResult.rawMime;
           const rawBuf = Buffer.from(rawB64, "base64");
           let finalBuf = rawBuf;
           let finalMime = rawMime;
@@ -2584,7 +2572,7 @@ export function createAppServer({ dbPath } = {}) {
             currentPlayers: Array.isArray(body.currentPlayers) ? body.currentPlayers : [],
             formation: String(body.formation || "6-on-6 Half-Court"),
             mode: body.mode === "tweak-current" ? "tweak-current" : "next-beat",
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: getActiveFirebaseCfg().projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });
@@ -2711,7 +2699,7 @@ export function createAppServer({ dbPath } = {}) {
             endSec: body.endSec,
             fps: body.fps,
             savedCourtCalibration,
-            apiKey: getActiveGeminiKey(body.apiKey),
+            apiKey: getActiveGeminiKeys(body.apiKey),
             projectId: fbCfgForCal.projectId,
             model: String(body.model || db.data.settings.geminiModel || DEFAULT_GEMINI_MODEL)
           });

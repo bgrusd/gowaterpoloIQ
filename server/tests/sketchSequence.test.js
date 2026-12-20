@@ -11,15 +11,21 @@ async function withNoGeminiEnv(fn) {
   const prevGeminiKey = process.env.GEMINI_API_KEY;
   const prevGoogleAiKey = process.env.GOOGLE_AI_KEY;
   const prevRawGeminiKey = process.env.GEMINI_RAW_API_KEY;
+  const prevFreeGeminiKey = process.env.GEMINI_FREE_API_KEY;
+  const prevFallbackGeminiKey = process.env.GEMINI_FALLBACK_API_KEY;
   delete process.env.GEMINI_API_KEY;
   delete process.env.GOOGLE_AI_KEY;
   delete process.env.GEMINI_RAW_API_KEY;
+  delete process.env.GEMINI_FREE_API_KEY;
+  delete process.env.GEMINI_FALLBACK_API_KEY;
   try {
     return await fn();
   } finally {
     if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
     if (prevGoogleAiKey !== undefined) process.env.GOOGLE_AI_KEY = prevGoogleAiKey;
     if (prevRawGeminiKey !== undefined) process.env.GEMINI_RAW_API_KEY = prevRawGeminiKey;
+    if (prevFreeGeminiKey !== undefined) process.env.GEMINI_FREE_API_KEY = prevFreeGeminiKey;
+    if (prevFallbackGeminiKey !== undefined) process.env.GEMINI_FALLBACK_API_KEY = prevFallbackGeminiKey;
   }
 }
 

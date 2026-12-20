@@ -1,9 +1,10 @@
 # Cloudflare Workers + Static Assets config for https://iq.gowaterpolo.com
 # When ready on your Mac:
 #   1. npx wrangler login
-#   2. npx wrangler secret put GEMINI_API_KEY
-#   3. npx wrangler secret put FIREBASE_API_KEY
-#   4. npx wrangler deploy
+#   2. (Optional primary free key) npx wrangler secret put GEMINI_FREE_API_KEY
+#   3. (Paid fallback / default key) npx wrangler secret put GEMINI_API_KEY
+#   4. npx wrangler secret put FIREBASE_API_KEY
+#   5. npx wrangler deploy
 
 name = "gowaterpoloiq"
 main = "worker/index.js"

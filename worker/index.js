@@ -147,7 +147,9 @@ import {
   narratePlayBeat,
   runAiAssistantWithGemini,
   transcribeAudioWithGemini,
-  uploadR2StreamToGeminiFiles
+  uploadR2StreamToGeminiFiles,
+  resolveGeminiApiKeyCandidates,
+  synthesizeGeminiTtsAudio
 } from "../server/services/geminiVideoService.js";
 import {
   normalizeAgeGroup,
@@ -935,6 +937,16 @@ async function resolveActorTacticalContext(env, fbCfg, kv, actor, body = {}, opt
   return resolveTacticalContextPayload(body, fallback);
 }
 
+function resolveWorkerGeminiApiKeys(env) {
+  return resolveGeminiApiKeyCandidates([
+    env?.GEMINI_FREE_API_KEY,
+    env?.GEMINI_RAW_API_KEY,
+    env?.GOOGLE_AI_KEY,
+    env?.GEMINI_FALLBACK_API_KEY,
+    env?.GEMINI_API_KEY
+  ]);
+}
+
 async function resolveFilmVideoSource(env, fbCfg, kv, body = {}) {
   const rawVid = String(body.videoId || "").trim();
   const rawYt = String(body.youtubeUrl || "").trim();
@@ -958,7 +970,7 @@ async function resolveFilmVideoSource(env, fbCfg, kv, body = {}) {
         throw new Error("Uploaded video exceeds AI proxy limit without a compressed proxy. Re-upload with local optimization enabled.");
       }
       const uploaded = await uploadR2StreamToGeminiFiles({
-        apiKey: env.GEMINI_API_KEY || "",
+        apiKey: resolveWorkerGeminiApiKeys(env),
         stream: obj.body,
         sizeBytes: obj.size,
         mimeType: "video/mp4",
@@ -1352,6 +1364,7 @@ export default {
     const fbCfg = buildFbCfg(env);
     const kv = { kvGet, kvGetOptional, kvPut, kvDelete };
     const activeModel = env.DEFAULT_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+    const geminiApiKeys = resolveWorkerGeminiApiKeys(env);
     const isLocalTestEnv = Boolean(
       !env.ASSETS &&
         (env.ALLOW_KV_AUDIO_FALLBACK === "1" ||
@@ -1972,7 +1985,8 @@ export default {
         firebaseProjectId: fbCfg.projectId,
         firebaseConfigured: Boolean(fbCfg.apiKey && fbCfg.projectId),
         firestoreServiceAccountConfigured: Boolean(fbCfg.serviceAccountJson),
-        geminiConfigured: Boolean(env.GEMINI_API_KEY),
+        geminiConfigured: geminiApiKeys.length > 0,
+        geminiFallbackConfigured: geminiApiKeys.length > 1,
         kvConfigured: Boolean(env.APP_STORE)
       });
     }
@@ -4084,7 +4098,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const generated = await buildWhiteboardPlayFromText({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           description: body.description || "",
@@ -4102,7 +4116,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const review = await reviewWhiteboardPlayWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body,
@@ -4119,7 +4133,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const converted = await convertSketchImageToPlay({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           imageBase64: body.imageBase64 || "",
@@ -4143,7 +4157,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const explained = await explainPlayWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body,
@@ -4160,7 +4174,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const named = await namePlayWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body,
@@ -4177,7 +4191,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const spotlight = await spotlightCapInPlayWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body.play || body,
@@ -4195,7 +4209,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const sliced = await sliceCoachPlayToDrillsWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           play: body,
@@ -4707,7 +4721,7 @@ export default {
         deriveTeamFallbackContext({ userProf, teams, body, filmMeta: catalogMeta })
       );
       const timeline = await extractTacticalGameTimeline(video, {
-        apiKey: env.GEMINI_API_KEY || "",
+        apiKey: geminiApiKeys,
         projectId: fbCfg.projectId,
         model: activeModel,
         depth,
@@ -4732,7 +4746,7 @@ export default {
           saveFilmCatalogEntry(env, fbCfg, kv, meta)
         ]);
         let autoHdQueued = false;
-        if (body.autoHd !== false && env.GEMINI_API_KEY && ctx?.waitUntil) {
+        if (body.autoHd !== false && geminiApiKeys.length > 0 && ctx?.waitUntil) {
           const priorityRank = (kf) => {
             const o = String(kf?.outcome || "").toLowerCase();
             if (o.includes("penalty")) return 1;
@@ -4764,7 +4778,7 @@ export default {
                       playStartSec: item.kf.playStartSec,
                       savedCourtCalibration,
                       tacticalContext,
-                      apiKey: env.GEMINI_API_KEY || "",
+                      apiKey: geminiApiKeys,
                       projectId: fbCfg.projectId,
                       model: activeModel
                     }).then(upgraded => ({ idx: item.idx, upgraded }))
@@ -4944,7 +4958,7 @@ export default {
         fps: body.fps,
         savedCourtCalibration,
         tacticalContext,
-        apiKey: env.GEMINI_API_KEY || "",
+        apiKey: geminiApiKeys,
         projectId: fbCfg.projectId,
         model: activeModel
       });
@@ -5105,7 +5119,7 @@ export default {
           attackDirection: body.attackDirection === "left-cage" || body.attackDirection === "right-cage" ? body.attackDirection : "",
           tacticalContext,
           model: activeModel,
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId
         });
         let rec = null;
@@ -5165,45 +5179,22 @@ export default {
         // fall through to synthesis
       }
 
-      const geminiKey = String(env.GEMINI_API_KEY || "").trim();
-      if (!geminiKey) {
+      if (!geminiApiKeys.length) {
         return jsonRes({ ok: true, fallback: "web-speech", script });
       }
 
       try {
-        const ttsRes = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": geminiKey
-            },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: script }] }],
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: "Charon" }
-                  }
-                }
-              }
-            })
-          }
-        );
-
-        if (!ttsRes.ok) {
-          return jsonRes({ ok: true, fallback: "web-speech", script });
-        }
-        const ttsJson = await ttsRes.json();
-        const part = ttsJson?.candidates?.[0]?.content?.parts?.find((pt) => pt?.inlineData?.data);
-        const rawB64 = part?.inlineData?.data;
-        if (!rawB64) {
+        const ttsResult = await synthesizeGeminiTtsAudio({
+          apiKey: geminiApiKeys,
+          script,
+          voiceName: "Charon"
+        });
+        if (!ttsResult?.rawB64) {
           return jsonRes({ ok: true, fallback: "web-speech", script });
         }
 
-        const rawMime = String(part?.inlineData?.mimeType || "audio/L16;codec=pcm;rate=24000");
+        const rawB64 = ttsResult.rawB64;
+        const rawMime = ttsResult.rawMime;
         const rawBytes = base64ToBytes(rawB64);
         let finalBytes = rawBytes;
         let finalMime = rawMime;
@@ -5257,7 +5248,7 @@ export default {
           formation: String(body.formation || "6-on-6 Half-Court"),
           mode: body.mode === "tweak-current" ? "tweak-current" : "next-beat",
           tacticalContext,
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel
         });
@@ -5547,7 +5538,7 @@ export default {
       try {
         const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
         const result = await runAiAssistantWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           mode: body.mode || "auto",
@@ -5566,7 +5557,7 @@ export default {
       const body = await readJson(request);
       try {
         const res = await transcribeAudioWithGemini({
-          apiKey: env.GEMINI_API_KEY || "",
+          apiKey: geminiApiKeys,
           projectId: fbCfg.projectId,
           model: activeModel,
           audioBase64: body.audioBase64 || "",
@@ -5583,7 +5574,7 @@ export default {
       const video = await resolveYouTubeUrl(String(body.youtubeUrl || ""));
       const tacticalContext = await resolveActorTacticalContext(env, fbCfg, kv, actor, body);
       const res = await analyzeYouTubeVideoToDrills(video, {
-        apiKey: env.GEMINI_API_KEY || "",
+        apiKey: geminiApiKeys,
         projectId: fbCfg.projectId,
         model: activeModel,
         maxDrills: Math.max(1, Math.min(12, Number(body.maxDrills) || 8)),

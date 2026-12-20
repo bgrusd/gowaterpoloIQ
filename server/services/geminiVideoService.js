@@ -348,14 +348,64 @@ function generateSimulatedDrillsForVideo(video, options) {
   }));
 }
 
+function redactSecretTokens(text) {
+  return String(text || "")
+    .replace(/AIza[0-9A-Za-z_-]{16,}/g, "[redacted]")
+    .replace(/AQ\.[0-9A-Za-z._-]{16,}/g, "[redacted]");
+}
+
+function flattenApiKeyInputs(input) {
+  if (Array.isArray(input)) {
+    return input.flatMap((v) => flattenApiKeyInputs(v));
+  }
+  const s = String(input || "").trim();
+  return s ? [s] : [];
+}
+
+/**
+ * Resolves deduplicated Gemini API key candidates in strict priority order:
+ * free/primary keys first (`explicitKey`, `GEMINI_FREE_API_KEY`, `GEMINI_RAW_API_KEY`, `GOOGLE_AI_KEY`)
+ * followed by paid/fallback keys (`fallbackKeys`, `GEMINI_FALLBACK_API_KEY`, `GEMINI_API_KEY`).
+ * When `explicitKey` is passed as an array (e.g. from Cloudflare Worker `env`), only
+ * `explicitKey` + `fallbackKeys` are used without pulling `process.env`.
+ */
+export function resolveGeminiApiKeyCandidates(explicitKey = "", fallbackKeys = []) {
+  const explicitList = flattenApiKeyInputs(explicitKey);
+  const explicitFallbackList = flattenApiKeyInputs(fallbackKeys);
+  const candidates =
+    Array.isArray(explicitKey) && explicitList.length > 0
+      ? [...explicitList, ...explicitFallbackList]
+      : [
+          ...explicitList,
+          process.env.GEMINI_FREE_API_KEY,
+          process.env.GEMINI_RAW_API_KEY,
+          process.env.GOOGLE_AI_KEY,
+          ...explicitFallbackList,
+          process.env.GEMINI_FALLBACK_API_KEY,
+          process.env.GEMINI_API_KEY
+        ];
+
+  const seen = new Set();
+  const ordered = [];
+  for (const raw of candidates) {
+    const k = String(raw || "").trim();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    ordered.push(k);
+  }
+  return ordered;
+}
+
 export function resolveGeminiApiKey(explicitKey = "") {
-  return String(
-    explicitKey ||
-    process.env.GEMINI_RAW_API_KEY ||
-    process.env.GOOGLE_AI_KEY ||
-    process.env.GEMINI_API_KEY ||
-    ""
-  ).trim();
+  return resolveGeminiApiKeyCandidates(explicitKey)[0] || "";
+}
+
+function isKeyLevelGeminiFailure(status, errBody = "") {
+  if (status === 401 || status === 402 || status === 403) return true;
+  if (status === 400 && /api[_\s-]?key|permission_denied|billing|quota|free\s*tier/i.test(String(errBody || ""))) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -375,58 +425,98 @@ export function resolveVideoPartUri(video = {}) {
  */
 export async function uploadR2StreamToGeminiFiles({
   apiKey,
+  fallbackApiKey = "",
   stream,
   bytes = null,
   sizeBytes = 0,
   mimeType = "video/mp4",
   displayName = "gwpiq-film.mp4"
 } = {}) {
-  const key = resolveGeminiApiKey(apiKey);
-  if (!key) throw new Error("GEMINI_API_KEY is not configured.");
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) throw new Error("GEMINI_API_KEY is not configured.");
   if (!stream && !bytes) throw new Error("Missing video stream for Gemini Files upload.");
 
   const bodyData = bytes || stream;
-  const startHeaders = {
-    "x-goog-api-key": key,
+  const baseStartHeaders = {
     "X-Goog-Upload-Protocol": "resumable",
     "X-Goog-Upload-Command": "start",
     "X-Goog-Upload-Header-Content-Type": mimeType,
     "Content-Type": "application/json"
   };
   if (Number(sizeBytes) > 0) {
-    startHeaders["X-Goog-Upload-Header-Content-Length"] = String(Math.round(Number(sizeBytes)));
+    baseStartHeaders["X-Goog-Upload-Header-Content-Length"] = String(Math.round(Number(sizeBytes)));
   }
 
-  const initRes = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files", {
-    method: "POST",
-    headers: startHeaders,
-    body: JSON.stringify({ file: { display_name: String(displayName).slice(0, 120) } })
-  });
-  if (!initRes.ok) {
-    const errText = await initRes.text();
-    throw new Error(`Gemini Files init failed (${initRes.status}): ${errText.slice(0, 180)}`);
-  }
-  const uploadUrl = initRes.headers.get("x-goog-upload-url") || initRes.headers.get("X-Goog-Upload-URL");
-  if (!uploadUrl) throw new Error("Gemini Files API did not return an upload URL.");
+  let finJson = null;
+  let activeKey = "";
+  let activeKeyIdx = 0;
+  let lastError = null;
 
-  const uploadHeaders = {
-    "X-Goog-Upload-Offset": "0",
-    "X-Goog-Upload-Command": "upload, finalize"
-  };
-  if (Number(sizeBytes) > 0) {
-    uploadHeaders["Content-Length"] = String(Math.round(Number(sizeBytes)));
+  for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx += 1) {
+    const candidateKey = apiKeys[keyIdx];
+    const hasNextKey = keyIdx < apiKeys.length - 1;
+    let initRes;
+    try {
+      initRes = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files", {
+        method: "POST",
+        headers: {
+          ...baseStartHeaders,
+          "x-goog-api-key": candidateKey
+        },
+        body: JSON.stringify({ file: { display_name: String(displayName).slice(0, 120) } })
+      });
+    } catch (netErr) {
+      lastError = new Error(`Gemini Files init failed: ${redactSecretTokens(netErr?.message || "network error")}`);
+      if (hasNextKey) continue;
+      throw lastError;
+    }
+
+    if (!initRes.ok) {
+      const errText = redactSecretTokens(await initRes.text());
+      lastError = new Error(`Gemini Files init failed (${initRes.status}): ${errText.slice(0, 180)}`);
+      if (hasNextKey) continue;
+      throw lastError;
+    }
+
+    const uploadUrl = initRes.headers.get("x-goog-upload-url") || initRes.headers.get("X-Goog-Upload-URL");
+    if (!uploadUrl) {
+      lastError = new Error("Gemini Files API did not return an upload URL.");
+      if (hasNextKey) continue;
+      throw lastError;
+    }
+
+    const uploadHeaders = {
+      "X-Goog-Upload-Offset": "0",
+      "X-Goog-Upload-Command": "upload, finalize"
+    };
+    if (Number(sizeBytes) > 0) {
+      uploadHeaders["Content-Length"] = String(Math.round(Number(sizeBytes)));
+    }
+
+    const finRes = await fetch(uploadUrl, {
+      method: "POST",
+      headers: uploadHeaders,
+      body: bodyData
+    });
+    if (!finRes.ok) {
+      const errText = redactSecretTokens(await finRes.text());
+      lastError = new Error(`Gemini Files upload failed (${finRes.status}): ${errText.slice(0, 180)}`);
+      if (bytes && hasNextKey && (isKeyLevelGeminiFailure(finRes.status, errText) || finRes.status === 429 || finRes.status >= 500)) {
+        continue;
+      }
+      throw lastError;
+    }
+
+    finJson = await finRes.json();
+    activeKey = candidateKey;
+    activeKeyIdx = keyIdx;
+    break;
   }
 
-  const finRes = await fetch(uploadUrl, {
-    method: "POST",
-    headers: uploadHeaders,
-    body: bodyData
-  });
-  if (!finRes.ok) {
-    const errText = await finRes.text();
-    throw new Error(`Gemini Files upload failed (${finRes.status}): ${errText.slice(0, 180)}`);
+  if (!finJson || !activeKey) {
+    throw lastError || new Error("Gemini Files upload failed.");
   }
-  const finJson = await finRes.json();
+
   let fileInfo = finJson?.file || finJson;
   const fileName = String(fileInfo?.name || "");
   let state = String(fileInfo?.state || "ACTIVE").toUpperCase();
@@ -434,7 +524,7 @@ export async function uploadR2StreamToGeminiFiles({
   for (let i = 0; i < 12 && state === "PROCESSING" && fileName; i += 1) {
     await new Promise(r => setTimeout(r, 1500));
     const pollRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}`, {
-      headers: { "x-goog-api-key": key }
+      headers: { "x-goog-api-key": activeKey }
     });
     if (pollRes.ok) {
       const pollJson = await pollRes.json();
@@ -453,8 +543,58 @@ export async function uploadR2StreamToGeminiFiles({
     fileUri,
     name: fileName,
     state,
-    expiresAt: Date.now() + 46 * 3600 * 1000
+    expiresAt: Date.now() + 46 * 3600 * 1000,
+    usedFallbackKey: activeKeyIdx > 0
   };
+}
+
+/**
+ * Synthesizes spoken coach audio via Gemini TTS with automatic key fallback (free -> paid).
+ * Returns `{ rawB64, rawMime, usedFallbackKey }` or `null` when unavailable/failed.
+ */
+export async function synthesizeGeminiTtsAudio({ apiKey, fallbackApiKey = "", script, voiceName = "Charon" } = {}) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) return null;
+
+  for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx += 1) {
+    const candidateKey = apiKeys[keyIdx];
+    try {
+      const ttsRes = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": candidateKey
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: String(script || "") }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName }
+                }
+              }
+            }
+          })
+        }
+      );
+      if (!ttsRes.ok) continue;
+      const ttsJson = await ttsRes.json();
+      const part = ttsJson?.candidates?.[0]?.content?.parts?.find((pt) => pt?.inlineData?.data);
+      const rawB64 = part?.inlineData?.data;
+      if (!rawB64) continue;
+      return {
+        rawB64,
+        rawMime: String(part?.inlineData?.mimeType || "audio/L16;codec=pcm;rate=24000"),
+        usedFallbackKey: keyIdx > 0
+      };
+    } catch {
+      // try next fallback key
+    }
+  }
+  return null;
 }
 
 /**
@@ -465,7 +605,12 @@ export async function uploadR2StreamToGeminiFiles({
  */
 const DEPRECATED_GEMINI_MODELS = new Set(["gemini-3.5-flash", "gemini-2.5-flash"]);
 
-async function callGeminiGenerateContent({ apiKey, model, tier = "FAST_TACTICAL", payload, projectId = "", timeoutMs = 0 }) {
+async function callGeminiGenerateContent({ apiKey, fallbackApiKey = "", model, tier = "FAST_TACTICAL", payload, projectId = "", timeoutMs = 0 }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) {
+    throw new Error("GEMINI_API_KEY is not configured.");
+  }
+
   const tierList = GEMINI_MODEL_TIERS[tier] || GEMINI_MODEL_TIERS.FAST_TACTICAL;
   const rawCallerModel = String(model || "").trim();
   const cleanCallerModel = rawCallerModel && !DEPRECATED_GEMINI_MODELS.has(rawCallerModel.toLowerCase())
@@ -477,111 +622,127 @@ async function callGeminiGenerateContent({ apiKey, model, tier = "FAST_TACTICAL"
       : [cleanCallerModel, ...tierList];
   const modelsToTry = candidateModels.filter((m, idx, arr) => m && arr.indexOf(m) === idx);
   const resolvedProject = String(projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || "").trim();
-  const isAiStudioOnlyKey = typeof apiKey === "string" && apiKey.trim().startsWith("AIza");
 
   const errors = [];
-  for (const currentModel of modelsToTry) {
-    const encodedModel = encodeURIComponent(currentModel);
-    const targets = [
-      {
-        provider: "ai-studio",
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
-      }
-    ];
-    if (!isAiStudioOnlyKey) {
-      targets.push({
-        provider: "vertex-express",
-        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
-      });
-      if (resolvedProject) {
-        targets.push({
-          provider: "vertex-project",
-          url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
-        });
-      }
-    }
+  for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx += 1) {
+    const currentKey = apiKeys[keyIdx];
+    const hasNextKey = keyIdx < apiKeys.length - 1;
+    const isAiStudioOnlyKey = typeof currentKey === "string" && currentKey.trim().startsWith("AIza");
 
-    let overloaded = false;
-    let modelUnavailable = false;
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[i];
-      let res;
-      const controller = timeoutMs > 0 ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-      try {
-        res = await fetch(target.url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey
-          },
-          body: JSON.stringify(payload),
-          ...(controller ? { signal: controller.signal } : {})
-        });
-      } catch (netErr) {
-        errors.push(`${currentModel}/${target.provider}: ${netErr.message}`);
-        if (netErr?.name === "AbortError") {
-          overloaded = true;
-          break; // try next faster fallback model on timeout
+    for (const currentModel of modelsToTry) {
+      const encodedModel = encodeURIComponent(currentModel);
+      const targets = [
+        {
+          provider: "ai-studio",
+          url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`
         }
-        continue;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-
-      if (res.ok) {
-        const data = await res.json();
-        return { data, provider: target.provider, resolvedModel: currentModel };
-      }
-
-      const errBody = await res.text();
-      errors.push(`${currentModel}/${target.provider} HTTP ${res.status}: ${errBody.slice(0, 180)}`);
-
-      if (res.status === 400 && payload?.generationConfig?.thinkingConfig) {
-        const cleanPayload = {
-          ...payload,
-          generationConfig: { ...payload.generationConfig }
-        };
-        delete cleanPayload.generationConfig.thinkingConfig;
-        const retryController = timeoutMs > 0 ? new AbortController() : null;
-        const retryTimer = retryController ? setTimeout(() => retryController.abort(), timeoutMs) : null;
-        try {
-          const retryRes = await fetch(target.url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify(cleanPayload),
-            ...(retryController ? { signal: retryController.signal } : {})
+      ];
+      if (!isAiStudioOnlyKey) {
+        targets.push({
+          provider: "vertex-express",
+          url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
+        });
+        if (resolvedProject) {
+          targets.push({
+            provider: "vertex-project",
+            url: `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(resolvedProject)}/locations/global/publishers/google/models/${encodedModel}:generateContent`
           });
-          if (retryRes.ok) {
-            const data = await retryRes.json();
-            return { data, provider: target.provider, resolvedModel: currentModel };
-          }
-        } catch (retryErr) {
-          errors.push(`${currentModel}/${target.provider} retry: ${retryErr.message}`);
-          if (retryErr?.name === "AbortError") {
+        }
+      }
+
+      let overloaded = false;
+      let modelUnavailable = false;
+      let keyFailed = false;
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        let res;
+        const controller = timeoutMs > 0 ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+          res = await fetch(target.url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": currentKey
+            },
+            body: JSON.stringify(payload),
+            ...(controller ? { signal: controller.signal } : {})
+          });
+        } catch (netErr) {
+          errors.push(`k${keyIdx}/${currentModel}/${target.provider}: ${redactSecretTokens(netErr.message)}`);
+          if (netErr?.name === "AbortError") {
             overloaded = true;
+            break; // try next faster fallback model on timeout
+          }
+          continue;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+
+        if (res.ok) {
+          const data = await res.json();
+          return { data, provider: target.provider, resolvedModel: currentModel, usedFallbackKey: keyIdx > 0 };
+        }
+
+        const errBody = redactSecretTokens(await res.text());
+        errors.push(`k${keyIdx}/${currentModel}/${target.provider} HTTP ${res.status}: ${errBody.slice(0, 180)}`);
+
+        if (res.status === 400 && payload?.generationConfig?.thinkingConfig) {
+          const cleanPayload = {
+            ...payload,
+            generationConfig: { ...payload.generationConfig }
+          };
+          delete cleanPayload.generationConfig.thinkingConfig;
+          const retryController = timeoutMs > 0 ? new AbortController() : null;
+          const retryTimer = retryController ? setTimeout(() => retryController.abort(), timeoutMs) : null;
+          try {
+            const retryRes = await fetch(target.url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": currentKey },
+              body: JSON.stringify(cleanPayload),
+              ...(retryController ? { signal: retryController.signal } : {})
+            });
+            if (retryRes.ok) {
+              const data = await retryRes.json();
+              return { data, provider: target.provider, resolvedModel: currentModel, usedFallbackKey: keyIdx > 0 };
+            }
+          } catch (retryErr) {
+            errors.push(`k${keyIdx}/${currentModel}/${target.provider} retry: ${redactSecretTokens(retryErr.message)}`);
+            if (retryErr?.name === "AbortError") {
+              overloaded = true;
+              break;
+            }
+          } finally {
+            if (retryTimer) clearTimeout(retryTimer);
+          }
+        }
+
+        if (hasNextKey && isKeyLevelGeminiFailure(res.status, errBody)) {
+          keyFailed = true;
+          continue; // finish any alternate endpoint target for this key, then switch immediately to fallback key
+        }
+
+        if (res.status === 429 || res.status >= 500) {
+          overloaded = true;
+          break; // try next fallback model immediately on 429/5xx/524
+        }
+        if (res.status === 404 || (res.status === 400 && currentModel !== model)) {
+          modelUnavailable = true;
+        }
+
+        const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
+          res.status === 400;
+        if (!retryable) {
+          if (hasNextKey) {
+            keyFailed = true;
             break;
           }
-        } finally {
-          if (retryTimer) clearTimeout(retryTimer);
+          throw new Error(`Tactical AI request failed (HTTP ${res.status}): ${sanitizeCoachingText(errBody.slice(0, 240))}`);
         }
       }
-
-      if (res.status === 429 || res.status >= 500) {
-        overloaded = true;
-        break; // try next fallback model immediately on 429/5xx/524
-      }
-      if (res.status === 404 || (res.status === 400 && currentModel !== model)) {
-        modelUnavailable = true;
-      }
-
-      const retryable = res.status === 401 || res.status === 403 || res.status === 404 ||
-        res.status === 400;
-      if (!retryable) {
-        throw new Error(`Tactical AI request failed (HTTP ${res.status}): ${sanitizeCoachingText(errBody.slice(0, 240))}`);
-      }
+      if (keyFailed) break;
+      if (!overloaded && !modelUnavailable) break;
     }
-    if (!overloaded && !modelUnavailable) break;
   }
 
   throw new Error(`Tactical AI service is temporarily busy. Please try again.`);
@@ -606,10 +767,10 @@ function sanitizePlayerList(list, prefix, minCount = 3) {
 }
 
 export async function analyzeYouTubeVideoToDrills(video, options = {}) {
-  const apiKey = resolveGeminiApiKey(options.apiKey);
+  const apiKeys = resolveGeminiApiKeyCandidates(options.apiKey, options.fallbackApiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
 
-  if (!apiKey) {
+  if (!apiKeys.length) {
     if (options.allowSimulation) {
       return {
         aiMode: "simulated-demo",
@@ -648,7 +809,7 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
   };
 
   const { data, provider } = await callGeminiGenerateContent({
-    apiKey,
+    apiKey: apiKeys,
     model,
     tier: "FAST_TACTICAL",
     payload,
@@ -705,10 +866,10 @@ export async function analyzeYouTubeVideoToDrills(video, options = {}) {
   return { aiMode: "live-gemini", aiProvider: provider, modelUsed: model, drills };
 }
 
-export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedTarget, selectedDefense, rationale, reactionMs, projectId }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function gradeRationaleWithGemini({ apiKey, fallbackApiKey = "", model, drill, selectedTarget, selectedDefense, rationale, reactionMs, projectId }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
-  if (!key) return null;
+  if (!apiKeys.length) return null;
 
   const prompt = [
     "You are an Olympic & NCAA D1 water polo coach evaluating an athlete's Pause-and-Predict read.",
@@ -721,7 +882,7 @@ export async function gradeRationaleWithGemini({ apiKey, model, drill, selectedT
   ].join("\n");
 
   const { data, provider } = await callGeminiGenerateContent({
-    apiKey: key,
+    apiKey: apiKeys,
     model: targetModel,
     tier: "LITE_WORKHORSE",
     projectId,
@@ -1233,12 +1394,12 @@ Return STRICT JSON only:
 }
 
 export async function extractTacticalGameTimeline(video, options = {}) {
-  const apiKey = resolveGeminiApiKey(options.apiKey);
+  const apiKeys = resolveGeminiApiKeyCandidates(options.apiKey, options.fallbackApiKey);
   const model = options.model || DEFAULT_GEMINI_MODEL;
   const depth = options.depth === "quick" ? "quick" : "full";
   const tacticalBlock = formatBlockPrefix(options?.tacticalContext);
 
-  if (!apiKey) {
+  if (!apiKeys.length) {
     if (options.allowDemo) return buildDemoTacticalTimeline(video);
     throw new Error("GEMINI_API_KEY is not configured. Add your Gemini API key in Settings or .env to extract a live Tactical Game View.");
   }
@@ -1305,7 +1466,7 @@ Return STRICT COMPACT JSON (no markdown fences):
     };
 
     const res = await callGeminiGenerateContent({
-      apiKey,
+      apiKey: apiKeys,
       model,
       tier: "LITE_WORKHORSE",
       projectId: options.projectId,
@@ -1400,7 +1561,7 @@ Return STRICT COMPACT JSON (no markdown fences):
       const OVERLAP_SEC = 60;
       const MAX_WIN_SEC = 660;
       const structure = totalDur > 720
-        ? await mapGameStructureWithGemini(video, { apiKey, model, projectId: options.projectId, totalDur })
+        ? await mapGameStructureWithGemini(video, { apiKey: apiKeys, model, projectId: options.projectId, totalDur })
         : null;
 
       const windows = [];
@@ -2601,12 +2762,13 @@ export async function deepAnalyzePlayClip(
     savedCourtCalibration = null,
     tacticalContext = null,
     apiKey = "",
+    fallbackApiKey = "",
     projectId = "",
     model = DEFAULT_GEMINI_MODEL
   } = {}
 ) {
-  const key = resolveGeminiApiKey(apiKey);
-  if (!key) throw new Error("GEMINI_API_KEY is not configured.");
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) throw new Error("GEMINI_API_KEY is not configured.");
   const { fileUri, mimeType } = resolveVideoPartUri(video);
   if (!fileUri) throw new Error("Video source URI is missing.");
 
@@ -2749,7 +2911,7 @@ Return STRICT JSON (no markdown fences):
   let res;
   try {
     res = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "VISION_TACTICAL",
       projectId,
@@ -2776,7 +2938,7 @@ Return STRICT JSON (no markdown fences):
     if (targetFps > 2.0) {
       fpsUsed = 2.0;
       res = await callGeminiGenerateContent({
-        apiKey: key,
+        apiKey: apiKeys,
         model: targetModel,
         tier: "VISION_TACTICAL",
         projectId,
@@ -4337,6 +4499,7 @@ export function applyAutoDefensiveAndGoalieShift({
  */
 export async function convertSketchImageToPlay({
   apiKey,
+  fallbackApiKey = "",
   model = DEFAULT_GEMINI_MODEL,
   projectId = "",
   imageBase64 = "",
@@ -4349,7 +4512,7 @@ export async function convertSketchImageToPlay({
   blankCanvas = false,
   tacticalContext = null
 }) {
-  const key = resolveGeminiApiKey(apiKey);
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const cleanB64 = String(imageBase64 || "").replace(/^data:image\/\w+;base64,/, "").trim();
   const maxField = getMaxFieldCapsForContext(tacticalContext);
   const tacticalBlock = formatBlockPrefix(tacticalContext);
@@ -4770,7 +4933,7 @@ export async function convertSketchImageToPlay({
     };
   };
 
-  if (!key) {
+  if (!apiKeys.length) {
     if (cleanStrokes.length > 0) return buildDeterministicFromStrokes();
     throw new Error("Tactical AI service is not configured for image-only sketches.");
   }
@@ -4867,7 +5030,7 @@ Return STRICT JSON (no markdown fences):
 
   try {
     const res = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model,
       tier: "VISION_TACTICAL",
       projectId,
@@ -4972,8 +5135,8 @@ Return STRICT JSON (no markdown fences):
  * Reviews a Coach Whiteboard play (drawn player paths, Beat sequence, pass types:
  * dry/wet-set/skip/lob/shot) and returns verdict, strengths, suggestions, pinned issues & pauses.
  */
-export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function reviewWhiteboardPlayWithGemini({ apiKey, fallbackApiKey = "", model, projectId, play, tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
   const tacticalBlock = formatBlockPrefix(tacticalContext, play);
@@ -5055,7 +5218,7 @@ export async function reviewWhiteboardPlayWithGemini({ apiKey, model, projectId,
     };
   };
 
-  if (!key) {
+  if (!apiKeys.length) {
     return buildFallbackReview();
   }
 
@@ -5086,7 +5249,7 @@ Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences, no e
 
   try {
     const { data, provider } = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "VISION_TACTICAL",
       projectId,
@@ -5134,8 +5297,8 @@ Give crisp, high-IQ water polo feedback in STRICT JSON (no markdown fences, no e
  * Generates real AI per-step tactical reasoning, overall summary, and position roles for a play,
  * with clean deterministic template fallback if AI is unavailable.
  */
-export async function explainPlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function explainPlayWithGemini({ apiKey, fallbackApiKey = "", model, projectId, play, tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
   const tacticalBlock = formatBlockPrefix(tacticalContext, play);
@@ -5212,7 +5375,7 @@ export async function explainPlayWithGemini({ apiKey, model, projectId, play, ta
     positionBreakdown: fallbackPositions
   };
 
-  if (!key) return fallbackPayload;
+  if (!apiKeys.length) return fallbackPayload;
 
   const prompt = `
 ${tacticalBlock}You are an Olympic & NCAA Division I water polo head coach writing concise tactical step-by-step reasoning for a play.
@@ -5242,7 +5405,7 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
 
   try {
     const { data } = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "LITE_WORKHORSE",
       projectId,
@@ -5412,8 +5575,8 @@ function resolveTacticalPlayTitle(candidate, playSummary) {
 /**
  * Generates a concise 2-5 word tactical play name using Gemini (with fast deterministic fallback).
  */
-export async function namePlayWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function namePlayWithGemini({ apiKey, fallbackApiKey = "", model, projectId, play, tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
   const fallbackTitle = inferDeterministicPlayTitle({
@@ -5425,7 +5588,7 @@ export async function namePlayWithGemini({ apiKey, model, projectId, play, tacti
     courtMode: play?.courtMode || ""
   });
 
-  if (!key) {
+  if (!apiKeys.length) {
     return { aiMode: "heuristic-fallback", title: fallbackTitle };
   }
 
@@ -5457,7 +5620,7 @@ Return STRICT JSON: {"title": "Concise 2-5 Word Play Name"}
 
   try {
     const { data, provider } = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "FAST_TACTICAL",
       projectId,
@@ -5485,8 +5648,8 @@ Return STRICT JSON: {"title": "Concise 2-5 Word Play Name"}
 /**
  * Generates per-step Spotlight instructions ({ index, job, why }) for a single cap in a play.
  */
-export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, play, capId, tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function spotlightCapInPlayWithGemini({ apiKey, fallbackApiKey = "", model, projectId, play, capId, tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
   const tacticalBlock = formatBlockPrefix(tacticalContext, play);
@@ -5557,7 +5720,7 @@ export async function spotlightCapInPlayWithGemini({ apiKey, model, projectId, p
     };
   };
 
-  if (!key) return buildFallbackSpotlight();
+  if (!apiKeys.length) return buildFallbackSpotlight();
 
   const prompt = `
 ${tacticalBlock}You are an Olympic water polo coach briefing a single player (${resolvedId}, ${isDefense ? "defense" : "offense"}) on their exact role in every step of a play.
@@ -5589,7 +5752,7 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — use "g
 
   try {
     const { data } = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "LITE_WORKHORSE",
       projectId,
@@ -5623,8 +5786,8 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — use "g
  * freezes at the decisive pass/shot beat, sets correctTargetId to the actual pass receiver or GOAL,
  * and generates 4 tactical whyOptions (1 marked correct + 3 plausible distractors) via AI with fallback.
  */
-export async function sliceCoachPlayToDrillsWithGemini({ apiKey, model, projectId, play, tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function sliceCoachPlayToDrillsWithGemini({ apiKey, fallbackApiKey = "", model, projectId, play, tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const norm = normalizeCoachPlayForAI(play);
   const resolvedCtx = resolveServiceTacticalContext(tacticalContext, play);
@@ -5711,7 +5874,7 @@ export async function sliceCoachPlayToDrillsWithGemini({ apiKey, model, projectI
   let whyExplanation = fallbackWhyOptions[0];
   let coachingNote = `Track the defensive shift before releasing the ${correctTargetId === "GOAL" ? "shot" : `${passTypeWord}pass to ${targetLabel}`}.`;
 
-  if (key) {
+  if (apiKeys.length) {
     const aiPrompt = `
 ${tacticalBlock}You are an Olympic water polo coach turning a coach's play into a Pause-and-Predict IQ drill.
 
@@ -5744,7 +5907,7 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — write 
 
     try {
       const { data } = await callGeminiGenerateContent({
-        apiKey: key,
+        apiKey: apiKeys,
         model: targetModel,
         tier: "FAST_TACTICAL",
         projectId,
@@ -5906,12 +6069,12 @@ Return STRICT JSON (no markdown fences, no emojis, never write "cage" — write 
  * Beats 1-N player swim paths, defensive drops/shifts, passes/lobs/skips/shots, and
  * branching reads) directly from a coach's typed or voice-dictated natural-language description.
  */
-export async function buildWhiteboardPlayFromText({ apiKey, model, projectId, description, formation = "6-on-5", tacticalContext = null }) {
-  const key = resolveGeminiApiKey(apiKey);
+export async function buildWhiteboardPlayFromText({ apiKey, fallbackApiKey = "", model, projectId, description, formation = "6-on-5", tacticalContext = null }) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   const targetModel = model || DEFAULT_GEMINI_MODEL;
   const text = String(description || "").trim();
   if (!text) throw new Error("Please describe or dictate your play first.");
-  if (!key) {
+  if (!apiKeys.length) {
     throw new Error("Tactical AI service key is not configured.");
   }
 
@@ -6019,7 +6182,7 @@ Return STRICT JSON (no markdown fences, no emojis, never use the word "cage" —
 
   let parsed = null;
   const { data } = await callGeminiGenerateContent({
-    apiKey: key,
+    apiKey: apiKeys,
     model: targetModel,
     tier: "FAST_TACTICAL",
     projectId,
@@ -6175,11 +6338,12 @@ export async function detectFramePlayersAndCourt(
     tacticalContext = null,
     model = "",
     apiKey = "",
+    fallbackApiKey = "",
     projectId = ""
   } = {}
 ) {
-  const key = resolveGeminiApiKey(apiKey);
-  if (!key) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) {
     throw new Error("GEMINI_API_KEY is missing. Please configure Gemini API credentials.");
   }
   const hasImage = typeof imageBase64 === "string" && imageBase64.trim().length > 64;
@@ -6241,7 +6405,7 @@ Rules:
   parts.push({ text: prompt });
 
   const res = await callGeminiGenerateContent({
-    apiKey: key,
+    apiKey: apiKeys,
     model: chosenModel,
     tier: "VISION_TACTICAL",
     projectId,
@@ -6538,11 +6702,12 @@ export async function narratePlayBeat({
   mode = "next-beat",
   tacticalContext = null,
   apiKey = "",
+  fallbackApiKey = "",
   projectId = "",
   model = DEFAULT_GEMINI_MODEL
 } = {}) {
-  const key = resolveGeminiApiKey(apiKey);
-  if (!key) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) {
     throw new Error("Tactical AI service key is not configured.");
   }
 
@@ -6634,7 +6799,7 @@ Rules:
 
   const chosenModel = model || DEFAULT_GEMINI_MODEL;
   const res = await callGeminiGenerateContent({
-    apiKey: key,
+    apiKey: apiKeys,
     model: chosenModel,
     tier: "FAST_TACTICAL",
     projectId,
@@ -7130,6 +7295,7 @@ function buildDeterministicCoachFallback(message, currentPlay, maxField = 6) {
  */
 export async function runAiAssistantWithGemini({
   apiKey,
+  fallbackApiKey = "",
   model,
   projectId,
   mode = "auto",
@@ -7154,7 +7320,7 @@ export async function runAiAssistantWithGemini({
     (t) => t.role === "both" || t.role === userRole
   );
 
-  const key = resolveGeminiApiKey(apiKey);
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
   if (resolvedMode === "guide") {
     const instantGuide = buildDeterministicGuideAction(cleanMsg, userRole);
     if (instantGuide) {
@@ -7177,7 +7343,7 @@ export async function runAiAssistantWithGemini({
     }
   }
 
-  if (!key) {
+  if (!apiKeys.length) {
     if (resolvedMode === "guide") {
       const g = buildDeterministicGuideAction(cleanMsg, userRole);
       return {
@@ -7271,7 +7437,7 @@ Return STRICT JSON (no markdown, no emojis, NEVER say "cage" — say "goal"):
   try {
     const targetModel = resolvedMode === "guide" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
     const { data } = await callGeminiGenerateContent({
-      apiKey: key,
+      apiKey: apiKeys,
       model: targetModel,
       tier: "LITE_WORKHORSE",
       projectId,
@@ -7355,6 +7521,7 @@ Return STRICT JSON (no markdown, no emojis, NEVER say "cage" — say "goal"):
  */
 export async function transcribeAudioWithGemini({
   apiKey,
+  fallbackApiKey = "",
   model,
   projectId,
   audioBase64,
@@ -7364,13 +7531,13 @@ export async function transcribeAudioWithGemini({
   if (!b64) {
     throw new Error("Audio recording was empty.");
   }
-  const key = resolveGeminiApiKey(apiKey);
-  if (!key) {
+  const apiKeys = resolveGeminiApiKeyCandidates(apiKey, fallbackApiKey);
+  if (!apiKeys.length) {
     throw new Error("Voice transcription service key is not configured.");
   }
   const cleanMime = String(mimeType || "audio/mp4").split(";")[0].trim() || "audio/mp4";
   const { data } = await callGeminiGenerateContent({
-    apiKey: key,
+    apiKey: apiKeys,
     model: model || "gemini-3.5-flash-lite",
     tier: "LITE_WORKHORSE",
     projectId,
